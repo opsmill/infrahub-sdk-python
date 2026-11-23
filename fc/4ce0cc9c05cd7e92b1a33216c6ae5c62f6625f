@@ -1,0 +1,27 @@
+dev/specs/003-clone-request-context/contracts/client-clone.md
+  s_89794feed728eb::t_4d5fbab80a3c0e 1-36
+dev/specs/003-clone-request-context/quickstart.md
+  s_89794feed728eb::t_54367850de7785 1-52
+dev/specs/003-clone-request-context/plan.md
+  s_89794feed728eb::t_f9f509fcd28e0c 1-95
+dev/specs/003-clone-request-context/data-model.md
+  s_89794feed728eb::t_d89217e92af869 1-45
+dev/specs/003-clone-request-context/research.md
+  s_89794feed728eb::t_2c1dd0c8438ca0 1-62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fc4ce0cc9c05cd7e92b1a33216c6ae5c62f6625f",
+  "prompts": {},
+  "sessions": {
+    "s_89794feed728eb": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c11c4b17-c3c2-4334-872f-f19749c3be46",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    }
+  }
+}
