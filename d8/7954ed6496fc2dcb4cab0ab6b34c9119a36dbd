@@ -1,0 +1,23 @@
+dev/specs/004-clone-keeps-request-context/critiques/critique-20261123-155634.md
+  s_61d44c977afd47::t_128d1b372bf39e 1-83
+dev/specs/004-clone-keeps-request-context/research.md
+  s_61d44c977afd47::t_202ee7c5430a98 55
+  s_61d44c977afd47::t_ddd3d7e0168c5c 82
+  s_61d44c977afd47::t_36cf55ea96f9fd 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d87954ed6496fc2dcb4cab0ab6b34c9119a36dbd",
+  "prompts": {},
+  "sessions": {
+    "s_61d44c977afd47": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "76fb6a55-f448-417e-a3b9-58e59c831e78",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    }
+  }
+}
