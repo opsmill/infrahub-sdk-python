@@ -1,0 +1,21 @@
+dev/specs/003-clone-request-context/tasks.md
+  s_687d1d4221b01c::t_4f5acb243bcc33 6,8
+  s_687d1d4221b01c::t_66db0e1a29df92 53
+  s_687d1d4221b01c::t_ae588011063458 99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d85cb57170bdfa825651078a04e33f78fc2fbdeb",
+  "prompts": {},
+  "sessions": {
+    "s_687d1d4221b01c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dffaa265-8978-45fd-9fee-33ccf4a9e94a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    }
+  }
+}
