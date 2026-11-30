@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import difflib
+import sys
 import time
 from datetime import datetime, timezone
 from enum import Enum
@@ -49,6 +50,8 @@ from .utils import load_yamlfile_from_disk_and_exit
 SchemaContainer = Literal["nodes", "generics", "relationships"]
 
 _EXPORT_LEADING_KEYS = ("version", "infrahub_version", "generics", "nodes")
+_EXPORT_LINE_WIDTH = sys.maxsize
+"""Line width for the exported files, so that a long value such as a Jinja2 template stays on one line."""
 
 app = AsyncTyper()
 console = Console()
@@ -369,7 +372,13 @@ def _write_schema_file(document: dict[str, Any], output_file: Path) -> None:
     data = dict(document)
     leading = {key: data.pop(key) for key in _EXPORT_LEADING_KEYS if key in data}
     output_file.write_text(
-        yaml.dump({**leading, **data}, default_flow_style=False, sort_keys=False, allow_unicode=True),
+        yaml.dump(
+            {**leading, **data},
+            default_flow_style=False,
+            sort_keys=False,
+            allow_unicode=True,
+            width=_EXPORT_LINE_WIDTH,
+        ),
         encoding="utf-8",
     )
 

@@ -10,5 +10,6 @@
 - NumberPool `start_range` and `end_range` are written as one entry of `ranges`.
 - Each file has an `infrahub_version` field with the version of the Infrahub server that built it.
 - The files hold every field the server returned, including fields that a later Infrahub release adds and this SDK version does not know.
+- Each value is written on one line, however long it is. Earlier versions split a value longer than about 80 characters, such as a Jinja2 template, over several lines.
 
 `--namespaces` with a namespace that does not exist on the branch, or with a namespace reserved for Infrahub such as `Core`, now prints an error for each such namespace and exits with code 1.

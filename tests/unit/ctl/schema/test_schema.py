@@ -488,6 +488,34 @@ def test_schema_export_sends_mode_and_namespaces(httpx_mock: HTTPXMock, tmp_path
     assert len(httpx_mock.get_requests()) == 1
 
 
+LONG_TEMPLATE = (
+    "https://example.com/{{ name__value|lower }}-{{ profession__name__value|upper }}/{{ race__name__value }}/"
+)
+
+
+def test_schema_export_writes_each_long_value_on_one_line(httpx_mock: HTTPXMock, tmp_path: Path) -> None:
+    site = {
+        "name": "Site",
+        "namespace": "Location",
+        "attributes": [
+            {
+                "name": "url",
+                "kind": "URL",
+                "read_only": True,
+                "computed_attribute": {"kind": "Jinja2", "jinja2_template": LONG_TEMPLATE},
+            }
+        ],
+    }
+    httpx_mock.add_response(method="GET", url=EXPORT_URL, json={**EXPORT_RESPONSE, "nodes": [site]})
+
+    result = runner.invoke(app, ["schema", "export", "--directory", str(tmp_path), "--single-file"])
+
+    assert result.exit_code == 0, result.stdout
+    lines = [line.strip() for line in (tmp_path / "schema.yml").read_text(encoding="utf-8").splitlines()]
+    assert f"jinja2_template: {LONG_TEMPLATE}" in lines
+    assert _read_yaml(tmp_path / "schema.yml")["nodes"] == [site]
+
+
 def test_schema_export_empty_document(httpx_mock: HTTPXMock, tmp_path: Path) -> None:
     httpx_mock.add_response(
         method="GET",
