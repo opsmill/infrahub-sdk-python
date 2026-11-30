@@ -1,3 +1,5 @@
+from dataclasses import dataclass
+
 import pytest
 from graphql import DocumentNode, OperationType
 from graphql.error import GraphQLSyntaxError
@@ -175,53 +177,67 @@ async def test_get_nested_variables(var_type: str, var_required: bool) -> None:
     ]
 
 
+@dataclass
+class HiddenMutationCase:
+    """One document whose mutation is reached through a top-level fragment.
+
+    Mirrors ``backend/tests/component/graphql/hidden_mutation_cases.py`` in opsmill/infrahub,
+    so both suites cover the same documents.
+    """
+
+    name: str
+    query: str
+
+
 # A mutation reached through a top-level inline fragment or fragment spread, which the analyzer must
 # still report as a mutation, in both single- and multi-operation documents.
-HIDDEN_MUTATION_QUERIES = [
-    pytest.param(
-        'mutation { ... on Mutation { TestPersonCreate(data: {name: {value: "x"}}) { ok } } }',
-        id="single_operation_inline_fragment",
+HIDDEN_MUTATION_CASES = [
+    HiddenMutationCase(
+        name="single_operation_inline_fragment",
+        query='mutation { ... on Mutation { TestPersonCreate(data: {name: {value: "x"}}) { ok } } }',
     ),
-    pytest.param(
-        'mutation { ... { TestPersonCreate(data: {name: {value: "x"}}) { ok } } }',
-        id="single_operation_inline_fragment_without_type_condition",
+    HiddenMutationCase(
+        name="single_operation_inline_fragment_without_type_condition",
+        query='mutation { ... { TestPersonCreate(data: {name: {value: "x"}}) { ok } } }',
     ),
-    pytest.param(
-        'mutation { ...Hidden } fragment Hidden on Mutation { TestPersonCreate(data: {name: {value: "x"}}) { ok } }',
-        id="single_operation_fragment_spread",
-    ),
-    pytest.param(
-        "mutation { ...Outer }"
-        " fragment Outer on Mutation { ...Inner }"
-        ' fragment Inner on Mutation { TestPersonCreate(data: {name: {value: "x"}}) { ok } }',
-        id="single_operation_nested_fragment_spread",
-    ),
-    pytest.param(
-        'query A { __typename } mutation B { ... on Mutation { TestPersonCreate(data: {name: {value: "x"}}) { ok } } }',
-        id="multi_operation_inline_fragment",
-    ),
-    pytest.param(
-        'query A { __typename } mutation B { ... { TestPersonCreate(data: {name: {value: "x"}}) { ok } } }',
-        id="multi_operation_inline_fragment_without_type_condition",
-    ),
-    pytest.param(
-        "query A { __typename } mutation B { ...Hidden }"
+    HiddenMutationCase(
+        name="single_operation_fragment_spread",
+        query="mutation { ...Hidden }"
         ' fragment Hidden on Mutation { TestPersonCreate(data: {name: {value: "x"}}) { ok } }',
-        id="multi_operation_fragment_spread",
     ),
-    pytest.param(
-        "query A { __typename } mutation B { ...Outer }"
+    HiddenMutationCase(
+        name="single_operation_nested_fragment_spread",
+        query="mutation { ...Outer }"
         " fragment Outer on Mutation { ...Inner }"
         ' fragment Inner on Mutation { TestPersonCreate(data: {name: {value: "x"}}) { ok } }',
-        id="multi_operation_nested_fragment_spread",
+    ),
+    HiddenMutationCase(
+        name="multi_operation_inline_fragment",
+        query="query A { __typename }"
+        ' mutation B { ... on Mutation { TestPersonCreate(data: {name: {value: "x"}}) { ok } } }',
+    ),
+    HiddenMutationCase(
+        name="multi_operation_inline_fragment_without_type_condition",
+        query='query A { __typename } mutation B { ... { TestPersonCreate(data: {name: {value: "x"}}) { ok } } }',
+    ),
+    HiddenMutationCase(
+        name="multi_operation_fragment_spread",
+        query="query A { __typename } mutation B { ...Hidden }"
+        ' fragment Hidden on Mutation { TestPersonCreate(data: {name: {value: "x"}}) { ok } }',
+    ),
+    HiddenMutationCase(
+        name="multi_operation_nested_fragment_spread",
+        query="query A { __typename } mutation B { ...Outer }"
+        " fragment Outer on Mutation { ...Inner }"
+        ' fragment Inner on Mutation { TestPersonCreate(data: {name: {value: "x"}}) { ok } }',
     ),
 ]
 
 
-@pytest.mark.parametrize("query", HIDDEN_MUTATION_QUERIES)
-def test_mutation_hidden_in_fragment_is_reported(query: str) -> None:
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in HIDDEN_MUTATION_CASES])
+def test_mutation_hidden_in_fragment_is_reported(case: HiddenMutationCase) -> None:
     """A mutation selected through a top-level fragment is reported as a mutation."""
-    gqa = GraphQLQueryAnalyzer(query=query)
+    gqa = GraphQLQueryAnalyzer(query=case.query)
 
     assert gqa.contains_mutation is True
     assert "TestPersonCreate" in [operation.name for operation in gqa.operations]
