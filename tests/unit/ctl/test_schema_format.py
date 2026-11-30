@@ -340,6 +340,9 @@ nodes:
       - name: a
         kind: Text
         optional: false
+        read_only: false
+        unique: false
+        allow_override: any
       - name: b
         kind: Text
         optional: true
@@ -362,9 +365,10 @@ def test_strip_defaults_removes_only_default_values() -> None:
     attrs = {a["name"]: a for a in node["attributes"]}
     rels = {r["name"]: r for r in node["relationships"]}
 
-    # Attribute default optional:false stripped; non-default optional:true kept.
-    assert "optional" not in attrs["a"]
+    # Attribute optional is always kept; the other attribute defaults are stripped.
+    assert attrs["a"]["optional"] is False
     assert attrs["b"]["optional"] is True
+    assert set(attrs["a"].keys()) == {"name", "kind", "optional"}
 
     # Relationship defaults (optional:true, cardinality:many, kind:Generic) stripped.
     assert set(rels["r1"].keys()) == {"name", "peer"}

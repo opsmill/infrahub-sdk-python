@@ -13,8 +13,9 @@ what is written — each is off by default and neutralised in the safety check s
 only its intended effect is allowed:
 
 - ``strip_defaults`` — drop keys whose value equals the schema default (context
-  aware: ``optional: true`` is redundant on a relationship but meaningful on an
-  attribute).
+  aware: ``optional: true`` is redundant on a relationship, while ``optional`` is
+  always kept on an attribute because a schema load keeps the stored value of a
+  missing ``optional`` key).
 - ``sort_by_order_weight`` — sort attributes and relationships ascending by
   ``order_weight``; items without one keep their authored order and go last.
 - ``backfill_order_weight`` — give attributes/relationships that lack an
@@ -169,7 +170,6 @@ ENTITY_DEFAULTS: dict[str, Any] = {
 ATTRIBUTE_DEFAULTS: dict[str, Any] = {
     "read_only": False,
     "unique": False,
-    "optional": False,
     "allow_override": "any",
 }
 RELATIONSHIP_DEFAULTS: dict[str, Any] = {
