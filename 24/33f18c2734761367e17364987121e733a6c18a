@@ -1,0 +1,19 @@
+dev/specs/003-clone-request-context/tasks.md
+  s_acd0408380dc82::t_18f445a7725ac6 1-156
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2433f18c2734761367e17364987121e733a6c18a",
+  "prompts": {},
+  "sessions": {
+    "s_acd0408380dc82": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "27f07d15-413a-4f47-b598-4513419ff990",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,19 @@
+dev/specs/003-clone-request-context/opsmill-implement-report.md
+  s_be73eed44609b7::t_2716d9f8c2735a 1-109
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a6b8ac35e1e04fdaaea27792df36d28acc676ccf",
+  "prompts": {},
+  "sessions": {
+    "s_be73eed44609b7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbb89738-c5e5-4091-9886-efb679793020",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    }
+  }
+}
