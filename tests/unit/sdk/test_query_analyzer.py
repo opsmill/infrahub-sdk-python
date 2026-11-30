@@ -173,3 +173,84 @@ async def test_get_nested_variables(var_type: str, var_required: bool) -> None:
     assert [var.model_dump() for var in gqa.variables] == [
         {"default_value": None, "name": "ids", "required": var_required, "type": "ID"}
     ]
+
+
+# A mutation reached through a top-level inline fragment or fragment spread, which the analyzer must
+# still report as a mutation, in both single- and multi-operation documents.
+HIDDEN_MUTATION_QUERIES = [
+    pytest.param(
+        'mutation { ... on Mutation { TestPersonCreate(data: {name: {value: "x"}}) { ok } } }',
+        id="single_operation_inline_fragment",
+    ),
+    pytest.param(
+        'mutation { ... { TestPersonCreate(data: {name: {value: "x"}}) { ok } } }',
+        id="single_operation_inline_fragment_without_type_condition",
+    ),
+    pytest.param(
+        'mutation { ...Hidden } fragment Hidden on Mutation { TestPersonCreate(data: {name: {value: "x"}}) { ok } }',
+        id="single_operation_fragment_spread",
+    ),
+    pytest.param(
+        "mutation { ...Outer }"
+        " fragment Outer on Mutation { ...Inner }"
+        ' fragment Inner on Mutation { TestPersonCreate(data: {name: {value: "x"}}) { ok } }',
+        id="single_operation_nested_fragment_spread",
+    ),
+    pytest.param(
+        'query A { __typename } mutation B { ... on Mutation { TestPersonCreate(data: {name: {value: "x"}}) { ok } } }',
+        id="multi_operation_inline_fragment",
+    ),
+    pytest.param(
+        'query A { __typename } mutation B { ... { TestPersonCreate(data: {name: {value: "x"}}) { ok } } }',
+        id="multi_operation_inline_fragment_without_type_condition",
+    ),
+    pytest.param(
+        "query A { __typename } mutation B { ...Hidden }"
+        ' fragment Hidden on Mutation { TestPersonCreate(data: {name: {value: "x"}}) { ok } }',
+        id="multi_operation_fragment_spread",
+    ),
+    pytest.param(
+        "query A { __typename } mutation B { ...Outer }"
+        " fragment Outer on Mutation { ...Inner }"
+        ' fragment Inner on Mutation { TestPersonCreate(data: {name: {value: "x"}}) { ok } }',
+        id="multi_operation_nested_fragment_spread",
+    ),
+]
+
+
+@pytest.mark.parametrize("query", HIDDEN_MUTATION_QUERIES)
+def test_mutation_hidden_in_fragment_is_reported(query: str) -> None:
+    """A mutation selected through a top-level fragment is reported as a mutation."""
+    gqa = GraphQLQueryAnalyzer(query=query)
+
+    assert gqa.contains_mutation is True
+    assert "TestPersonCreate" in [operation.name for operation in gqa.operations]
+    assert GraphQLOperation(name="TestPersonCreate", operation_type=OperationType.MUTATION) in gqa.operations
+
+
+def test_plain_query_is_not_reported_as_mutation(query_01: str) -> None:
+    """Resolving fragments must not reclassify an ordinary field-only query as a mutation."""
+    gqa = GraphQLQueryAnalyzer(query=query_01)
+
+    assert gqa.contains_mutation is False
+    assert gqa.operations == [GraphQLOperation(name="TestPerson", operation_type=OperationType.QUERY)]
+
+
+def test_operations_resolution_stops_on_self_referential_fragment() -> None:
+    """A fragment spread that references itself must not loop while operations are resolved."""
+    gqa = GraphQLQueryAnalyzer(query="mutation Hidden { ...Cycle } fragment Cycle on Mutation { ...Cycle }")
+
+    assert gqa.operations == []
+    assert gqa.contains_mutation is False
+
+
+def test_operations_do_not_repeat_a_diamond_fragment() -> None:
+    """A fragment reached through two spreads contributes its field once, matching what executes."""
+    gqa = GraphQLQueryAnalyzer(
+        query="mutation { ...A ...B }"
+        " fragment A on Mutation { ...Shared }"
+        " fragment B on Mutation { ...Shared }"
+        ' fragment Shared on Mutation { TestPersonCreate(data: {name: {value: "x"}}) { ok } }'
+    )
+
+    assert gqa.operations == [GraphQLOperation(name="TestPersonCreate", operation_type=OperationType.MUTATION)]
