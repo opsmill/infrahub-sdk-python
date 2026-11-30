@@ -356,3 +356,24 @@ def test_export_errors_survive_serialisation(round_trip: Callable[[Exception], E
         "1.13.0",
         "The schema export requires Infrahub 1.13.0 or later.",
     )
+
+
+def test_split_by_namespace_splits_the_document_export_returns() -> None:
+    documents = split_by_namespace(SchemaExportDocument.model_validate(EXPORT_RESPONSE))
+
+    assert documents == split_by_namespace(EXPORT_RESPONSE)
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_export_payload_returns_every_field_the_server_returned(
+    httpx_mock: HTTPXMock, clients: BothClients, client_type: str
+) -> None:
+    response = {**EXPORT_RESPONSE, "unknown_document_setting": "kept"}
+    httpx_mock.add_response(method="GET", url="http://mock/api/schema/export?branch=main&mode=FULL", json=response)
+
+    if client_type == "standard":
+        payload = await clients.standard.schema._export_payload(branch="main", mode=SchemaExportMode.FULL)
+    else:
+        payload = clients.sync.schema._export_payload(branch="main", mode=SchemaExportMode.FULL)
+
+    assert payload == response

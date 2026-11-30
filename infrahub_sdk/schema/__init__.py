@@ -163,20 +163,12 @@ class InfrahubSchemaBase:
         url_parts.append(("mode", SchemaExportMode(mode).value))
         return f"{self.client.address}/api/schema/export?{urlencode(url_parts)}"
 
-    @classmethod
-    def _export_payload_from_response(cls, response: httpx.Response, branch: str) -> dict[str, Any]:
-        """Check the schema export endpoint's response, then return its JSON body with every field it holds.
-
-        The write models of this SDK version drop the fields they do not declare, so the checked document cannot be
-        returned instead.
-        """
-        cls._parse_export_response(response=response, branch=branch)
-        payload: dict[str, Any] = response.json()
-        return payload
-
     @staticmethod
-    def _parse_export_response(response: httpx.Response, branch: str) -> SchemaExportDocument:
+    def _parse_export_response(response: httpx.Response, branch: str) -> tuple[dict[str, Any], SchemaExportDocument]:
         """Read the schema export endpoint's response.
+
+        Returns the JSON body as the server sent it and the document checked against the write models. The write
+        models of this SDK version drop the fields they do not declare, so only the JSON body holds every field.
 
         Raises:
             AuthenticationError: When the server rejects the credentials (401) or the permissions (403).
@@ -192,7 +184,8 @@ class InfrahubSchemaBase:
         """  # noqa: DOC501  # raises via a factory, whose name ruff reads as the exception's
         if response.status_code == httpx.codes.OK:
             try:
-                return SchemaExportDocument.model_validate(response.json())
+                payload = response.json()
+                return payload, SchemaExportDocument.model_validate(payload)
             except json.decoder.JSONDecodeError as exc:
                 raise JsonDecodeError(
                     message=f"Invalid schema export response received from the server at {response.url}: {response.text} [{response.status_code}]",
@@ -672,7 +665,8 @@ class InfrahubSchema(InfrahubSchemaBase):
         """
         branch = branch or self.client.default_branch
         response = await self.client._get(url=self._export_url(branch=branch, namespaces=namespaces, mode=mode))
-        return self._parse_export_response(response=response, branch=branch)
+        _, document = self._parse_export_response(response=response, branch=branch)
+        return document
 
     async def _export_payload(
         self,
@@ -683,7 +677,8 @@ class InfrahubSchema(InfrahubSchemaBase):
         """Export the user-defined schema of a branch and return the server's document with every field it holds."""
         branch = branch or self.client.default_branch
         response = await self.client._get(url=self._export_url(branch=branch, namespaces=namespaces, mode=mode))
-        return self._export_payload_from_response(response=response, branch=branch)
+        payload, _ = self._parse_export_response(response=response, branch=branch)
+        return payload
 
     async def get_graphql_schema(self, branch: str | None = None) -> str:
         """Get the GraphQL schema as a string.
@@ -964,7 +959,8 @@ class InfrahubSchemaSync(InfrahubSchemaBase):
         """
         branch = branch or self.client.default_branch
         response = self.client._get(url=self._export_url(branch=branch, namespaces=namespaces, mode=mode))
-        return self._parse_export_response(response=response, branch=branch)
+        _, document = self._parse_export_response(response=response, branch=branch)
+        return document
 
     def _export_payload(
         self,
@@ -975,7 +971,8 @@ class InfrahubSchemaSync(InfrahubSchemaBase):
         """Export the user-defined schema of a branch and return the server's document with every field it holds."""
         branch = branch or self.client.default_branch
         response = self.client._get(url=self._export_url(branch=branch, namespaces=namespaces, mode=mode))
-        return self._export_payload_from_response(response=response, branch=branch)
+        payload, _ = self._parse_export_response(response=response, branch=branch)
+        return payload
 
     def get_graphql_schema(self, branch: str | None = None) -> str:
         """Get the GraphQL schema as a string.

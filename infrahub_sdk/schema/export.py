@@ -25,12 +25,16 @@ class SchemaExportDocument(InfrahubSchemaWrite):
     infrahub_version: str
 
 
-def split_by_namespace(document: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
-    """Split an exported schema, as the server returned it, into one document per namespace.
+def split_by_namespace(document: SchemaExportDocument | Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    """Split an exported schema into one document per namespace.
 
-    Namespaces keep the order of the input. Each document holds every other top-level field of the input, and holds `generics` or `nodes` only
-    when its namespace has some. Fields are copied as they are, including fields this SDK version does not know.
+    Namespaces keep the order of the input. Each document holds every other top-level field of the input, such as
+    `version` and `infrahub_version`, and holds `generics` or `nodes` only when its namespace has some. A mapping is
+    copied as it is, including fields this SDK version does not know; a `SchemaExportDocument` holds only the fields
+    the server set. The documents share the elements and the top-level values with the input instead of copying them.
     """
+    if isinstance(document, SchemaExportDocument):
+        document = document.model_dump(mode="json", exclude_unset=True)
     shared = {key: value for key, value in document.items() if key not in EXPORT_ELEMENT_SECTIONS}
     documents: dict[str, dict[str, Any]] = {}
     for section in EXPORT_ELEMENT_SECTIONS:
