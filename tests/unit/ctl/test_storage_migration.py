@@ -955,6 +955,124 @@ async def test_a_batch_answer_of_an_unexpected_shape_stops_the_run(httpx_mock: H
         await run(make(tmp_path)[0])
 
 
+@pytest.mark.parametrize(
+    "result",
+    [
+        pytest.param({"outcome": "encrypted", "size": 100, "reason": None}, id="no-identifier"),
+        pytest.param({"identifier": ["a"], "outcome": "encrypted", "size": 100, "reason": None}, id="list-identifier"),
+    ],
+)
+async def test_a_batch_result_without_a_usable_identifier_stops_the_run(
+    httpx_mock: HTTPXMock, tmp_path: Path, result: dict[str, Any]
+) -> None:
+    httpx_mock.add_response(url=f"{LIST_URL}?limit=5000", json=page("a"))
+    httpx_mock.add_response(method="POST", url=BATCH_URL, json={"results": [result]})
+
+    with pytest.raises(MigrationError, match=r"answer of an unexpected shape"):
+        await run(make(tmp_path)[0])
+
+
+def two_pages(httpx_mock: HTTPXMock) -> None:
+    """List `a`, `b` on the first page and `c`, `d` on the second, and answer the first batch in full."""
+    httpx_mock.add_response(url=f"{LIST_URL}?limit=2", json=page("a", "b", next_start_after="b"))
+    httpx_mock.add_response(url=f"{LIST_URL}?limit=2&start_after=b", json=page("c", "d"))
+    httpx_mock.add_response(
+        method="POST",
+        url=BATCH_URL,
+        json=answer("a", "b"),
+        match_json={"identifiers": ["a", "b"], "allow_unverified": False},
+    )
+
+
+@dataclass
+class BatchAnswerCase:
+    name: str
+    answered: tuple[str, ...]
+    expected: str
+
+
+BATCH_ANSWER_CASES = [
+    BatchAnswerCase(
+        name="an-object-without-a-result",
+        answered=("c",),
+        expected="1 results for the 2 objects sent in a batch (sent without a result: ['d'], not sent: [])",
+    ),
+    BatchAnswerCase(
+        name="no-result",
+        answered=(),
+        expected="0 results for the 2 objects sent in a batch (sent without a result: ['c', 'd'], not sent: [])",
+    ),
+    BatchAnswerCase(
+        name="an-object-that-was-not-sent",
+        answered=("c", "x"),
+        expected="2 results for the 2 objects sent in a batch (sent without a result: ['d'], not sent: ['x'])",
+    ),
+    BatchAnswerCase(
+        name="an-extra-object",
+        answered=("c", "d", "e"),
+        expected="3 results for the 2 objects sent in a batch (sent without a result: [], not sent: ['e'])",
+    ),
+    BatchAnswerCase(
+        name="an-object-answered-twice",
+        answered=("c", "d", "d"),
+        expected="3 results for the 2 objects sent in a batch (sent without a result: [], not sent: [])",
+    ),
+]
+
+
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in BATCH_ANSWER_CASES])
+async def test_a_batch_answer_that_does_not_match_the_objects_sent_stops_before_the_position_moves(
+    httpx_mock: HTTPXMock, tmp_path: Path, case: BatchAnswerCase
+) -> None:
+    two_pages(httpx_mock)
+    httpx_mock.add_response(
+        method="POST",
+        url=BATCH_URL,
+        json=answer(*case.answered),
+        match_json={"identifiers": ["c", "d"], "allow_unverified": False},
+    )
+    encryptor, _ = make(tmp_path, page_size=2)
+
+    with pytest.raises(MigrationError, match=re.escape(case.expected)):
+        await run(encryptor)
+
+    state = json.loads((tmp_path / "state.json").read_text())
+    assert state["start_after"] == "b"
+    assert state["completed"] is False
+    assert state["totals"]["counts"] == {"encrypted": 2}
+    assert encryptor.objects_confirmed == 2
+    assert not (tmp_path / "report.jsonl").read_text()
+
+
+async def test_a_rerun_after_a_batch_answer_without_every_object_sends_those_objects_again(
+    httpx_mock: HTTPXMock, tmp_path: Path
+) -> None:
+    two_pages(httpx_mock)
+    match = {"identifiers": ["c", "d"], "allow_unverified": False}
+    httpx_mock.add_response(method="POST", url=BATCH_URL, json=answer("c"), match_json=match)
+    httpx_mock.add_response(
+        method="POST",
+        url=BATCH_URL,
+        json={
+            "results": [
+                {"identifier": "c", "outcome": "already_encrypted", "size": 0, "reason": None},
+                {"identifier": "d", "outcome": "encrypted", "size": 100, "reason": None},
+            ]
+        },
+        match_json=match,
+    )
+    first, _ = make(tmp_path, page_size=2)
+    with pytest.raises(MigrationError, match=r"sent without a result: \['d'\]"):
+        await run(first)
+
+    second, _ = make(tmp_path, page_size=2)
+    await run(second)
+
+    assert [body["identifiers"] for body in sent_bodies(httpx_mock)] == [["a", "b"], ["c", "d"], ["c", "d"]]
+    assert second.totals.counts == {"encrypted": 3, "already_encrypted": 1}
+    assert second.completed is True
+
+
 # Count pass
 
 

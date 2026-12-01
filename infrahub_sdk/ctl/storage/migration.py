@@ -533,11 +533,28 @@ class StorageEncryptor:
                 "again. The server may be faulty."
             )
 
+    @staticmethod
+    def _check_answers(sent: list[str], results: list[dict[str, Any]], answered: set[Any]) -> None:
+        """Stop when the answer to a batch does not name each object sent exactly once.
+
+        Raises:
+            MigrationError: If an object sent has no result, or a result names an object that was not sent, or
+                names one twice, since the position would otherwise move past objects that were never handled.
+
+        """
+        if len(results) == len(sent) and answered == set(sent):
+            return
+        missing = [identifier for identifier in sent if identifier not in answered]
+        unexpected = sorted(answered.difference(sent), key=repr)
+        raise MigrationError(
+            f"The server answered with {len(results)} results for the {len(sent)} objects sent in a batch "
+            f"(sent without a result: {missing[:3]!r}, not sent: {unexpected[:3]!r}). The command stops instead of "
+            "moving past objects that have no result. The server may be faulty."
+        )
+
     async def _encrypt_batch(self, http: httpx.AsyncClient, stored: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        body = {
-            "identifiers": [item["identifier"] for item in stored],
-            "allow_unverified": self.options.allow_unverified,
-        }
+        identifiers = [item["identifier"] for item in stored]
+        body = {"identifiers": identifiers, "allow_unverified": self.options.allow_unverified}
         await self.limit.acquire()
         try:
             response, seconds = await self._request(http, "POST", BATCH_PATH, {}, body)
@@ -553,10 +570,12 @@ class StorageEncryptor:
         body = answer_body(response, what="The request to encrypt a batch")
         try:
             results: list[dict[str, Any]] = body["results"]
+            answered = {result["identifier"] for result in results}
         except (KeyError, TypeError) as exc:
             raise MigrationError(
                 f"The request to encrypt a batch has an answer of an unexpected shape: {exc!r}"
             ) from exc
+        self._check_answers(sent=identifiers, results=results, answered=answered)
         self.objects_confirmed += len(results)
         self.bytes_confirmed += batch_bytes
         return results
