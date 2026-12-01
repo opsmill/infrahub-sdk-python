@@ -412,11 +412,13 @@ class InfrahubGroupContext(InfrahubGroupContextBase):
             )
             await group.save(allow_upsert=True, update_group_context=False)
         except Exception as exc:
-            reap_error = reap.error if reap.error is not None else reap.ordering_error
-            if reap_error is None:
-                raise
-            # The write usually fails for the reason the reap stopped; report that reason.
-            raise reap_error from exc
+            if reap.error is not None:
+                # The write usually fails for the reason the reap stopped; report that reason.
+                raise reap.error from exc
+            if reap.ordering_error is not None:
+                # The ordering failure did not stop the reap, so the write failed on its own.
+                raise exc from reap.ordering_error
+            raise
 
         if (failure := reap.failure()) is not None:
             raise failure
@@ -573,11 +575,13 @@ class InfrahubGroupContextSync(InfrahubGroupContextBase):
             )
             group.save(allow_upsert=True, update_group_context=False)
         except Exception as exc:
-            reap_error = reap.error if reap.error is not None else reap.ordering_error
-            if reap_error is None:
-                raise
-            # The write usually fails for the reason the reap stopped; report that reason.
-            raise reap_error from exc
+            if reap.error is not None:
+                # The write usually fails for the reason the reap stopped; report that reason.
+                raise reap.error from exc
+            if reap.ordering_error is not None:
+                # The ordering failure did not stop the reap, so the write failed on its own.
+                raise exc from reap.ordering_error
+            raise
 
         if (failure := reap.failure()) is not None:
             raise failure

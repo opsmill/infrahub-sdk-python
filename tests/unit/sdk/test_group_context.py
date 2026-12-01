@@ -710,6 +710,27 @@ async def test_failed_peer_query_deletes_in_group_order_and_raises_after_the_gro
 
 
 @pytest.mark.parametrize("client_type", client_types)
+async def test_failed_write_after_a_failed_peer_query_raises_the_write_error(
+    clients: BothClients, client_type: str, schema_query_05_data: dict, httpx_mock: HTTPXMock
+) -> None:
+    """The ordering failure did not stop the deletes, so a write that fails on its own is what is raised."""
+    schema = _schema_with(
+        schema_query_05_data, node_schema("Chain", relationships=[mandatory("previous", "ReproChain")])
+    )
+    members = [("ReproChain", member_id) for member_id in CHAIN_IDS]
+    httpx_mock.add_response(method="POST", url="http://mock/graphql/main", json=_group_with_members(members))
+    httpx_mock.add_exception(httpx.ReadTimeout("read timed out"), method="POST", url="http://mock/graphql/main")
+    for _ in CHAIN_IDS:
+        httpx_mock.add_response(method="POST", url="http://mock/graphql/main", json=_delete_response("ReproChain"))
+    httpx_mock.add_response(method="POST", url="http://mock/graphql/main", json=code_response("merge_in_progress"))
+
+    with pytest.raises(MergeInProgressError, match=r"^MERGE_IN_PROGRESS: ") as exc_info:
+        await _track_nothing(clients=clients, client_type=client_type, schema=schema)
+
+    assert isinstance(exc_info.value.__cause__, ServerNotResponsiveError)
+
+
+@pytest.mark.parametrize("client_type", client_types)
 async def test_failed_peer_query_keeps_the_refused_member_and_raises_the_ordering_failure(
     clients: BothClients, client_type: str, schema_query_05_data: dict, httpx_mock: HTTPXMock
 ) -> None:
