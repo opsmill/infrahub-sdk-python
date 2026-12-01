@@ -11,7 +11,7 @@ import yaml
 from typer.testing import CliRunner
 
 from infrahub_sdk.ctl.cli_commands import app
-from infrahub_sdk.ctl.schema_format import SCHEMA_HEADER, format_schema_text
+from infrahub_sdk.ctl.schema_format import SCHEMA_HEADER, FormatError, format_schema_text
 from infrahub_sdk.schema import SCHEMA_EXPORT_MIN_INFRAHUB_VERSION, NodeSchemaAPI
 from tests.helpers.cli import remove_ansi_color
 
@@ -490,8 +490,9 @@ def test_schema_export_sends_mode_and_namespaces(httpx_mock: HTTPXMock, tmp_path
 
 
 LONG_TEMPLATE = (
-    "https://example.com/{{ name__value|lower }}-{{ profession__name__value|upper }}/{{ race__name__value }}/"
+    "https://example.com/{{ name__value|lower }}-{{ profession__name__value|upper }}/{{ race__name__value }}/" * 50
 )
+"""A value longer than the 4096 characters at which the YAML writers of the CLI used to split a line."""
 
 
 def test_schema_export_writes_each_long_value_on_one_line(httpx_mock: HTTPXMock, tmp_path: Path) -> None:
@@ -546,6 +547,48 @@ def test_schema_export_writes_files_that_schema_format_leaves_unchanged(httpx_mo
     assert list(network["nodes"][0]["attributes"][0]) == ["name", "kind", "unique"]
     assert list(network["nodes"][0]["relationships"][0]) == ["name", "peer", "cardinality", "optional"]
     assert network == UNORDERED_EXPORT_RESPONSE
+
+
+def test_schema_export_writes_lists_without_mappings_inline(httpx_mock: HTTPXMock, tmp_path: Path) -> None:
+    device = {
+        "name": "Device",
+        "namespace": "Network",
+        "inherit_from": ["NetworkEndpoint"],
+        "human_friendly_id": ["name__value"],
+        "uniqueness_constraints": [["site", "name__value"]],
+        "attributes": [{"name": "name", "kind": "Text"}],
+    }
+    httpx_mock.add_response(method="GET", url=EXPORT_URL, json={**EXPORT_RESPONSE, "generics": [], "nodes": [device]})
+
+    result = runner.invoke(app, ["schema", "export", "--directory", str(tmp_path), "--single-file"])
+
+    assert result.exit_code == 0, result.stdout
+    lines = [line.strip() for line in (tmp_path / "schema.yml").read_text(encoding="utf-8").splitlines()]
+    assert "inherit_from: [NetworkEndpoint]" in lines
+    assert "human_friendly_id: [name__value]" in lines
+    assert "uniqueness_constraints: [[site, name__value]]" in lines
+    assert "- name: name" in lines
+    assert _read_yaml(tmp_path / "schema.yml")["nodes"] == [device]
+
+
+def test_schema_export_writes_no_file_when_a_file_cannot_be_formatted(
+    httpx_mock: HTTPXMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    httpx_mock.add_response(method="GET", url=EXPORT_URL, json=EXPORT_RESPONSE)
+
+    def format_all_but_network(text: str) -> str:
+        if "namespace: Network" in text:
+            raise FormatError("Formatting would change the schema content; aborting to avoid data loss.")
+        return format_schema_text(text)
+
+    monkeypatch.setattr("infrahub_sdk.ctl.schema.format_schema_text", format_all_but_network)
+    directory = tmp_path / "export"
+
+    result = runner.invoke(app, ["schema", "export", "--directory", str(directory)])
+
+    assert result.exit_code == 1
+    assert "Error: Formatting would change the schema content; aborting to avoid data loss." in result.stdout
+    assert not directory.exists()
 
 
 def test_schema_export_empty_document(httpx_mock: HTTPXMock, tmp_path: Path) -> None:

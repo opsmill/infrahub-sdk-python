@@ -1,1 +1,1 @@
-`infrahubctl schema format` writes the `infrahub_version` field of a schema file directly after `version`.
+`infrahubctl schema format` writes the `infrahub_version` field of a schema file directly after `version`. It no longer splits a value longer than 4096 characters over several lines, so such a value in an existing file is written on one line the next time you format the file.
