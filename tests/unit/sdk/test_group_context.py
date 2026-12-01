@@ -853,3 +853,56 @@ async def test_reap_reads_cardinality_many_peers_to_order_kinds_that_hold_each_o
     assert "lefts {" in requests[2].read().decode()
     assert _deleted_ids(requests, [*LEFT_IDS, RIGHT_ID]) == [LEFT_IDS[0], RIGHT_ID, LEFT_IDS[1]]
     assert "Upsert" in requests[-1].read().decode()
+
+
+async def _order(clients: BothClients, client_type: str, candidates: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """Order the candidates with the context of the client under test."""
+    if client_type == "standard":
+        context = InfrahubGroupContext(client=clients.standard)
+        context.set_properties(identifier=IDENTIFIER, branch="main")
+        return await context._order_for_deletion(candidates)
+    sync_context = InfrahubGroupContextSync(client=clients.sync)
+    sync_context.set_properties(identifier=IDENTIFIER, branch="main")
+    return sync_context._order_for_deletion(candidates)
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_ordering_refreshes_the_schema_once_when_a_member_kind_is_not_cached(
+    clients: BothClients, client_type: str, schema_query_05_data: dict, httpx_mock: HTTPXMock
+) -> None:
+    """A kind missing from the cached schema is fetched once, then ordered like any other."""
+    client = clients.standard if client_type == "standard" else clients.sync
+    client.schema.set_cache(schema=schema_query_05_data, branch="main")
+    refreshed = _schema_with(
+        schema_query_05_data,
+        node_schema("Target"),
+        node_schema("Dependent", relationships=[mandatory("target", "ReproTarget")]),
+    )
+    httpx_mock.add_response(method="GET", url="http://mock/api/schema?branch=main", json=refreshed)
+    candidates = [("ReproTarget", TARGET_ID), ("ReproDependent", DEPENDENT_ID)]
+
+    ordered = await _order(clients=clients, client_type=client_type, candidates=candidates)
+
+    assert ordered == [("ReproDependent", DEPENDENT_ID), ("ReproTarget", TARGET_ID)]
+    assert len(httpx_mock.get_requests()) == 1
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_ordering_sends_no_schema_request_when_every_member_kind_is_cached(
+    clients: BothClients, client_type: str, schema_query_05_data: dict, httpx_mock: HTTPXMock
+) -> None:
+    client = clients.standard if client_type == "standard" else clients.sync
+    client.schema.set_cache(
+        schema=_schema_with(
+            schema_query_05_data,
+            node_schema("Target"),
+            node_schema("Dependent", relationships=[mandatory("target", "ReproTarget")]),
+        ),
+        branch="main",
+    )
+    candidates = [("ReproTarget", TARGET_ID), ("ReproDependent", DEPENDENT_ID)]
+
+    ordered = await _order(clients=clients, client_type=client_type, candidates=candidates)
+
+    assert ordered == [("ReproDependent", DEPENDENT_ID), ("ReproTarget", TARGET_ID)]
+    assert httpx_mock.get_requests() == []

@@ -290,11 +290,15 @@ class InfrahubGroupContext(InfrahubGroupContextBase):
         """The candidates in the order given by `DeletionOrder`.
 
         The schema comes from the client's cache, so ordering sends a request only for members that
-        must be ordered among themselves.
+        must be ordered among themselves, or once to refresh the schema when a member's kind is not cached.
         """
         if len(candidates) < 2:
             return candidates
         deletion_order = DeletionOrder(candidates=candidates, schemas=await self.client.schema.all(branch=self.branch))
+        if deletion_order.unknown_kinds:
+            deletion_order = DeletionOrder(
+                candidates=candidates, schemas=await self.client.schema.all(branch=self.branch, refresh=True)
+            )
         member_peers: dict[str, set[str]] = {}
         for lookup in deletion_order.peer_lookups:
             nodes = await self.client.filters(
@@ -447,11 +451,15 @@ class InfrahubGroupContextSync(InfrahubGroupContextBase):
         """The candidates in the order given by `DeletionOrder`.
 
         The schema comes from the client's cache, so ordering sends a request only for members that
-        must be ordered among themselves.
+        must be ordered among themselves, or once to refresh the schema when a member's kind is not cached.
         """
         if len(candidates) < 2:
             return candidates
         deletion_order = DeletionOrder(candidates=candidates, schemas=self.client.schema.all(branch=self.branch))
+        if deletion_order.unknown_kinds:
+            deletion_order = DeletionOrder(
+                candidates=candidates, schemas=self.client.schema.all(branch=self.branch, refresh=True)
+            )
         member_peers: dict[str, set[str]] = {}
         for lookup in deletion_order.peer_lookups:
             nodes = self.client.filters(
