@@ -40,7 +40,7 @@ READ_ONLY_FIELDS: dict[str, frozenset[str]] = {
 }
 
 # Optional fields a schema export keeps unless they hold their default, keyed the same way: a
-# shortened export without them fails validation, so the export writes every value.
+# shortened export without them fails validation.
 KEEP_IN_EXPORT_FIELDS: dict[str, frozenset[str]] = {
     "AttributeSchemaBaseWrite": frozenset({"choices", "read_only", "unique"}),
     "GenericAttributeWrite": frozenset({"choices", "read_only", "unique"}),
