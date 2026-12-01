@@ -10,7 +10,7 @@
 - NumberPool `start_range` and `end_range` are written as one entry of `ranges`.
 - Each file has an `infrahub_version` field with the version of the Infrahub server that built it.
 - The files hold every field the server returned, including fields that a later Infrahub release adds and this SDK version does not know.
-- Each value is written on one line, however long it is. Earlier versions split a value longer than about 80 characters, such as a Jinja2 template, over several lines.
+- A value without a line break is written on one line, however long it is. Earlier versions split a value longer than about 80 characters, such as a Jinja2 template, over several lines.
 - The files are laid out as `infrahubctl schema format` lays out a schema file: they start with `---` and the `yaml-language-server` comment, and the keys of each node, generic, attribute, relationship and dropdown choice are in the order that command uses. A list that holds no mapping, such as `human_friendly_id` or `uniqueness_constraints`, is written on one line, as in `[[device, name__value]]`. When a file cannot be formatted without changing a value, the command writes no file, prints the error and exits with code 1.
 - The deprecated `default_filter` of a node or generic is no longer written. A `FULL` export still writes it.
 - No `state` field is written on a node, generic, attribute, relationship or dropdown choice, in either mode.

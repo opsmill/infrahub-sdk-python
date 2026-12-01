@@ -136,6 +136,18 @@ def test_split_by_namespace_keeps_versions_and_input_order() -> None:
     }
 
 
+def test_split_by_namespace_keeps_the_namespace_order_when_nodes_come_before_generics() -> None:
+    document = {
+        "version": "1.0",
+        "nodes": [{"name": "Site", "namespace": "Location"}],
+        "generics": [{"name": "Interface", "namespace": "Network"}],
+    }
+
+    documents = split_by_namespace(document)
+
+    assert list(documents) == ["Location", "Network"]
+
+
 def test_split_by_namespace_copies_every_other_top_level_field() -> None:
     documents = split_by_namespace({**EXPORT_RESPONSE, "unknown_document_setting": "kept"})
 

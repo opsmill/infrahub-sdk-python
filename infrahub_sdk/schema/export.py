@@ -37,8 +37,10 @@ def split_by_namespace(document: SchemaExportDocument | Mapping[str, Any]) -> di
         document = document.model_dump(mode="json", exclude_unset=True)
     shared = {key: value for key, value in document.items() if key not in EXPORT_ELEMENT_SECTIONS}
     documents: dict[str, dict[str, Any]] = {}
-    for section in EXPORT_ELEMENT_SECTIONS:
-        for element in document.get(section, []):
+    for section, elements in document.items():
+        if section not in EXPORT_ELEMENT_SECTIONS:
+            continue
+        for element in elements:
             namespace_document = documents.setdefault(element["namespace"], dict(shared))
             namespace_document.setdefault(section, []).append(element)
     return documents
