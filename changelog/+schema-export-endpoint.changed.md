@@ -13,6 +13,6 @@
 - Each value is written on one line, however long it is. Earlier versions split a value longer than about 80 characters, such as a Jinja2 template, over several lines.
 - The files are laid out as `infrahubctl schema format` lays out a schema file: they start with the `yaml-language-server` header, and the keys of each node, generic, attribute, relationship and dropdown choice are in the order that command uses.
 - The deprecated `default_filter` of a node or generic is no longer written. A `FULL` export still writes it.
-- A dropdown choice has no `state` field.
+- No `state` field is written on a node, generic, attribute, relationship or dropdown choice, in either mode.
 
 `--namespaces` with a namespace that does not exist on the branch, or with a namespace reserved for Infrahub such as `Core`, now prints an error for each such namespace and exits with code 1.
