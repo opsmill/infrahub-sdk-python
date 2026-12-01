@@ -299,10 +299,11 @@ async def extract_fields(selection_set: SelectionSetNode | None) -> dict[str, di
 
 
 def _merge_extracted_field(fields: dict[str, Any], name: str, value: dict | None) -> None:
-    if name not in fields:
+    """Record one selection of a field, keeping the sub-fields of every earlier selection of the same field."""
+    if fields.get(name) is None:
         fields[name] = value
-    elif isinstance(fields[name], dict) and isinstance(value, dict):
-        fields[name].update(value)
+    elif value is not None:
+        deep_merge_dict(fields[name], value)
 
 
 async def extract_fields_first_node(info: GraphQLResolveInfo) -> dict[str, dict]:
