@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from dataclasses import dataclass
 from io import StringIO
 from typing import Any
@@ -73,7 +74,7 @@ _LANGUAGE_SERVER_HEADER_RE = re.compile(r"^[ \t]*#[ \t]*yaml-language-server[ \t
 # Canonical key orders. Each pair is (leading keys, trailing keys); any key not
 # listed is preserved in its original position between the two groups so the
 # formatter never drops data.
-FILE_ORDER = ["version", "generics", "nodes", "extensions"]
+FILE_ORDER = ["version", "infrahub_version", "generics", "nodes", "extensions"]
 
 NODE_ORDER = [
     "name",
@@ -205,9 +206,9 @@ def _build_yaml() -> YAML:
     # Match the schema-library layout: block sequences indented under their key
     # (`attributes:\n  - name: ...`).
     yaml_handler.indent(mapping=2, sequence=4, offset=2)
-    # A very wide value keeps long scalars (descriptions, Jinja2 templates) on
+    # An unlimited width keeps long scalars (descriptions, Jinja2 templates) on
     # their original line instead of being re-wrapped.
-    yaml_handler.width = 4096
+    yaml_handler.width = sys.maxsize
     return yaml_handler
 
 

@@ -11,6 +11,7 @@ import yaml
 from typer.testing import CliRunner
 
 from infrahub_sdk.ctl.cli_commands import app
+from infrahub_sdk.ctl.schema_format import SCHEMA_HEADER, format_schema_text
 from infrahub_sdk.schema import SCHEMA_EXPORT_MIN_INFRAHUB_VERSION, NodeSchemaAPI
 from tests.helpers.cli import remove_ansi_color
 
@@ -514,6 +515,37 @@ def test_schema_export_writes_each_long_value_on_one_line(httpx_mock: HTTPXMock,
     lines = [line.strip() for line in (tmp_path / "schema.yml").read_text(encoding="utf-8").splitlines()]
     assert f"jinja2_template: {LONG_TEMPLATE}" in lines
     assert _read_yaml(tmp_path / "schema.yml")["nodes"] == [site]
+
+
+UNORDERED_EXPORT_RESPONSE: dict[str, Any] = {
+    "nodes": [
+        {
+            "relationships": [{"optional": False, "cardinality": "one", "peer": "LocationSite", "name": "site"}],
+            "attributes": [{"unique": True, "kind": "Text", "name": "name"}],
+            "namespace": "Network",
+            "name": "Device",
+        },
+    ],
+    "infrahub_version": "1.13.0",
+    "version": "1.0",
+}
+
+
+def test_schema_export_writes_files_that_schema_format_leaves_unchanged(httpx_mock: HTTPXMock, tmp_path: Path) -> None:
+    httpx_mock.add_response(method="GET", url=EXPORT_URL, json=UNORDERED_EXPORT_RESPONSE)
+
+    result = runner.invoke(app, ["schema", "export", "--directory", str(tmp_path)])
+
+    assert result.exit_code == 0, result.stdout
+    text = (tmp_path / "network.yml").read_text(encoding="utf-8")
+    assert text.startswith(SCHEMA_HEADER)
+    assert format_schema_text(text) == text
+    network = yaml.safe_load(text)
+    assert list(network) == ["version", "infrahub_version", "nodes"]
+    assert list(network["nodes"][0]) == ["name", "namespace", "attributes", "relationships"]
+    assert list(network["nodes"][0]["attributes"][0]) == ["name", "kind", "unique"]
+    assert list(network["nodes"][0]["relationships"][0]) == ["name", "peer", "cardinality", "optional"]
+    assert network == UNORDERED_EXPORT_RESPONSE
 
 
 def test_schema_export_empty_document(httpx_mock: HTTPXMock, tmp_path: Path) -> None:
