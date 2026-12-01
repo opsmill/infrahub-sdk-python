@@ -13,6 +13,7 @@ from infrahub_sdk.exceptions import (
     AuthenticationError,
     BranchNotFoundError,
     InvalidResponseError,
+    JsonDecodeError,
     SchemaNamespaceNotFoundError,
     URLNotFoundError,
     VersionNotSupportedError,
@@ -308,6 +309,22 @@ async def test_export_with_a_value_the_sdk_cannot_read_raises_invalid_response(
         InvalidResponseError,
         match=r"^The schema export from http://mock/api/schema/export\?branch=main&mode=BRIEF holds a value this "
         r"version of the SDK cannot read; use an SDK version that matches the Infrahub server\. ",
+    ):
+        await _export(clients, client_type, branch="main")
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_export_with_a_body_that_is_not_json_raises_json_decode_error(
+    httpx_mock: HTTPXMock, clients: BothClients, client_type: str
+) -> None:
+    httpx_mock.add_response(
+        method="GET", url="http://mock/api/schema/export?branch=main&mode=BRIEF", text="<html>proxy page</html>"
+    )
+
+    with pytest.raises(
+        JsonDecodeError,
+        match=r"^Invalid schema export response received from the server at "
+        r"http://mock/api/schema/export\?branch=main&mode=BRIEF: <html>proxy page</html> \[200\]$",
     ):
         await _export(clients, client_type, branch="main")
 

@@ -591,6 +591,17 @@ def test_schema_export_writes_no_file_when_a_file_cannot_be_formatted(
     assert not directory.exists()
 
 
+def test_schema_export_reports_a_body_that_is_not_json(httpx_mock: HTTPXMock, tmp_path: Path) -> None:
+    httpx_mock.add_response(method="GET", url=EXPORT_URL, text="<html>proxy page</html>")
+    directory = tmp_path / "export"
+
+    result = runner.invoke(app, ["schema", "export", "--directory", str(directory)])
+
+    assert result.exit_code == 1
+    assert "Error: Invalid schema export response received from the server" in result.stdout
+    assert not directory.exists()
+
+
 def test_schema_export_empty_document(httpx_mock: HTTPXMock, tmp_path: Path) -> None:
     httpx_mock.add_response(
         method="GET",
