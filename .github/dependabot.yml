@@ -1,9 +1,11 @@
 ---
 # yamllint disable rule:truthy
+# Listing a directory here turns off the repository-level grouping of security updates for it,
+# so every npm and uv entry that receives security updates needs its own security group that matches all packages.
+# Security updates always use the entry without a target-branch: an entry with a target-branch has no effect on them.
 version: 2
 
 updates:
-  # Maintain dependencies for GitHub Actions
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
@@ -13,8 +15,51 @@ updates:
     target-branch: stable
     labels:
       - "type/housekeeping"
+      - "ci/skip-changelog"
 
-  # Maintain infrahub-testcontainers dependency
+  # Docs: all version updates, major releases included, go in one pull request.
+  - package-ecosystem: "npm"
+    directory: "/docs"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+    # New releases must be this many days old before they are proposed; the cooldown never delays security fixes.
+    cooldown:
+      default-days: 7
+      semver-minor-days: 14
+      semver-major-days: 30
+    groups:
+      # Every docs security fix goes in this pull request.
+      docs-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+      docs:
+        patterns:
+          - "*"
+    labels:
+      - "type/housekeeping"
+      - "ci/skip-changelog"
+
+  # Python: security updates only, no version updates, for pyproject.toml and uv.lock at the repository root.
+  - package-ecosystem: "uv"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+    open-pull-requests-limit: 0 # A limit of 0 turns version updates off; security pull requests have their own limit of 10.
+    groups:
+      # Every Python security fix goes in this pull request.
+      python-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+
+  # Python: version updates for infrahub-testcontainers only. It starts the Infrahub image of its own version,
+  # so the integration tests run against the latest Infrahub release.
+  # The target-branch keeps this entry's allow rule from limiting security updates, which come from the entry above.
   - package-ecosystem: "uv"
     directory: "/"
     schedule:
