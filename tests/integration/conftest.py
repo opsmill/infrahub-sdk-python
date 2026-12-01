@@ -41,7 +41,7 @@ def schema_extension_01() -> dict[str, Any]:
         "extensions": {
             "nodes": [
                 {
-                    "kind": "BuiltinTag",
+                    "kind": "ProcurementContract",
                     "relationships": [
                         {
                             "name": "racks",
@@ -92,7 +92,7 @@ def schema_extension_02() -> dict[str, Any]:
         "extensions": {
             "nodes": [
                 {
-                    "kind": "BuiltinTag",
+                    "kind": "InfraRack",
                     "relationships": [
                         {
                             "name": "contracts",
