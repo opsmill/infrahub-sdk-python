@@ -988,6 +988,7 @@ def two_pages(httpx_mock: HTTPXMock) -> None:
 class BatchAnswerCase:
     name: str
     answered: tuple[str, ...]
+    confirmed: tuple[str, ...]
     expected: str
 
 
@@ -995,26 +996,31 @@ BATCH_ANSWER_CASES = [
     BatchAnswerCase(
         name="an-object-without-a-result",
         answered=("c",),
+        confirmed=("c",),
         expected="1 results for the 2 objects sent in a batch (sent without a result: ['d'], not sent: [])",
     ),
     BatchAnswerCase(
         name="no-result",
         answered=(),
+        confirmed=(),
         expected="0 results for the 2 objects sent in a batch (sent without a result: ['c', 'd'], not sent: [])",
     ),
     BatchAnswerCase(
         name="an-object-that-was-not-sent",
         answered=("c", "x"),
+        confirmed=("c",),
         expected="2 results for the 2 objects sent in a batch (sent without a result: ['d'], not sent: ['x'])",
     ),
     BatchAnswerCase(
         name="an-extra-object",
         answered=("c", "d", "e"),
+        confirmed=("c", "d"),
         expected="3 results for the 2 objects sent in a batch (sent without a result: [], not sent: ['e'])",
     ),
     BatchAnswerCase(
         name="an-object-answered-twice",
         answered=("c", "d", "d"),
+        confirmed=("c",),
         expected="3 results for the 2 objects sent in a batch (sent without a result: [], not sent: [])",
     ),
 ]
@@ -1040,8 +1046,12 @@ async def test_a_batch_answer_that_does_not_match_the_objects_sent_stops_before_
     assert state["start_after"] == "b"
     assert state["completed"] is False
     assert state["totals"]["counts"] == {"encrypted": 2}
-    assert encryptor.objects_confirmed == 2
     assert not (tmp_path / "report.jsonl").read_text()
+    # The results that name an object sent, once, are what the server confirmed in the interrupted page.
+    assert encryptor.interrupted_counts == ({"encrypted": len(case.confirmed)} if case.confirmed else {})
+    assert encryptor.interrupted_bytes_encrypted == 100 * len(case.confirmed)
+    assert encryptor.objects_confirmed == 2 + len(case.confirmed)
+    assert encryptor.bytes_confirmed == 200 + 100 * len(case.confirmed)
 
 
 async def test_a_rerun_after_a_batch_answer_without_every_object_sends_those_objects_again(

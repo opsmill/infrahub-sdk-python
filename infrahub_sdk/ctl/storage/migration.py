@@ -7,6 +7,7 @@ import math
 import os
 import random
 import time
+from collections import Counter
 from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, TextIO
@@ -46,6 +47,15 @@ PAGE_MAX_SIZE = 5000
 
 class MigrationError(Exception):
     """The run cannot continue: the server refused the request, or stayed unreachable."""
+
+
+class IncompleteAnswerError(MigrationError):
+    """The answer to a batch does not name each object sent exactly once."""
+
+    def __init__(self, message: str, confirmed: list[dict[str, Any]]) -> None:
+        super().__init__(message)
+        self.confirmed = confirmed
+        """The results that name an object sent, and name it once."""
 
 
 @dataclass
@@ -538,18 +548,24 @@ class StorageEncryptor:
         """Stop when the answer to a batch does not name each object sent exactly once.
 
         Raises:
-            MigrationError: If an object sent has no result, or a result names an object that was not sent, or
-                names one twice, since the position would otherwise move past objects that were never handled.
+            IncompleteAnswerError: If an object sent has no result, or a result names an object that was not sent,
+                or names one twice, since the position would otherwise move past objects that were never handled.
 
         """
-        if len(results) == len(sent) and answered == set(sent):
+        expected = set(sent)
+        if len(results) == len(sent) and answered == expected:
             return
         missing = [identifier for identifier in sent if identifier not in answered]
-        unexpected = sorted(answered.difference(sent), key=repr)
-        raise MigrationError(
+        unexpected = sorted(answered.difference(expected), key=repr)
+        times = Counter(result["identifier"] for result in results)
+        confirmed = [
+            result for result in results if result["identifier"] in expected and times[result["identifier"]] == 1
+        ]
+        raise IncompleteAnswerError(
             f"The server answered with {len(results)} results for the {len(sent)} objects sent in a batch "
             f"(sent without a result: {missing[:3]!r}, not sent: {unexpected[:3]!r}). The command stops instead of "
-            "moving past objects that have no result. The server may be faulty."
+            "moving past objects that have no result. The server may be faulty.",
+            confirmed=confirmed,
         )
 
     async def _encrypt_batch(self, http: httpx.AsyncClient, stored: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -575,7 +591,13 @@ class StorageEncryptor:
             raise MigrationError(
                 f"The request to encrypt a batch has an answer of an unexpected shape: {exc!r}"
             ) from exc
-        self._check_answers(sent=identifiers, results=results, answered=answered)
+        try:
+            self._check_answers(sent=identifiers, results=results, answered=answered)
+        except IncompleteAnswerError as exc:
+            confirmed = {result["identifier"] for result in exc.confirmed}
+            self.objects_confirmed += len(exc.confirmed)
+            self.bytes_confirmed += sum(item["size"] for item in stored if item["identifier"] in confirmed)
+            raise
         self.objects_confirmed += len(results)
         self.bytes_confirmed += batch_bytes
         return results
@@ -632,7 +654,12 @@ class StorageEncryptor:
                     batch = queue.get_nowait()
                 except asyncio.QueueEmpty:
                     return
-                results.extend(await self._encrypt_batch(http, batch))
+                try:
+                    results.extend(await self._encrypt_batch(http, batch))
+                except IncompleteAnswerError as exc:
+                    # The page is not counted, but the summary shows what the server confirmed in it.
+                    results.extend(exc.confirmed)
+                    raise
 
         workers = [asyncio.create_task(worker()) for _ in range(min(self.options.concurrency, queue.qsize()))]
         try:
