@@ -314,7 +314,11 @@ def _default_export_directory() -> Path:
 @app.command()
 @catch_exception(console=console)
 async def export(
-    directory: Path = typer.Option(_default_export_directory, help="Directory path to store schema files"),
+    directory: Path = typer.Option(
+        _default_export_directory,
+        show_default="./infrahub-schema-export-<YYYYMMDD-HHMMSS>",
+        help="Directory to write the schema files to. Created if it does not exist; existing files with the same name are overwritten.",
+    ),
     branch: str = typer.Option(None, help="Branch from which to export the schema"),
     namespaces: list[str] = typer.Option([], help="Namespace(s) to export (default: all user-defined)"),
     mode: SchemaExportMode = typer.Option(

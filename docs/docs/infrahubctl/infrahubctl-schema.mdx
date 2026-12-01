@@ -78,7 +78,7 @@ $ infrahubctl schema export [OPTIONS]
 
 **Options**:
 
-* `--directory PATH`: Directory path to store schema files  [default: (dynamic)]
+* `--directory PATH`: Directory to write the schema files to. Created if it does not exist; existing files with the same name are overwritten.  [default: (./infrahub-schema-export-&lt;YYYYMMDD-HHMMSS&gt;)]
 * `--branch TEXT`: Branch from which to export the schema
 * `--namespaces TEXT`: Namespace(s) to export (default: all user-defined)
 * `--mode [BRIEF|FULL]`: BRIEF leaves out the values Infrahub derives when the schema is loaded; FULL writes every value  [default: BRIEF]
