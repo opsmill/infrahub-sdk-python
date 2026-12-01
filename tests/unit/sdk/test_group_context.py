@@ -676,7 +676,7 @@ async def test_member_held_from_outside_the_group_is_kept_and_reported(
     )
     httpx_mock.add_response(method="POST", url="http://mock/graphql/main", json=UPSERT_RESPONSE)
 
-    with pytest.raises(TrackingGroupCleanupError) as exc_info:
+    with pytest.raises(TrackingGroupCleanupError, match="Unable to delete 1 unused member") as exc_info:
         await _track_nothing(clients=clients, client_type=client_type, schema=schema)
 
     assert list(exc_info.value.failures) == [TARGET_ID]

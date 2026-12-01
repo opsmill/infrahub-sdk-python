@@ -219,9 +219,9 @@ class TestTracking(TestInfrahubDockerClient, SchemaAnimal):
 
         group = await client.get(kind="CoreStandardGroup", name__value=group_name, include=["members"])
         assert len(group.members.peers) == 0
-        with pytest.raises(NodeNotFoundError):
+        with pytest.raises(NodeNotFoundError, match=cat.id):
             await client.get(kind=TESTING_CAT, id=cat.id)
-        with pytest.raises(NodeNotFoundError):
+        with pytest.raises(NodeNotFoundError, match=person.id):
             await client.get(kind=TESTING_PERSON, id=person.id)
 
 
@@ -416,7 +416,7 @@ class TestTrackingSync(TestInfrahubDockerClient, SchemaAnimal):
 
         group = client_sync.get(kind="CoreStandardGroup", name__value=group_name, include=["members"])
         assert len(group.members.peers) == 0
-        with pytest.raises(NodeNotFoundError):
+        with pytest.raises(NodeNotFoundError, match=cat.id):
             client_sync.get(kind=TESTING_CAT, id=cat.id)
-        with pytest.raises(NodeNotFoundError):
+        with pytest.raises(NodeNotFoundError, match=person.id):
             client_sync.get(kind=TESTING_PERSON, id=person.id)

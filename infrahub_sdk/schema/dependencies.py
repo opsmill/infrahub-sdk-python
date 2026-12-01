@@ -1,7 +1,7 @@
-"""Dependencies between kinds through their mandatory relationships.
+"""The order in which to delete nodes, from their kinds' mandatory relationships.
 
 The server refuses to delete a node while another node holds it through a mandatory relationship,
-and refuses to create a node before the nodes it must hold exist.
+so the node that holds it is deleted first.
 """
 
 from __future__ import annotations

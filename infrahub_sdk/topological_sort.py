@@ -110,7 +110,9 @@ def strongly_connected_components(graph: Mapping[str, set[str]], order: Sequence
 def dependents_first(dependencies: Mapping[str, set[str]], order: Sequence[str]) -> list[str] | None:
     """Sort the keys of `dependencies` so each key comes before the keys it depends on.
 
-    Keys with no dependency between them keep their place in `order`. Returns None on a cycle.
+    Keys are grouped by the length of the dependency chain below them and returned from the longest
+    chain to the shortest; within a group they follow `order`. A key without dependencies can
+    therefore come after an unrelated key that has some. Returns None on a cycle.
     """
     position = {key: index for index, key in enumerate(order)}
     try:
