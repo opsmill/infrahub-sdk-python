@@ -226,6 +226,55 @@ async def test_extract_fields_fragment(query_02: str) -> None:
     assert await extract_fields(definition.selection_set) == expected_response
 
 
+@dataclass
+class NestedInlineFragmentCase:
+    name: str
+    query: str
+    expected_fields: dict[str, Any]
+
+
+NESTED_INLINE_FRAGMENT_CASES = [
+    NestedInlineFragmentCase(
+        name="at_the_operation_root",
+        query="query { ... on Query { ... { TestPerson { name { value } } } } }",
+        expected_fields={"TestPerson": {"name": {"value": None}}},
+    ),
+    NestedInlineFragmentCase(
+        name="below_a_field",
+        query="query { TestCar { ... on TestElectricCar { ... on TestCar { name { value } } nbr_engine { value } } } }",
+        expected_fields={"TestCar": {"name": {"value": None}, "nbr_engine": {"value": None}}},
+    ),
+    NestedInlineFragmentCase(
+        name="three_levels",
+        query="query { ... { ... { ... { TestPerson { id } } } } }",
+        expected_fields={"TestPerson": {"id": None}},
+    ),
+    NestedInlineFragmentCase(
+        name="merged_with_the_same_field_of_the_enclosing_fragment",
+        query="query { ... { TestPerson { id } ... { TestPerson { name { value } } } } }",
+        expected_fields={"TestPerson": {"id": None, "name": {"value": None}}},
+    ),
+]
+
+
+@pytest.mark.parametrize("case", NESTED_INLINE_FRAGMENT_CASES, ids=lambda case: case.name)
+async def test_extract_fields_nested_inline_fragment(case: NestedInlineFragmentCase) -> None:
+    """An inline fragment written inside another inline fragment contributes its fields like its parent."""
+    definition = parse(case.query).definitions[0]
+    assert isinstance(definition, OperationDefinitionNode)
+    assert await extract_fields(definition.selection_set) == case.expected_fields
+
+
+async def test_extract_fields_ignores_fragment_spread_in_inline_fragment() -> None:
+    """A fragment spread is not a field: inside an inline fragment it is skipped, as it is anywhere else."""
+    document = parse(
+        "query { TestPerson { ... on TestPerson { id ...Names } } } fragment Names on TestPerson { name { value } }"
+    )
+    definition = document.definitions[0]
+    assert isinstance(definition, OperationDefinitionNode)
+    assert await extract_fields(definition.selection_set) == {"TestPerson": {"id": None}}
+
+
 def test_write_to_file() -> None:
     tmp_dir = tempfile.TemporaryDirectory()
     directory = Path(tmp_dir.name)

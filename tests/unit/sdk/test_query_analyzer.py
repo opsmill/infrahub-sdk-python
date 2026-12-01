@@ -283,3 +283,13 @@ def test_operations_do_not_repeat_a_diamond_fragment() -> None:
     )
 
     assert gqa.operations == [MUTATION_OPERATION]
+
+
+async def test_depth_and_height_of_nested_inline_fragments() -> None:
+    """A query measures the same whether its fields are written plainly or inside nested inline fragments."""
+    plain = GraphQLQueryAnalyzer(query="query { TestPerson { name { value } } }")
+    nested = GraphQLQueryAnalyzer(query="query { ... on Query { ... { TestPerson { name { value } } } } }")
+
+    assert await nested.get_fields() == await plain.get_fields()
+    assert await nested.calculate_depth() == await plain.calculate_depth()
+    assert await nested.calculate_height() == await plain.calculate_height()
