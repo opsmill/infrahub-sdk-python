@@ -9,11 +9,17 @@ The ``assert_type()`` calls below are never executed. Type checkers read them:
 - ty, through the ``uv run ty check .`` lint step, which covers ``tests/``.
 - mypy, through ``test_mypy_accepts_the_pinned_overload_types``, because CI runs mypy only over
   ``infrahub_sdk/``.
+
+Not pinned, because both checkers resolve them to a type callers would not want:
+
+- ``get(kind=NetworkDevice, **filters)`` returns ``Any``: the unpacked dictionary could hold
+  ``raise_when_missing``, so every protocol overload matches.
+- ``get(kind=NetworkDevice, raise_when_missing=flag)`` with ``flag: bool`` returns ``NetworkDevice``,
+  not ``NetworkDevice | None``.
 """
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from mypy import api as mypy_api
@@ -21,11 +27,12 @@ from typing_extensions import assert_type
 
 from infrahub_sdk.node import InfrahubNode, InfrahubNodeSync
 from infrahub_sdk.protocols_base import CoreNode, CoreNodeSync
+from tests.constants import PYPROJECT_FILE
 
 if TYPE_CHECKING:
-    from infrahub_sdk import InfrahubClient, InfrahubClientSync
+    from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
+    from infrahub_sdk import InfrahubClient, InfrahubClientSync
 
 
 class NetworkDevice(CoreNode):
@@ -48,6 +55,7 @@ async def _async_client_calls(client: InfrahubClient, filters: dict[str, Any]) -
     assert_type(await client.filters(kind="NetworkDevice", role__value="leaf"), list[InfrahubNode])
 
     assert_type(await client.get(kind=NetworkDevice, id="1234"), NetworkDevice)
+    assert_type(await client.get(kind=NetworkDevice, id="1234", raise_when_missing=True), NetworkDevice)
     assert_type(await client.get(NetworkDevice, name__value="spine1", role__value="leaf"), NetworkDevice)
     assert_type(
         await client.get(kind=NetworkDevice, name__value="spine1", raise_when_missing=False), NetworkDevice | None
@@ -71,6 +79,7 @@ def _sync_client_calls(client: InfrahubClientSync, filters: dict[str, Any]) -> N
     assert_type(client.filters(kind="NetworkDevice", role__value="leaf"), list[InfrahubNodeSync])
 
     assert_type(client.get(kind=NetworkDeviceSync, id="1234"), NetworkDeviceSync)
+    assert_type(client.get(kind=NetworkDeviceSync, id="1234", raise_when_missing=True), NetworkDeviceSync)
     assert_type(client.get(NetworkDeviceSync, name__value="spine1", role__value="leaf"), NetworkDeviceSync)
     assert_type(
         client.get(kind=NetworkDeviceSync, name__value="spine1", raise_when_missing=False), NetworkDeviceSync | None
@@ -88,7 +97,7 @@ def test_mypy_accepts_the_pinned_overload_types(tmp_path: Path) -> None:
     stdout, stderr, exit_status = mypy_api.run(
         [
             "--config-file",
-            str(REPO_ROOT / "pyproject.toml"),
+            str(PYPROJECT_FILE),
             "--cache-dir",
             str(tmp_path / "mypy_cache"),
             "--follow-imports",
