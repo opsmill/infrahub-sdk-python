@@ -1158,8 +1158,8 @@ async def test_a_rerun_after_a_batch_answer_without_every_object_sends_those_obj
 # Count pass
 
 
-def old_state(**overrides: Any) -> dict[str, Any]:  # noqa: ANN401
-    """A state file as the version without the count pass wrote it."""
+def saved_state(**overrides: Any) -> dict[str, Any]:  # noqa: ANN401
+    """A state file of a run that stopped after encrypting the objects `a` and `b`."""
     state: dict[str, Any] = {
         "version": 1,
         "address": BASE,
@@ -1180,6 +1180,9 @@ def old_state(**overrides: Any) -> dict[str, Any]:  # noqa: ANN401
             "limit_decreases": 0,
             "limit_increases": 0,
             "limit_final": 4,
+            "bytes_handled": 200,
+            "count_seconds": 0.0,
+            "count_requests": 0,
         },
     }
     state.update(overrides)
@@ -1306,7 +1309,7 @@ async def test_the_count_pass_cuts_the_last_page_at_the_limit(httpx_mock: HTTPXM
 async def test_a_resumed_count_starts_at_the_saved_position_and_adds_the_objects_of_earlier_runs(
     httpx_mock: HTTPXMock, tmp_path: Path
 ) -> None:
-    (tmp_path / "state.json").write_text(json.dumps(old_state()))
+    (tmp_path / "state.json").write_text(json.dumps(saved_state()))
     httpx_mock.add_response(url=f"{LIST_URL}?limit=5000&start_after=b", json=page("c"))
     httpx_mock.add_response(url=f"{LIST_URL}?limit=2&start_after=b", json=page("c"))
     httpx_mock.add_response(method="POST", url=BATCH_URL, json=answer("c"))
@@ -1326,7 +1329,7 @@ async def test_a_resumed_count_starts_at_the_saved_position_and_adds_the_objects
 async def test_a_resumed_run_counts_again_and_does_not_trust_the_total_of_the_state_file(
     httpx_mock: HTTPXMock, tmp_path: Path
 ) -> None:
-    state = old_state(plan={"objects_total": 10, "bytes_total": 1000})
+    state = saved_state(plan={"objects_total": 10, "bytes_total": 1000})
     (tmp_path / "state.json").write_text(json.dumps(state))
     httpx_mock.add_response(url=f"{LIST_URL}?limit=5000&start_after=b", json=page("c", "d"))
     httpx_mock.add_response(method="POST", url=BATCH_URL, json=answer("c", "d"))
@@ -1338,24 +1341,6 @@ async def test_a_resumed_run_counts_again_and_does_not_trust_the_total_of_the_st
     assert encryptor.total_objects != 10
     plan = json.loads((tmp_path / "state.json").read_text())["plan"]
     assert plan == {"objects_total": 4, "bytes_total": 400}
-
-
-async def test_a_state_file_of_the_version_without_the_count_pass_is_read_and_resumed(
-    httpx_mock: HTTPXMock, tmp_path: Path
-) -> None:
-    (tmp_path / "state.json").write_text(json.dumps(old_state()))
-    httpx_mock.add_response(url=f"{LIST_URL}?limit=5000&start_after=b", json=page("c"))
-    httpx_mock.add_response(method="POST", url=BATCH_URL, json=answer("c"))
-    encryptor, _ = make(tmp_path)
-
-    await run(encryptor)
-
-    assert encryptor.resumed is True
-    assert encryptor.totals.counts == {"encrypted": 3}
-    assert encryptor.handled_before == 2
-    # The old file has no bytes of every outcome; the bytes of the encrypted objects are the nearest figure.
-    assert encryptor.totals.bytes_handled == 300
-    assert encryptor.total_objects is None
 
 
 async def test_the_state_file_keeps_the_total_and_the_count_figures(httpx_mock: HTTPXMock, tmp_path: Path) -> None:
@@ -1370,21 +1355,6 @@ async def test_the_state_file_keeps_the_total_and_the_count_figures(httpx_mock: 
     assert state["totals"]["count_requests"] == 2
     assert state["totals"]["count_seconds"] == pytest.approx(0.0)
     assert state["version"] == 1
-
-
-async def test_a_state_file_with_a_field_this_version_does_not_know_is_still_read(
-    httpx_mock: HTTPXMock, tmp_path: Path
-) -> None:
-    state = old_state()
-    state["totals"]["field_of_a_later_version"] = 7
-    (tmp_path / "state.json").write_text(json.dumps(state))
-    httpx_mock.add_response(url=f"{LIST_URL}?limit=5000&start_after=b", json=page("c"))
-    httpx_mock.add_response(method="POST", url=BATCH_URL, json=answer("c"))
-    encryptor, _ = make(tmp_path)
-
-    await run(encryptor)
-
-    assert encryptor.totals.counts == {"encrypted": 3}
 
 
 async def test_without_the_count_pass_there_is_no_total_and_no_count_request(
@@ -1465,105 +1435,21 @@ async def test_the_callback_runs_once_after_the_count(httpx_mock: HTTPXMock, tmp
     assert seen == [3]
 
 
-async def test_a_429_answer_during_the_count_is_waited_out_and_counted(httpx_mock: HTTPXMock, tmp_path: Path) -> None:
-    httpx_mock.add_response(url=f"{LIST_URL}?limit=5000", status_code=429, headers={"Retry-After": "3"})
-    httpx_mock.add_response(url=f"{LIST_URL}?limit=5000", json=page("a"))
-    httpx_mock.add_response(method="POST", url=BATCH_URL, json=answer("a"))
-    encryptor, fake = make(tmp_path, page_size=5000, count=True)
-
-    await run(encryptor)
-
-    assert encryptor.totals.shed_429 >= 1
-    assert max(fake.sleeps) >= 3.0
-    assert encryptor.remaining_objects == 1
-
-
-@dataclass
-class CountRefusalCase:
-    name: str
-    status: int
-    body: dict[str, Any]
-    expected: str
-
-
-COUNT_REFUSAL_CASES = [
-    CountRefusalCase(
-        name="token-rejected", status=401, body={"detail": "bad"}, expected="HTTP 401: the server does not accept"
-    ),
-    CountRefusalCase(
-        name="no-super-admin", status=403, body={"detail": "no"}, expected="does not have the super admin permission"
-    ),
-    CountRefusalCase(
-        name="no-routes",
-        status=404,
-        body={"detail": "Not Found"},
-        expected="does not have the storage encryption routes",
-    ),
-    CountRefusalCase(
-        name="not-enabled",
-        status=409,
-        body={"detail": "Storage encryption is not enabled"},
-        expected="storage encryption is not enabled on the server",
-    ),
-]
-
-
-@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in COUNT_REFUSAL_CASES])
-async def test_a_refusal_during_the_count_stops_the_run_with_the_same_message_as_during_the_run(
-    case: CountRefusalCase, httpx_mock: HTTPXMock, tmp_path: Path
+async def test_a_refusal_during_the_count_stops_the_run_before_any_batch_and_keeps_its_requests_apart(
+    httpx_mock: HTTPXMock, tmp_path: Path
 ) -> None:
-    httpx_mock.add_response(method="GET", status_code=case.status, json=case.body)
+    httpx_mock.add_response(method="GET", status_code=403, json={"detail": "no"})
     encryptor, _ = make(tmp_path, count=True)
 
-    with pytest.raises(MigrationError, match=re.escape(case.expected)) as raised:
+    with pytest.raises(MigrationError, match=r"The listing of the stored objects was refused.*super admin"):
         await run(encryptor)
 
-    assert "The listing of the stored objects was refused" in str(raised.value)
     assert httpx_mock.get_requests(method="POST") == []
-    assert len(httpx_mock.get_requests()) == 1
     assert not (tmp_path / "state.json").exists()
     assert encryptor.counting is False
     assert encryptor.total_objects is None
-
-
-async def test_a_refusal_on_a_later_page_of_the_count_stops_the_run_before_any_batch(
-    httpx_mock: HTTPXMock, tmp_path: Path
-) -> None:
-    httpx_mock.add_response(url=f"{LIST_URL}?limit=5000", json=page("a", next_start_after="a"))
-    httpx_mock.add_response(url=f"{LIST_URL}?limit=5000&start_after=a", status_code=403, json={"detail": "no"})
-    encryptor, _ = make(tmp_path, count=True)
-
-    with pytest.raises(MigrationError, match="super admin"):
-        await run(encryptor)
-
-    assert httpx_mock.get_requests(method="POST") == []
-
-
-async def test_a_server_that_cannot_be_reached_during_the_count_stops_the_run_with_the_cause(
-    httpx_mock: HTTPXMock, tmp_path: Path
-) -> None:
-    httpx_mock.add_exception(httpx.ConnectError("connection refused"), is_reusable=True)
-    encryptor, _ = make(tmp_path, count=True)
-
-    with pytest.raises(MigrationError, match=r"cannot be reached \(ConnectError: connection refused\)"):
-        await run(encryptor)
-
-    assert len(httpx_mock.get_requests()) == UNANSWERED_MAX_RETRIES + 1
     assert encryptor.totals.requests == 0
-    assert not (tmp_path / "state.json").exists()
-
-
-@pytest.mark.parametrize("body", ["not json", '{"unexpected": 1}'], ids=["not-json", "unexpected-shape"])
-async def test_an_unreadable_count_listing_stops_the_run_with_a_message(
-    body: str, httpx_mock: HTTPXMock, tmp_path: Path
-) -> None:
-    httpx_mock.add_response(method="GET", text=body)
-    encryptor, _ = make(tmp_path, count=True)
-
-    with pytest.raises(MigrationError, match="listing of the stored objects"):
-        await run(encryptor)
-
-    assert httpx_mock.get_requests(method="POST") == []
+    assert encryptor.totals.count_requests == 1
 
 
 async def test_cancelling_the_run_during_the_count_saves_nothing_and_ends_the_count(

@@ -6,6 +6,7 @@ import signal
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import httpx
 import typer
@@ -35,6 +36,9 @@ from .progress import (
     format_percent,
     progress_line,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
 
 console = Console()
 
@@ -89,8 +93,9 @@ def _done_text(encryptor: StorageEncryptor) -> str:
 class _Progress:
     """Builds the progress line from counters, with the recent rate for the remaining time."""
 
-    def __init__(self, encryptor: StorageEncryptor) -> None:
+    def __init__(self, encryptor: StorageEncryptor, clock: Callable[[], float] = time.monotonic) -> None:
         self._encryptor = encryptor
+        self._clock = clock
         self._tracker = RateTracker()
 
     def line(self) -> str:
@@ -98,25 +103,29 @@ class _Progress:
         if encryptor.counting:
             self._tracker = RateTracker()
             return f"Counting the objects to process: {format_number(encryptor.counted_objects)} so far"
-        self._tracker.record(now=time.monotonic(), done=_done_objects(encryptor))
+        self._tracker.record(now=self._clock(), done=_done_objects(encryptor))
         return progress_line(_view(encryptor, rate=self._tracker.rate()))
 
 
-async def _show_progress(encryptor: StorageEncryptor) -> None:
-    progress = _Progress(encryptor)
+async def _show_progress(
+    encryptor: StorageEncryptor,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+) -> None:
+    progress = _Progress(encryptor, clock=clock)
     if console.is_terminal:
         with Live(console=console, transient=True, refresh_per_second=2) as live:
             while True:
                 live.update(progress.line())
-                await asyncio.sleep(PROGRESS_LIVE_SECONDS)
+                await sleep(PROGRESS_LIVE_SECONDS)
     # Sample the counters twice per second so the rate has data, and print a line every PROGRESS_LINE_SECONDS.
-    next_print = time.monotonic() + PROGRESS_LINE_SECONDS
+    next_print = clock() + PROGRESS_LINE_SECONDS
     while True:
         line = progress.line()
-        if time.monotonic() >= next_print:
+        if clock() >= next_print:
             console.print(line, highlight=False, soft_wrap=True)
             next_print += PROGRESS_LINE_SECONDS
-        await asyncio.sleep(PROGRESS_LIVE_SECONDS)
+        await sleep(PROGRESS_LIVE_SECONDS)
 
 
 async def _run_until_stopped(encryptor: StorageEncryptor, http: httpx.AsyncClient) -> str | None:

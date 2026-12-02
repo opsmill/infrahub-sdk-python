@@ -8,7 +8,7 @@ import os
 import random
 import time
 from collections import Counter
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, TextIO
 
@@ -296,12 +296,7 @@ class StorageEncryptor:
                 )
             start_after = state["start_after"]
             completed = bool(state["completed"])
-            saved = dict(state["totals"])
-            known = {item.name for item in fields(Totals)}
-            totals = Totals(**{name: value for name, value in saved.items() if name in known})
-            if "bytes_handled" not in saved:
-                # A state file of an earlier version did not record the bytes of every outcome.
-                totals.bytes_handled = totals.bytes_encrypted
+            totals = Totals(**state["totals"])
         except (OSError, ValueError, KeyError, TypeError) as exc:
             raise MigrationError(
                 f"The state file {path} cannot be read ({type(exc).__name__}: {exc}). "

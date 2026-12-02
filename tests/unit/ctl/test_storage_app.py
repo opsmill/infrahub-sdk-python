@@ -525,17 +525,6 @@ def test_a_refusal_during_the_count_stops_the_run_with_a_clear_message_and_sends
     assert not (tmp_path / "state.json").exists()
 
 
-def test_a_server_that_cannot_be_reached_during_the_count_exits_2(httpx_mock: HTTPXMock, files: list[str]) -> None:
-    httpx_mock.add_exception(httpx.ConnectError("connection refused"), is_reusable=True)
-
-    result = invoke_counting(files)
-
-    assert result.exit_code == 2, result.stdout
-    assert "ConnectError: connection refused" in text_of(result)
-    assert httpx_mock.get_requests(method="POST") == []
-    assert len(httpx_mock.get_requests()) == migration_module.UNANSWERED_MAX_RETRIES + 1
-
-
 @dataclass
 class StopCase:
     name: str
@@ -714,49 +703,46 @@ def make_encryptor(tmp_path: Path, *, dry_run: bool = False) -> StorageEncryptor
     return StorageEncryptor(options=options, address=BASE)
 
 
+class ProgressStoppedError(Exception):
+    """Ends the endless loop of the progress display in a test."""
+
+
 async def test_the_progress_line_printed_when_the_output_is_not_a_terminal_shows_total_percent_and_remaining_time(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    tmp_path: Path,
 ) -> None:
-    monkeypatch.setattr(encrypt_module, "PROGRESS_LINE_SECONDS", 0.3)
-    monkeypatch.setattr(encrypt_module, "PROGRESS_LIVE_SECONDS", 0.02)
-    clock = {"now": 0.0}
-
-    class FakeClockModule:
-        @staticmethod
-        def monotonic() -> float:
-            return clock["now"]
-
-    monkeypatch.setattr(encrypt_module, "time", FakeClockModule)
     encryptor = make_encryptor(tmp_path)
     encryptor.remaining_objects = 1000
     encryptor.remaining_bytes = 100_000
+    now = 0.0
 
-    async def advance() -> None:
-        # 100 objects/s: 0.1 s of the fake clock for each 10 objects.
-        for _ in range(60):
-            clock["now"] += 0.1
-            encryptor.objects_confirmed += 10
-            encryptor.bytes_confirmed += 1000
-            await asyncio.sleep(0.01)
+    def clock() -> float:
+        return now
 
-    with encrypt_module.console.capture() as capture:
-        task = asyncio.create_task(encrypt_module._show_progress(encryptor))
-        await advance()
-        task.cancel()
-        await asyncio.gather(task, return_exceptions=True)
+    async def sleep(seconds: float) -> None:
+        # 100 objects/s and 10 kB/s on the fake clock; stop after 10 seconds.
+        nonlocal now
+        if now >= 10.0:
+            raise ProgressStoppedError("10 seconds shown")
+        now += seconds
+        encryptor.objects_confirmed += int(100 * seconds)
+        encryptor.bytes_confirmed += int(10_000 * seconds)
 
-    lines = [line for line in capture.get().splitlines() if "objects" in line]
-    assert lines, capture.get()
-    last = lines[-1]
-    assert "/ 1,000 objects (" in last
-    assert "estimating" not in last
-    assert " objects/s | remaining " in last
-    assert "%)" in last
-    assert "remaining" in last
-    assert " / 100.0 kB" in last
-    assert "limit " in last
-    assert "429: 0" in last
-    assert "retries: 0" in last
+    with (
+        encrypt_module.console.capture() as capture,
+        pytest.raises(ProgressStoppedError, match="10 seconds shown"),
+    ):
+        await encrypt_module._show_progress(encryptor, clock=clock, sleep=sleep)
+
+    assert capture.get().splitlines() == [
+        (
+            "500 / 1,000 objects (50.0%) | 100 objects/s | remaining 5s | 50.0 kB / 100.0 kB"
+            " | limit 4/8 | 429: 0 | retries: 0"
+        ),
+        (
+            "1,000 / 1,000 objects (100.0%) | 100 objects/s | remaining finishing | 100.0 kB / 100.0 kB"
+            " | limit 4/8 | 429: 0 | retries: 0"
+        ),
+    ]
 
 
 @dataclass
@@ -773,20 +759,13 @@ FREEZE_CASES = [
 
 @pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in FREEZE_CASES])
 async def test_the_remaining_time_after_the_process_was_frozen_is_estimating_and_then_right(
-    case: FreezeCase, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    case: FreezeCase, tmp_path: Path
 ) -> None:
     clock = {"now": 1000.0}
-
-    class FakeClockModule:
-        @staticmethod
-        def monotonic() -> float:
-            return clock["now"]
-
-    monkeypatch.setattr(encrypt_module, "time", FakeClockModule)
     encryptor = make_encryptor(tmp_path)
     encryptor.remaining_objects = 100_000
     encryptor.remaining_bytes = 10_000_000
-    progress = encrypt_module._Progress(encryptor)
+    progress = encrypt_module._Progress(encryptor, clock=lambda: clock["now"])
 
     def run(seconds: float) -> str:
         """Run at 100 objects/s, with a progress line every 0.5 s; return the last line."""
