@@ -592,7 +592,9 @@ async def test_the_backoff_after_repeated_429_answers_grows_and_stops_at_its_cap
     assert waits[-1] >= 30.0
 
 
-async def test_the_limit_halves_at_most_once_per_cooldown(httpx_mock: HTTPXMock, tmp_path: Path) -> None:
+async def test_a_429_to_a_request_sent_after_the_limit_was_lowered_lowers_it_again(
+    httpx_mock: HTTPXMock, tmp_path: Path
+) -> None:
     httpx_mock.add_response(url=f"{LIST_URL}?limit=5000", json=page("a"))
     httpx_mock.add_response(method="POST", url=BATCH_URL, status_code=429, headers={"Retry-After": "0"})
     httpx_mock.add_response(method="POST", url=BATCH_URL, status_code=429, headers={"Retry-After": "0"})
@@ -601,80 +603,107 @@ async def test_the_limit_halves_at_most_once_per_cooldown(httpx_mock: HTTPXMock,
 
     await run(encryptor)
 
-    assert encryptor.limit.decreases == 1
-    assert encryptor.limit.limit == 4
+    assert encryptor.limit.decreases == 2
+    assert encryptor.limit.limit == 2
+
+
+async def test_batches_that_become_slower_do_not_lower_the_limit(httpx_mock: HTTPXMock, tmp_path: Path) -> None:
+    identifiers = [f"obj-{index:02d}" for index in range(40)]
+    encryptor, fake = make(tmp_path, concurrency=8, batch_size=1)
+
+    def server(seconds: float) -> Callable[[httpx.Request], httpx.Response]:
+        def answer_after(request: httpx.Request) -> httpx.Response:
+            fake.now += seconds
+            return httpx.Response(200, json=answer(*json.loads(request.content)["identifiers"]))
+
+        return answer_after
+
+    httpx_mock.add_response(url=f"{LIST_URL}?limit=5000", json=page(*identifiers))
+    for index in range(len(identifiers)):
+        httpx_mock.add_callback(server(0.3 if index < 20 else 1.2), method="POST", url=BATCH_URL)
+
+    await run(encryptor)
+
+    assert encryptor.totals.counts == {"encrypted": 40}
+    assert encryptor.limit.decreases == 0
+    assert encryptor.limit.limit == 8
 
 
 # Adaptive limit
 
 
 def test_the_limit_starts_at_half_the_maximum_and_never_below_the_minimum() -> None:
-    fake = FakeTime()
-
-    assert AdaptiveLimit(maximum=8, minimum=1, slow_factor=2.0, clock=fake.clock).limit == 4
-    assert AdaptiveLimit(maximum=1, minimum=1, slow_factor=2.0, clock=fake.clock).limit == 1
-    assert AdaptiveLimit(maximum=8, minimum=6, slow_factor=2.0, clock=fake.clock).limit == 6
+    assert AdaptiveLimit(maximum=8, minimum=1).limit == 4
+    assert AdaptiveLimit(maximum=1, minimum=1).limit == 1
+    assert AdaptiveLimit(maximum=8, minimum=6).limit == 6
 
 
-def test_the_limit_rises_by_one_after_as_many_quiet_requests_as_the_limit() -> None:
-    fake = FakeTime()
-    limit = AdaptiveLimit(maximum=8, minimum=1, slow_factor=2.0, clock=fake.clock)
+def test_the_limit_rises_by_one_after_as_many_successes_as_the_limit() -> None:
+    limit = AdaptiveLimit(maximum=8, minimum=1)
 
     for _ in range(3):
-        limit.observe(0.01)
+        limit.succeeded()
     assert limit.limit == 4
-    limit.observe(0.01)
+    limit.succeeded()
     assert limit.limit == 5
     assert limit.increases == 1
     for _ in range(100):
-        limit.observe(0.01)
+        limit.succeeded()
     assert limit.limit == 8
 
 
-def test_a_slow_signal_halves_the_limit_and_the_limit_rises_again_when_it_is_quiet() -> None:
-    fake = FakeTime()
-    limit = AdaptiveLimit(maximum=8, minimum=1, slow_factor=2.0, clock=fake.clock)
+def test_an_overload_halves_the_limit_and_successes_raise_it_again() -> None:
+    limit = AdaptiveLimit(maximum=8, minimum=1)
     for _ in range(4):
-        limit.observe(0.01)
+        limit.succeeded()
     assert limit.limit == 5
 
-    for _ in range(10):
-        limit.observe(0.5)
+    limit.overloaded(sent_in_round=limit.round)
     assert limit.limit == 2
-    assert limit.decreases >= 1
+    assert limit.decreases == 1
 
-    fake.now += 10_000
-    for _ in range(40):
-        limit.observe(0.5)
-    assert limit.limit > 2
+    for _ in range(2):
+        limit.succeeded()
+    assert limit.limit == 3
+
+
+def test_an_overload_resets_the_count_of_successes() -> None:
+    limit = AdaptiveLimit(maximum=8, minimum=1)
+    for _ in range(3):
+        limit.succeeded()
+
+    limit.overloaded(sent_in_round=limit.round - 1)
+    limit.succeeded()
+
+    assert limit.limit == 4
+    assert limit.increases == 0
 
 
 def test_the_limit_does_not_fall_below_the_minimum() -> None:
-    fake = FakeTime()
-    limit = AdaptiveLimit(maximum=8, minimum=3, slow_factor=2.0, clock=fake.clock)
+    limit = AdaptiveLimit(maximum=8, minimum=3)
 
     for _ in range(5):
-        limit.shed()
-        fake.now += 10
+        limit.overloaded(sent_in_round=limit.round)
 
     assert limit.limit == 3
 
 
-def test_a_second_decrease_inside_the_cooldown_is_ignored() -> None:
-    fake = FakeTime()
-    limit = AdaptiveLimit(maximum=16, minimum=1, slow_factor=2.0, clock=fake.clock)
+def test_an_overload_of_a_request_sent_before_the_last_decrease_is_ignored() -> None:
+    limit = AdaptiveLimit(maximum=16, minimum=1)
+    sent_together = limit.round
 
-    limit.shed()
-    limit.shed()
+    limit.overloaded(sent_in_round=sent_together)
+    limit.overloaded(sent_in_round=sent_together)
     assert limit.limit == 4
-    fake.now += 2.5
-    limit.shed()
+    assert limit.decreases == 1
+
+    limit.overloaded(sent_in_round=limit.round)
     assert limit.limit == 2
+    assert limit.decreases == 2
 
 
 async def test_no_more_requests_are_in_flight_than_the_limit_allows() -> None:
-    fake = FakeTime()
-    limit = AdaptiveLimit(maximum=4, minimum=1, slow_factor=2.0, clock=fake.clock)
+    limit = AdaptiveLimit(maximum=4, minimum=1)
     assert limit.limit == 2
     await limit.acquire()
     await limit.acquire()
@@ -703,6 +732,47 @@ async def test_a_503_answer_is_retried_after_a_backoff(httpx_mock: HTTPXMock, tm
     assert 1.0 <= fake.sleeps[1] <= 1.0 * 1.25
 
 
+@dataclass
+class TransientCase:
+    name: str
+    failure: httpx.Response | Exception
+    lowers_the_limit: bool
+
+
+TRANSIENT_CASES = [
+    TransientCase(name="http-500", failure=httpx.Response(500, text="database error"), lowers_the_limit=False),
+    TransientCase(name="http-502", failure=httpx.Response(502), lowers_the_limit=False),
+    TransientCase(name="http-503", failure=httpx.Response(503), lowers_the_limit=True),
+    TransientCase(name="http-504", failure=httpx.Response(504), lowers_the_limit=True),
+    TransientCase(name="read-timeout", failure=httpx.ReadTimeout("no answer"), lowers_the_limit=True),
+    TransientCase(name="connect-timeout", failure=httpx.ConnectTimeout("no answer"), lowers_the_limit=True),
+    TransientCase(name="connection-reset", failure=httpx.ReadError("connection reset"), lowers_the_limit=False),
+    TransientCase(name="connection-refused", failure=httpx.ConnectError("refused"), lowers_the_limit=False),
+]
+
+
+@pytest.mark.parametrize("case", [pytest.param(case, id=case.name) for case in TRANSIENT_CASES])
+async def test_a_transient_failure_is_retried_and_only_an_overload_lowers_the_limit(
+    httpx_mock: HTTPXMock, tmp_path: Path, case: TransientCase
+) -> None:
+    httpx_mock.add_response(url=f"{LIST_URL}?limit=5000", json=page("a"))
+    if isinstance(case.failure, Exception):
+        httpx_mock.add_exception(case.failure, method="POST", url=BATCH_URL)
+    else:
+        httpx_mock.add_response(
+            method="POST", url=BATCH_URL, status_code=case.failure.status_code, content=case.failure.content
+        )
+    httpx_mock.add_response(method="POST", url=BATCH_URL, json=answer("a"))
+    encryptor, _ = make(tmp_path, concurrency=8)
+
+    await run(encryptor)
+
+    assert encryptor.totals.retries == 1
+    assert encryptor.totals.counts == {"encrypted": 1}
+    assert encryptor.limit.decreases == (1 if case.lowers_the_limit else 0)
+    assert encryptor.limit.limit == (2 if case.lowers_the_limit else 4)
+
+
 async def test_a_connection_error_during_the_run_is_retried(httpx_mock: HTTPXMock, tmp_path: Path) -> None:
     httpx_mock.add_response(url=f"{LIST_URL}?limit=5000", json=page("a"))
     httpx_mock.add_exception(httpx.ReadError("connection reset"), method="POST", url=BATCH_URL)
@@ -728,14 +798,16 @@ async def test_retries_stop_after_max_retries(httpx_mock: HTTPXMock, tmp_path: P
     assert encryptor.totals.retries == 3
 
 
-async def test_a_500_answer_is_not_retried(httpx_mock: HTTPXMock, tmp_path: Path) -> None:
+async def test_a_500_answer_stops_the_run_after_max_retries(httpx_mock: HTTPXMock, tmp_path: Path) -> None:
     httpx_mock.add_response(url=f"{LIST_URL}?limit=5000", json=page("a"))
-    httpx_mock.add_response(method="POST", url=BATCH_URL, status_code=500, text="boom")
+    for _ in range(3):
+        httpx_mock.add_response(method="POST", url=BATCH_URL, status_code=500, text="boom")
+    encryptor, _ = make(tmp_path, max_retries=2)
 
-    with pytest.raises(MigrationError, match=r"HTTP 500"):
-        await run(make(tmp_path)[0])
+    with pytest.raises(MigrationError, match=r"still fails after 2 retries: HTTP 500"):
+        await run(encryptor)
 
-    assert len(httpx_mock.get_requests(method="POST")) == 1
+    assert len(httpx_mock.get_requests(method="POST")) == 3
 
 
 async def test_a_server_that_never_answers_fails_after_a_few_retries(httpx_mock: HTTPXMock, tmp_path: Path) -> None:
@@ -1571,17 +1643,6 @@ async def test_a_retry_after_given_as_a_date_is_honoured(httpx_mock: HTTPXMock, 
     assert 50.0 < fake.sleeps[0] <= 60.0
 
 
-def test_a_first_latency_sample_of_zero_does_not_set_the_floor_to_zero() -> None:
-    fake = FakeTime()
-    limit = AdaptiveLimit(maximum=8, minimum=1, slow_factor=2.0, clock=fake.clock)
-
-    limit.observe(0.0)
-    limit.observe(0.01)
-    limit.observe(0.01)
-
-    assert limit.decreases == 0
-
-
 # Expired login
 
 
@@ -1976,41 +2037,6 @@ async def test_the_count_and_the_run_agree_on_pages_that_are_empty_or_end_beyond
     assert asked == [None, "b", "e", "f"] * 2
     assert encryptor.remaining_objects == encryptor.total_objects == encryptor.done_objects == 3
     assert encryptor.done_bytes == encryptor.total_bytes == 300
-
-
-class RecordingLimit(AdaptiveLimit):
-    """An adaptive limit that keeps the latency samples it is given."""
-
-    def __init__(self, maximum: int, minimum: int, slow_factor: float, clock: Callable[[], float]) -> None:
-        super().__init__(maximum=maximum, minimum=minimum, slow_factor=slow_factor, clock=clock)
-        self.observed: list[float] = []
-
-    def observe(self, seconds: float) -> None:
-        self.observed.append(seconds)
-        super().observe(seconds)
-
-
-async def test_the_pace_of_the_command_is_not_counted_as_the_latency_of_the_server(
-    httpx_mock: HTTPXMock, tmp_path: Path
-) -> None:
-    identifiers = ["a", "b", "c", "d", "e", "f"]
-    encryptor, fake = make(tmp_path, concurrency=8, batch_size=1, rate=1.0)
-    encryptor.limit = RecordingLimit(maximum=8, minimum=1, slow_factor=2.0, clock=fake.clock)
-
-    def server_that_takes_a_tenth_of_a_second(request: httpx.Request) -> httpx.Response:
-        fake.now += 0.1
-        return httpx.Response(200, json=answer(*json.loads(request.content)["identifiers"]))
-
-    httpx_mock.add_response(url=f"{LIST_URL}?limit=5000", json=page(*identifiers))
-    for _ in identifiers:
-        httpx_mock.add_callback(server_that_takes_a_tenth_of_a_second, method="POST", url=BATCH_URL)
-
-    await run(encryptor)
-
-    assert encryptor.totals.counts == {"encrypted": 6}
-    assert sum(fake.sleeps) > 4.0
-    assert len(encryptor.limit.observed) == 6
-    assert max(encryptor.limit.observed) < 0.11
 
 
 @dataclass

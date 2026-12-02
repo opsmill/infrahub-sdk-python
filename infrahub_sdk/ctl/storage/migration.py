@@ -26,7 +26,9 @@ LIST_PATH = "/api/storage/objects"
 BATCH_PATH = "/api/storage/objects/encrypt"
 OUTCOME_ENCRYPTED = "encrypted"
 OUTCOME_FAILED = "failed"
-RETRYABLE_STATUS_CODES = frozenset({502, 503, 504})
+RETRYABLE_STATUS_CODES = frozenset({500, 502, 503, 504})
+# Answers that say the server is too busy to answer in time; like a 429 or a timeout, they lower the limit.
+OVERLOAD_STATUS_CODES = frozenset({503, 504})
 HTTP_OK = 200
 HTTP_UNAUTHORIZED = 401
 HTTP_FORBIDDEN = 403
@@ -40,7 +42,6 @@ BACKOFF_JITTER = 0.25
 BACKOFF_MAX_EXPONENT = 63
 RETRY_AFTER_MAX_SECONDS = 300.0
 UNANSWERED_MAX_RETRIES = 3
-SMALL_OBJECT_BYTES = 65536
 BATCH_MAX_SIZE = 500
 PAGE_MAX_SIZE = 5000
 
@@ -97,7 +98,6 @@ class Options:
     max_retries: int = 10
     restart: bool = False
     min_concurrency: int = 1
-    slow_factor: float = 2.0
     count: bool = False
 
 
@@ -133,30 +133,21 @@ class Pacer:
 
 
 class AdaptiveLimit:
-    """Number of requests kept in flight, lowered when the server slows down or answers 429.
+    """Number of requests to encrypt kept in flight, lowered when the server says it is overloaded.
 
-    The signal is the latency per unit of work of the batches, compared with the lowest smoothed value seen so
-    far. A signal above `slow_factor` times that floor, or a 429 answer, halves the limit (at most once per
-    cooldown). Otherwise the limit rises by one after every `limit` quiet requests, up to the maximum.
+    The server says so with a 429 answer, a 503 or 504 answer, or no answer before the timeout. Each of these
+    halves the limit, once for all the requests sent before that decrease: they were in flight together and report
+    the same overload. After as many batches in a row succeed as the limit, the limit rises by one, up to the maximum.
     """
 
-    SMOOTHING = 0.2
-    COOLDOWN_SECONDS = 2.0
-    FLOOR_DRIFT_PER_SECOND = 0.005
-
-    def __init__(self, maximum: int, minimum: int, slow_factor: float, clock: Callable[[], float]) -> None:
+    def __init__(self, maximum: int, minimum: int) -> None:
         self.maximum = maximum
         self.minimum = max(1, min(minimum, maximum))
         self.limit = max(self.minimum, maximum // 2)
-        self.slow_factor = slow_factor
-        self._clock = clock
+        self.round = 0
         self._in_flight = 0
         self._condition = asyncio.Condition()
-        self._smoothed: float | None = None
-        self._floor = 0.0
-        self._floor_at = 0.0
         self._quiet = 0
-        self._last_decrease = float("-inf")
         self.decreases = 0
         self.increases = 0
 
@@ -170,36 +161,17 @@ class AdaptiveLimit:
             self._in_flight -= 1
             self._condition.notify_all()
 
-    def _decrease(self) -> None:
-        now = self._clock()
-        if now - self._last_decrease < self.COOLDOWN_SECONDS or self.limit <= self.minimum:
+    def overloaded(self, sent_in_round: int) -> None:
+        """A request sent in round `sent_in_round` got a 429, 503 or 504 answer, or none before the timeout."""
+        self._quiet = 0
+        if sent_in_round != self.round or self.limit <= self.minimum:
             return
         self.limit = max(self.minimum, self.limit // 2)
-        self._last_decrease = now
-        self._quiet = 0
+        self.round += 1
         self.decreases += 1
 
-    def shed(self) -> None:
-        """The server answered 429."""
-        self._decrease()
-
-    def observe(self, seconds: float) -> None:
-        """Record the latency per unit of work of one batch and adapt the limit."""
-        if seconds <= 0:
-            return  # A coarse clock can read 0.0; as the first sample it would set the floor to 0 for ever.
-        now = self._clock()
-        if self._smoothed is None:
-            self._smoothed = seconds
-            self._floor = seconds
-        else:
-            self._smoothed += self.SMOOTHING * (seconds - self._smoothed)
-            # The floor rises slowly, so one lucky sample does not make every later request look slow for ever.
-            drift = 1 + self.FLOOR_DRIFT_PER_SECOND * (now - self._floor_at)
-            self._floor = min(self._floor * drift, self._smoothed)
-        self._floor_at = now
-        if self._smoothed > self.slow_factor * self._floor:
-            self._decrease()
-            return
+    def succeeded(self) -> None:
+        """A batch was encrypted without an overload answer."""
         self._quiet += 1
         if self._quiet >= self.limit and self.limit < self.maximum:
             self.limit += 1
@@ -285,12 +257,7 @@ class StorageEncryptor:
         self.counted_objects = 0
         self.count_seconds_this_run = 0.0
         self._count_requests_before = 0
-        self.limit = AdaptiveLimit(
-            maximum=options.concurrency,
-            minimum=options.min_concurrency,
-            slow_factor=options.slow_factor,
-            clock=clock,
-        )
+        self.limit = AdaptiveLimit(maximum=options.concurrency, minimum=options.min_concurrency)
 
     def check_output_files(self) -> None:
         """Check that the state file and the report can be written, before any object is changed.
@@ -425,11 +392,11 @@ class StorageEncryptor:
         path: str,
         params: dict[str, Any],
         body: dict[str, Any] | None = None,
-    ) -> tuple[httpx.Response, float]:
+    ) -> httpx.Response:
         """Send one request until the server answers it, waiting out 429 responses and transient failures.
 
-        Returns the answer and the seconds that the HTTP call that produced it took, without the time spent
-        waiting for the pace, a pause after a 429 answer or a delay after a failure.
+        A 429, 503 or 504 answer, or a timeout, also lowers the limit of requests in flight: the server is
+        overloaded, and after a timeout it may still be working on the request that is sent again.
 
         Raises:
             MigrationError: If the failures other than 429 outnumber the retries allowed.
@@ -442,22 +409,23 @@ class StorageEncryptor:
             await self._pacer.wait()
             self.totals.requests += 1
             generation = self._auth_generation
-            call_started = self._clock()
+            sent_in_round = self.limit.round
             try:
                 response = await http.request(method, path, params=params, json=body)
             except httpx.TransportError as exc:
+                if isinstance(exc, httpx.TimeoutException):
+                    self.limit.overloaded(sent_in_round=sent_in_round)
                 failures += 1
                 self._check_retries(failures=failures, path=path, cause=f"{type(exc).__name__}: {exc}")
                 await self._sleep(backoff_delay(attempt=failures, rng=self._rng))
                 continue
-            call_seconds = self._clock() - call_started
             self._answered = True
             if response.status_code == HTTP_TOO_MANY_REQUESTS:
                 sheds += 1
                 self.totals.shed_429 += 1
                 if ADMISSION_HEADER in response.headers:
                     self.totals.shed_429_admission += 1
-                self.limit.shed()
+                self.limit.overloaded(sent_in_round=sent_in_round)
                 asked = parse_retry_after(response.headers.get("Retry-After"))
                 if asked > RETRY_AFTER_MAX_SECONDS:
                     self._notify(
@@ -468,6 +436,8 @@ class StorageEncryptor:
                 self._pacer.pause(max(asked, backoff_delay(attempt=sheds, rng=self._rng)))
                 continue
             if response.status_code in RETRYABLE_STATUS_CODES:
+                if response.status_code in OVERLOAD_STATUS_CODES:
+                    self.limit.overloaded(sent_in_round=sent_in_round)
                 failures += 1
                 self._check_retries(failures=failures, path=path, cause=f"HTTP {response.status_code}")
                 await self._sleep(backoff_delay(attempt=failures, rng=self._rng))
@@ -481,7 +451,7 @@ class StorageEncryptor:
                 refreshed = True
                 await self._renew_login(http, self.refresh_login, seen_generation=generation)
                 continue
-            return response, call_seconds
+            return response
 
     def _notify(self, message: str) -> None:
         if self.on_notice is not None:
@@ -519,7 +489,7 @@ class StorageEncryptor:
         params: dict[str, Any] = {"limit": limit}
         if start_after:
             params["start_after"] = start_after
-        response, _ = await self._request(http, "GET", LIST_PATH, params)
+        response = await self._request(http, "GET", LIST_PATH, params)
         if response.status_code != HTTP_OK:
             raise MigrationError(refusal_message(response=response, what="The listing of the stored objects"))
         body = answer_body(response, what="The listing of the stored objects")
@@ -573,16 +543,13 @@ class StorageEncryptor:
         body = {"identifiers": identifiers, "allow_unverified": self.options.allow_unverified}
         await self.limit.acquire()
         try:
-            response, seconds = await self._request(http, "POST", BATCH_PATH, {}, body)
+            response = await self._request(http, "POST", BATCH_PATH, {}, body)
         finally:
             await self.limit.release()
         self.totals.encrypt_requests += 1
         if response.status_code != HTTP_OK:
             raise MigrationError(refusal_message(response=response, what="The request to encrypt a batch"))
-        # A batch is compared per unit of work: one unit per object plus one per `SMALL_OBJECT_BYTES` of content.
-        batch_bytes = sum(item["size"] for item in stored)
-        units = len(stored) + batch_bytes / SMALL_OBJECT_BYTES
-        self.limit.observe(seconds / units)
+        self.limit.succeeded()
         body = answer_body(response, what="The request to encrypt a batch")
         try:
             results: list[dict[str, Any]] = body["results"]
@@ -599,7 +566,7 @@ class StorageEncryptor:
             self.bytes_confirmed += sum(item["size"] for item in stored if item["identifier"] in confirmed)
             raise
         self.objects_confirmed += len(results)
-        self.bytes_confirmed += batch_bytes
+        self.bytes_confirmed += sum(item["size"] for item in stored)
         return results
 
     def _record(self, result: dict[str, Any], report: TextIO | None) -> None:

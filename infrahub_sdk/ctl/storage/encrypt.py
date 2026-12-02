@@ -262,7 +262,7 @@ async def encrypt_command(
         DEFAULT_REPORT_FILE, help="Receives one JSON line for each object that was not encrypted"
     ),
     max_retries: int = typer.Option(
-        10, min=0, help="Retries of one request after a network error or HTTP 502, 503, 504"
+        10, min=0, help="Retries of one request after a network error or HTTP 500, 502, 503, 504"
     ),
     timeout: int = typer.Option(300, min=1, help="Seconds before one request times out"),
     restart: bool = typer.Option(False, "--restart", help="Ignore the state file and list from the first object"),
@@ -277,11 +277,12 @@ async def encrypt_command(
 
     The command lists the stored objects page by page and asks the server, which holds the storage key, to encrypt them.
 
-    It keeps several batches in flight, lowers that number when the server slows down, and waits when it answers HTTP 429.
+    It keeps several batches in flight, and halves that number when the server answers HTTP 429, 503 or 504 or a request times out.
+    It waits when the server answers HTTP 429.
 
     The token needs the super admin permission, and storage encryption must be enabled on the server.
 
-    The command does its own retries, not those of the SDK client: network errors and HTTP 502, 503 and 504, up to --max-retries.
+    The command does its own retries, not those of the SDK client: network errors and HTTP 500, 502, 503 and 504, up to --max-retries.
 
     Before it encrypts, the command lists the objects still to process, to show the total, the percent done and the remaining time.
     Use --no-count to skip this pass on a very large installation; the progress then shows no total.
