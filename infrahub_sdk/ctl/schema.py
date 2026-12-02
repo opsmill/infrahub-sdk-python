@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import difflib
+import sys
 import time
 from datetime import datetime, timezone
 from enum import Enum
@@ -17,8 +18,24 @@ from rich.table import Table
 from ..async_typer import AsyncTyper
 from ..ctl.client import initialize_client
 from ..ctl.utils import catch_exception, init_logging
+from ..exceptions import (
+    ApiError,
+    AuthenticationError,
+    InvalidResponseError,
+    JsonDecodeError,
+    SchemaNamespaceNotFoundError,
+    URLNotFoundError,
+    VersionNotSupportedError,
+)
 from ..queries import SCHEMA_HASH_SYNC_STATUS
-from ..schema import NodeSchemaAPI, SchemaWarning, validate_schema
+from ..schema import (
+    NodeSchemaAPI,
+    SchemaExportMode,
+    SchemaWarning,
+    split_by_namespace,
+    validate_schema,
+)
+from ..schema.export import EXPORT_ELEMENT_SECTIONS
 from ..yaml import SchemaFile
 from .parameters import CONFIG_PARAM
 from .schema_format import (
@@ -31,6 +48,26 @@ from .schema_format import (
 from .utils import load_yamlfile_from_disk_and_exit
 
 SchemaContainer = Literal["nodes", "generics", "relationships"]
+
+_EXPORT_LINE_WIDTH = sys.maxsize
+"""Line width for the exported files, so that a long value such as a Jinja2 template stays on one line."""
+
+
+class _ExportDumper(yaml.SafeDumper):
+    """Writes a list that holds no mapping inline, as in `[[device, name__value]]`, as schema files usually do."""
+
+
+def _represent_export_list(dumper: yaml.SafeDumper, data: list[Any]) -> yaml.Node:
+    return dumper.represent_sequence("tag:yaml.org,2002:seq", data, flow_style=not _holds_mapping(data))
+
+
+def _holds_mapping(value: Any) -> bool:
+    if isinstance(value, dict):
+        return True
+    return isinstance(value, list) and any(_holds_mapping(item) for item in value)
+
+
+_ExportDumper.add_representer(list, _represent_export_list)
 
 app = AsyncTyper()
 console = Console()
@@ -294,42 +331,92 @@ def _default_export_directory() -> Path:
 @app.command()
 @catch_exception(console=console)
 async def export(
-    directory: Path = typer.Option(_default_export_directory, help="Directory path to store schema files"),
+    directory: Path = typer.Option(
+        _default_export_directory,
+        show_default="./infrahub-schema-export-<YYYYMMDD-HHMMSS>",
+        help="Directory to write the schema files to. Created if it does not exist; existing files with the same name are overwritten.",
+    ),
     branch: str = typer.Option(None, help="Branch from which to export the schema"),
     namespaces: list[str] = typer.Option([], help="Namespace(s) to export (default: all user-defined)"),
+    mode: SchemaExportMode = typer.Option(
+        SchemaExportMode.BRIEF,
+        help="BRIEF leaves out the values Infrahub derives when the schema is loaded; FULL writes every value",
+    ),
+    single_file: bool = typer.Option(False, "--single-file", help="Write all namespaces to one file, schema.yml"),
     debug: bool = False,
     _: str = CONFIG_PARAM,
 ) -> None:
-    """Export the schema from Infrahub as YAML files, one per namespace."""
+    """Export the schema from Infrahub as YAML files: one per namespace, or one file with --single-file."""
     init_logging(debug=debug)
 
     client = initialize_client()
-    user_schemas = await client.schema.export(
-        branch=branch,
-        namespaces=namespaces or None,
-    )
+    try:
+        # Written as received, so the files keep the fields an older SDK version does not know.
+        document = await client.schema._export_payload(branch=branch, namespaces=namespaces or None, mode=mode)
+    except SchemaNamespaceNotFoundError as exc:
+        for message in exc.messages:
+            console.print(f"[red]Error: {escape(message)}")
+        raise typer.Exit(code=1) from exc
+    except (
+        VersionNotSupportedError,
+        URLNotFoundError,
+        JsonDecodeError,
+        InvalidResponseError,
+        ApiError,
+    ) as exc:
+        if isinstance(exc, AuthenticationError):
+            raise
+        console.print(f"[red]Error: {escape(str(exc))}")
+        raise typer.Exit(code=1) from exc
 
-    if not user_schemas.namespaces:
+    if not any(document.get(section) for section in EXPORT_ELEMENT_SECTIONS):
         console.print("[yellow]No user-defined schema found to export.")
         return
 
+    if single_file:
+        output_file = directory / "schema.yml"
+        files = [(output_file, document, f"Exported schema to {escape(str(output_file))}")]
+    else:
+        files = [
+            (
+                directory / f"{ns.lower()}.yml",
+                namespace_document,
+                f"Exported namespace '{escape(ns)}' to {escape(str(directory / f'{ns.lower()}.yml'))}",
+            )
+            for ns, namespace_document in sorted(split_by_namespace(document).items())
+        ]
+
+    try:
+        # Every file is rendered before any is written, so a failure leaves no partial export behind.
+        rendered = [(output_file, _render_schema_file(content), message) for output_file, content, message in files]
+    except FormatError as exc:
+        console.print(f"[red]Error: {escape(str(exc))}")
+        raise typer.Exit(code=1) from exc
+
     directory.mkdir(parents=True, exist_ok=True)
+    for output_file, text, message in rendered:
+        output_file.write_text(text, encoding="utf-8")
+        console.print(f"[green] {message}")
 
-    for ns, data in sorted(user_schemas.namespaces.items()):
-        payload: dict[str, Any] = {"version": "1.0"}
-        if data.generics:
-            payload["generics"] = data.generics
-        if data.nodes:
-            payload["nodes"] = data.nodes
+    console.print(f"[green] Schema exported to {escape(str(directory))}")
 
-        output_file = directory / f"{ns.lower()}.yml"
-        output_file.write_text(
-            yaml.dump(payload, default_flow_style=False, sort_keys=False, allow_unicode=True),
-            encoding="utf-8",
-        )
-        console.print(f"[green] Exported namespace '{ns}' to {output_file}")
 
-    console.print(f"[green] Schema exported to {directory}")
+def _render_schema_file(document: dict[str, Any]) -> str:
+    """Return an exported document as YAML in the layout that `infrahubctl schema format` gives a schema file.
+
+    Raises:
+        FormatError: When formatting would change a value of the document.
+
+    """
+    text = yaml.dump(
+        document,
+        Dumper=_ExportDumper,
+        default_flow_style=False,
+        sort_keys=False,
+        allow_unicode=True,
+        width=_EXPORT_LINE_WIDTH,
+    )
+    return format_schema_text(text)
 
 
 @app.command(name="list")

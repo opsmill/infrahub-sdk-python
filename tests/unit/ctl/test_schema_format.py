@@ -72,6 +72,23 @@ def test_node_key_order_is_canonical() -> None:
     ]
 
 
+def test_value_longer_than_4096_characters_stays_on_one_line() -> None:
+    template = "{{ name__value }}-" * 300
+    raw = f'version: "1.0"\nnodes:\n  - namespace: Dcim\n    name: Device\n    display_label: "{template}"\n'
+
+    text = format_schema_text(raw)
+
+    assert f'display_label: "{template}"' in [line.strip() for line in text.splitlines()]
+
+
+def test_infrahub_version_follows_version() -> None:
+    raw = 'nodes:\n  - name: Device\n    namespace: Dcim\ninfrahub_version: "1.13.0"\nversion: "1.0"\n'
+
+    text = format_schema_text(raw)
+
+    assert _keys_of(text, []) == ["version", "infrahub_version", "nodes"]
+
+
 def test_attribute_relationship_and_choice_inner_order() -> None:
     text = format_schema_text(NODE_DOC)
 
