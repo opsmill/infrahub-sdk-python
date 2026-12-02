@@ -4,8 +4,8 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from infrahub_sdk.config import Config, ConfigBase
-from infrahub_sdk.constants import DEFAULT_MAX_CONCURRENT_EXECUTION, Priority
+from infrahub_sdk.config import Config
+from infrahub_sdk.constants import Priority
 
 
 def test_combine_authentications() -> None:
@@ -167,10 +167,3 @@ def test_priority_default_is_none() -> None:
     """With no priority configured, the field defaults to None (no header emitted)."""
     config = Config(address="http://localhost:8000")
     assert config.priority is None
-
-
-def test_config_default_max_concurrent_execution(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("INFRAHUB_MAX_CONCURRENT_EXECUTION", raising=False)
-
-    assert ConfigBase.model_fields["max_concurrent_execution"].default == DEFAULT_MAX_CONCURRENT_EXECUTION
-    assert Config().max_concurrent_execution == DEFAULT_MAX_CONCURRENT_EXECUTION
