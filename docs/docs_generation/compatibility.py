@@ -93,6 +93,7 @@ VERSION_RANGES: list[VersionRange] = [
 # Detailed mapping of every Infrahub release to its pinned SDK version.
 # Auto-updated by update_compatibility.py.
 RELEASE_MAPPINGS: list[ReleaseMapping] = [
+    ReleaseMapping(infrahub="1.12.5", sdk="1.24.0", date="2026-12-02"),
     ReleaseMapping(infrahub="1.12.4", sdk="1.24.0", date="2026-11-27"),
     ReleaseMapping(infrahub="1.12.3", sdk="1.24.0", date="2026-11-25"),
     ReleaseMapping(infrahub="1.12.2", sdk="1.24.0", date="2026-11-20"),
