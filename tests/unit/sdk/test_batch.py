@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import inspect
 from typing import TYPE_CHECKING
 
 import pytest
 
+from infrahub_sdk.batch import InfrahubBatch, InfrahubBatchSync
 from infrahub_sdk.constants import DEFAULT_MAX_CONCURRENT_EXECUTION
 from infrahub_sdk.exceptions import GraphQLError
 
@@ -18,6 +20,16 @@ client_types = ["standard", "sync"]
 def test_default_max_concurrent_execution_value() -> None:
     assert DEFAULT_MAX_CONCURRENT_EXECUTION == 5
     assert isinstance(DEFAULT_MAX_CONCURRENT_EXECUTION, int)
+
+
+@pytest.mark.parametrize("batch_class", [InfrahubBatch, InfrahubBatchSync])
+def test_batch_default_max_concurrent_execution(batch_class: type[InfrahubBatch | InfrahubBatchSync]) -> None:
+    parameter = inspect.signature(batch_class.__init__).parameters["max_concurrent_execution"]
+    assert parameter.default == DEFAULT_MAX_CONCURRENT_EXECUTION
+
+
+def test_batch_sync_uses_default_max_concurrent_execution() -> None:
+    assert InfrahubBatchSync().max_concurrent_execution == DEFAULT_MAX_CONCURRENT_EXECUTION
 
 
 @pytest.mark.parametrize("client_type", client_types)
