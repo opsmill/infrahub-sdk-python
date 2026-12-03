@@ -150,40 +150,37 @@ SCHEMA_READERS = [
 ]
 
 
+SchemaReader = Callable[[Path], list[dict[str, Any]]]
+
+
+@pytest.fixture
+def schema_path(tmp_path: Path) -> Path:
+    path = tmp_path / "schema.yml"
+    path.write_text(SCHEMA_WITH_EMPTY_KEYS, encoding="utf-8")
+    return path
+
+
 def _attributes_by_name(payload: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return {attribute["name"]: attribute for attribute in payload["nodes"][0]["attributes"]}
 
 
 @pytest.mark.parametrize("read", SCHEMA_READERS)
-def test_schema_file_leaves_out_empty_parameters(tmp_path: Path, read: Callable[[Path], list[dict[str, Any]]]) -> None:
-    path = tmp_path / "schema.yml"
-    path.write_text(SCHEMA_WITH_EMPTY_KEYS, encoding="utf-8")
-
-    attributes = _attributes_by_name(read(path)[0])
+def test_schema_file_leaves_out_empty_parameters(schema_path: Path, read: SchemaReader) -> None:
+    attributes = _attributes_by_name(read(schema_path)[0])
 
     assert attributes["name"] == {"name": "name", "kind": "Text"}
 
 
 @pytest.mark.parametrize("read", SCHEMA_READERS)
-def test_schema_file_leaves_out_empty_key_inside_parameters(
-    tmp_path: Path, read: Callable[[Path], list[dict[str, Any]]]
-) -> None:
-    path = tmp_path / "schema.yml"
-    path.write_text(SCHEMA_WITH_EMPTY_KEYS, encoding="utf-8")
-
-    attributes = _attributes_by_name(read(path)[0])
+def test_schema_file_leaves_out_empty_key_inside_parameters(schema_path: Path, read: SchemaReader) -> None:
+    attributes = _attributes_by_name(read(schema_path)[0])
 
     assert attributes["serial"]["parameters"] == {"min_length": 3}
 
 
 @pytest.mark.parametrize("read", SCHEMA_READERS)
-def test_schema_file_keeps_written_null_and_empty_string(
-    tmp_path: Path, read: Callable[[Path], list[dict[str, Any]]]
-) -> None:
-    path = tmp_path / "schema.yml"
-    path.write_text(SCHEMA_WITH_EMPTY_KEYS, encoding="utf-8")
-
-    attributes = _attributes_by_name(read(path)[0])
+def test_schema_file_keeps_written_null_and_empty_string(schema_path: Path, read: SchemaReader) -> None:
+    attributes = _attributes_by_name(read(schema_path)[0])
 
     assert "parameters" in attributes["asset"]
     assert attributes["asset"]["parameters"] is None
@@ -197,13 +194,8 @@ def test_schema_file_keeps_written_null_and_empty_string(
 
 
 @pytest.mark.parametrize("read", SCHEMA_READERS)
-def test_schema_file_leaves_out_empty_key_at_top_level_and_in_node(
-    tmp_path: Path, read: Callable[[Path], list[dict[str, Any]]]
-) -> None:
-    path = tmp_path / "schema.yml"
-    path.write_text(SCHEMA_WITH_EMPTY_KEYS, encoding="utf-8")
-
-    payload = read(path)[0]
+def test_schema_file_leaves_out_empty_key_at_top_level_and_in_node(schema_path: Path, read: SchemaReader) -> None:
+    payload = read(schema_path)[0]
 
     assert "generics" not in payload
     assert "description" not in payload["nodes"][0]
@@ -281,3 +273,25 @@ def test_schema_file_leaves_out_empty_keys_merged_from_an_anchor(tmp_path: Path,
 
     assert schema_file.content is not None
     assert schema_file.content["node"] == {"label": "Base"}
+
+
+@pytest.mark.parametrize("read", SCHEMA_READERS)
+def test_schema_file_leaves_out_empty_keys_in_flow_style(tmp_path: Path, read: SchemaReader) -> None:
+    path = tmp_path / "schema.yml"
+    path.write_text(
+        """\
+version: "1.0"
+nodes:
+  - name: Device
+    namespace: Dcim
+    attributes:
+      - {name: serial, kind: Text, description: , parameters: {regex: , min_length: 3}}
+      - {name: asset, kind: Text, parameters: {regex: null}}
+""",
+        encoding="utf-8",
+    )
+
+    attributes = _attributes_by_name(read(path)[0])
+
+    assert attributes["serial"] == {"name": "serial", "kind": "Text", "parameters": {"min_length": 3}}
+    assert attributes["asset"] == {"name": "asset", "kind": "Text", "parameters": {"regex": None}}
