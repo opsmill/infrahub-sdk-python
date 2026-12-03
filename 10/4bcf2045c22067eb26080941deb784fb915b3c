@@ -1,0 +1,19 @@
+dev/specs/003-clone-request-context/alignment-check.md
+  s_abce9d42977492::t_b4526930016042 1-38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "104bcf2045c22067eb26080941deb784fb915b3c",
+  "prompts": {},
+  "sessions": {
+    "s_abce9d42977492": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "558cba56-0d3d-4e96-9346-fb5fa9047afd",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    }
+  }
+}
