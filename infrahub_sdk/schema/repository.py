@@ -105,7 +105,7 @@ class InfrahubJinja2TransformConfig(InfrahubRepositoryConfigElement):
 
 
 class InfrahubCheckDefinitionConfig(InfrahubRepositoryConfigElement):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", json_schema_extra=REQUIRE_WATCH_JSON_SCHEMA)
     name: str = Field(..., description="The name of the Check Definition")
     file_path: Path = Field(..., description="The file within the repository with the check code.")
     parameters: dict[str, Any] = Field(
@@ -115,6 +115,11 @@ class InfrahubCheckDefinitionConfig(InfrahubRepositoryConfigElement):
         default=None, description="The group to target when running this check, leave blank for global checks"
     )
     class_name: str = Field(default="Check", description="The name of the check class to run.")
+    watch: InfrahubWatchConfig | None = Field(
+        default=None,
+        json_schema_extra=WATCH_FIELD_JSON_SCHEMA,
+        description="Extra files and directories this check depends on, in addition to the ones Infrahub detects automatically.",
+    )
 
     def load_class(self, import_root: str | None = None, relative_path: str | None = None) -> type[InfrahubCheck]:
         module = import_module(module_path=self.file_path, import_root=import_root, relative_path=relative_path)
