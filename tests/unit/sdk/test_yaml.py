@@ -1,11 +1,13 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from infrahub_sdk.exceptions import FileNotValidError, ValidationError
 from infrahub_sdk.utils import get_fixtures_dir
-from infrahub_sdk.yaml import InfrahubFile, YamlFile
+from infrahub_sdk.yaml import InfrahubFile, SchemaFile, YamlFile
 
 here = Path(__file__).parent.resolve()
 
@@ -98,3 +100,165 @@ def test_load_non_existing_folder() -> None:
     with pytest.raises(FileNotValidError) as exc:
         YamlFile.load_from_disk(paths=[get_fixtures_dir() / "does_not_exist"])
     assert "does not exist" in str(exc.value)
+
+
+SCHEMA_WITH_EMPTY_KEYS = """\
+---
+version: "1.0"
+generics:
+nodes:
+  - name: Device
+    namespace: Dcim
+    description:
+    attributes:
+      - name: name
+        kind: Text
+        parameters:
+      - name: serial
+        kind: Text
+        parameters:
+          regex:
+          min_length: 3
+      - name: asset
+        kind: Text
+        parameters: null
+      - name: model
+        kind: Text
+        parameters:
+          regex: ~
+      - name: vendor
+        kind: Text
+        parameters:
+          regex: NULL
+        description: ""
+"""
+
+
+def _read_with_load_content(path: Path) -> list[dict[str, Any]]:
+    schema_file = SchemaFile(location=path)
+    schema_file.load_content()
+    return [schema_file.payload]
+
+
+def _read_with_load_from_disk(path: Path) -> list[dict[str, Any]]:
+    return [schema_file.payload for schema_file in SchemaFile.load_from_disk(paths=[path])]
+
+
+SCHEMA_READERS = [
+    pytest.param(_read_with_load_content, id="load_content"),
+    pytest.param(_read_with_load_from_disk, id="load_from_disk"),
+]
+
+
+def _attributes_by_name(payload: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {attribute["name"]: attribute for attribute in payload["nodes"][0]["attributes"]}
+
+
+@pytest.mark.parametrize("read", SCHEMA_READERS)
+def test_schema_file_leaves_out_empty_parameters(tmp_path: Path, read: Callable[[Path], list[dict[str, Any]]]) -> None:
+    path = tmp_path / "schema.yml"
+    path.write_text(SCHEMA_WITH_EMPTY_KEYS, encoding="utf-8")
+
+    attributes = _attributes_by_name(read(path)[0])
+
+    assert attributes["name"] == {"name": "name", "kind": "Text"}
+
+
+@pytest.mark.parametrize("read", SCHEMA_READERS)
+def test_schema_file_leaves_out_empty_key_inside_parameters(
+    tmp_path: Path, read: Callable[[Path], list[dict[str, Any]]]
+) -> None:
+    path = tmp_path / "schema.yml"
+    path.write_text(SCHEMA_WITH_EMPTY_KEYS, encoding="utf-8")
+
+    attributes = _attributes_by_name(read(path)[0])
+
+    assert attributes["serial"]["parameters"] == {"min_length": 3}
+
+
+@pytest.mark.parametrize("read", SCHEMA_READERS)
+def test_schema_file_keeps_written_null_and_empty_string(
+    tmp_path: Path, read: Callable[[Path], list[dict[str, Any]]]
+) -> None:
+    path = tmp_path / "schema.yml"
+    path.write_text(SCHEMA_WITH_EMPTY_KEYS, encoding="utf-8")
+
+    attributes = _attributes_by_name(read(path)[0])
+
+    assert "parameters" in attributes["asset"]
+    assert attributes["asset"]["parameters"] is None
+    assert attributes["model"]["parameters"] == {"regex": None}
+    assert attributes["vendor"] == {
+        "name": "vendor",
+        "kind": "Text",
+        "parameters": {"regex": None},
+        "description": "",
+    }
+
+
+@pytest.mark.parametrize("read", SCHEMA_READERS)
+def test_schema_file_leaves_out_empty_key_at_top_level_and_in_node(
+    tmp_path: Path, read: Callable[[Path], list[dict[str, Any]]]
+) -> None:
+    path = tmp_path / "schema.yml"
+    path.write_text(SCHEMA_WITH_EMPTY_KEYS, encoding="utf-8")
+
+    payload = read(path)[0]
+
+    assert "generics" not in payload
+    assert "description" not in payload["nodes"][0]
+
+
+def test_schema_file_leaves_out_empty_keys_in_every_document(tmp_path: Path) -> None:
+    path = tmp_path / "schema.yml"
+    path.write_text(
+        """\
+---
+version: "1.0"
+generics:
+nodes:
+  - name: Device
+    namespace: Dcim
+    description:
+---
+version: "1.0"
+nodes:
+  - name: Rack
+    namespace: Dcim
+    label:
+    description: null
+""",
+        encoding="utf-8",
+    )
+
+    payloads = _read_with_load_from_disk(path)
+
+    assert payloads == [
+        {"version": "1.0", "nodes": [{"name": "Device", "namespace": "Dcim"}]},
+        {"version": "1.0", "nodes": [{"name": "Rack", "namespace": "Dcim", "description": None}]},
+    ]
+
+
+def test_infrahub_file_reads_empty_key_as_none(tmp_path: Path) -> None:
+    path = tmp_path / "objects.yml"
+    path.write_text(
+        """\
+---
+apiVersion: infrahub.app/v1
+kind: Object
+spec:
+  kind: DcimDevice
+  data:
+    - name: device1
+      description:
+""",
+        encoding="utf-8",
+    )
+
+    infrahub_file = InfrahubFile(location=path)
+    infrahub_file.load_content()
+    [infrahub_file_from_disk] = InfrahubFile.load_from_disk(paths=[path])
+
+    for content in (infrahub_file.content, infrahub_file_from_disk.content):
+        assert content is not None
+        assert content["spec"]["data"] == [{"name": "device1", "description": None}]

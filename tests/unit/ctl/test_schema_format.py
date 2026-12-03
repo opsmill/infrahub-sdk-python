@@ -515,3 +515,32 @@ def test_is_schema_document() -> None:
     assert not is_schema_document({"nodes": []})
     assert not is_schema_document({"apiVersion": "infrahub.app/v1", "kind": "Menu"})
     assert not is_schema_document("not a dict")
+
+
+NULL_AND_EMPTY_DOC = """\
+---
+# yaml-language-server: $schema=https://schema.infrahub.app/infrahub/schema/latest.json
+version: "1.0"
+nodes:
+  - name: Device
+    namespace: Dcim
+    attributes:
+      - name: asset
+        kind: Text
+        parameters: null
+      - name: serial
+        kind: Text
+        parameters:
+          regex:
+          min_length: ~
+      - name: model
+        kind: Text
+        parameters: NULL
+"""
+
+
+@pytest.mark.parametrize("strip_defaults", [False, True])
+def test_written_null_and_empty_value_keep_their_text(strip_defaults: bool) -> None:
+    text = format_schema_text(NULL_AND_EMPTY_DOC, FormatOptions(strip_defaults=strip_defaults))
+
+    assert text == NULL_AND_EMPTY_DOC

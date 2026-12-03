@@ -36,10 +36,15 @@ import re
 import sys
 from dataclasses import dataclass
 from io import StringIO
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import yaml
 from ruamel.yaml import YAML, YAMLError
+from ruamel.yaml.constructor import RoundTripConstructor
+from ruamel.yaml.representer import RoundTripRepresenter
+
+if TYPE_CHECKING:
+    from ruamel.yaml.nodes import ScalarNode
 
 # Mirrors ``infrahub.core.constants.RESTRICTED_NAMESPACES``. Kept as a local
 # copy because the SDK does not depend on the Infrahub backend. This list is
@@ -197,9 +202,36 @@ class FormatError(Exception):
     """Raised when formatting would change the meaning of a schema file."""
 
 
+_NULL_TAG = "tag:yaml.org,2002:null"
+
+
+@dataclass(frozen=True)
+class _WrittenNull:
+    """A `null` written in the file, kept with its text (`null`, `~`, `NULL`...)."""
+
+    text: str
+
+
+class _NullPreservingConstructor(RoundTripConstructor):
+    def construct_written_null(self, node: ScalarNode) -> _WrittenNull | None:
+        # A key with no value and a written `null` mean different things in a schema load.
+        return _WrittenNull(node.value) if node.value else None
+
+
+class _NullPreservingRepresenter(RoundTripRepresenter):
+    def represent_written_null(self, data: _WrittenNull) -> ScalarNode:
+        return self.represent_scalar(_NULL_TAG, data.text)
+
+
+_NullPreservingConstructor.add_constructor(_NULL_TAG, _NullPreservingConstructor.construct_written_null)
+_NullPreservingRepresenter.add_representer(_WrittenNull, _NullPreservingRepresenter.represent_written_null)
+
+
 def _build_yaml() -> YAML:
     """Return a round-trip YAML handler configured to match the schema-library style."""
     yaml_handler = YAML()
+    yaml_handler.Constructor = _NullPreservingConstructor
+    yaml_handler.Representer = _NullPreservingRepresenter
     yaml_handler.preserve_quotes = True
     # Schema files begin with a `---` document-start marker; keep it.
     yaml_handler.explicit_start = True
