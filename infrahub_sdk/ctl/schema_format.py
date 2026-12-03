@@ -43,6 +43,8 @@ from ruamel.yaml import YAML, YAMLError
 from ruamel.yaml.constructor import RoundTripConstructor
 from ruamel.yaml.representer import RoundTripRepresenter
 
+from ..yaml import SchemaLoader
+
 if TYPE_CHECKING:
     from ruamel.yaml.nodes import ScalarNode
 
@@ -466,8 +468,9 @@ def format_schema_text(raw_text: str, options: FormatOptions | None = None) -> s
     yaml_handler.dump(data, buffer)
     text = _ensure_schema_header(buffer.getvalue())
 
-    original = _normalize_for_guard(yaml.safe_load(raw_text), options)
-    formatted = _normalize_for_guard(yaml.safe_load(text), options)
+    # The schema loader tells a key with no value from a written `null`, which a schema load treats differently.
+    original = _normalize_for_guard(yaml.load(raw_text, Loader=SchemaLoader), options)  # noqa: S506
+    formatted = _normalize_for_guard(yaml.load(text, Loader=SchemaLoader), options)  # noqa: S506
     if original != formatted:
         raise FormatError("Formatting would change the schema content; aborting to avoid data loss.")
 

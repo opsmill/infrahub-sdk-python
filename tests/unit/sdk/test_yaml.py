@@ -262,3 +262,22 @@ spec:
     for content in (infrahub_file.content, infrahub_file_from_disk.content):
         assert content is not None
         assert content["spec"]["data"] == [{"name": "device1", "description": None}]
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param("base: &base {description: , label: Base}\nnode: {<<: *base}\n", id="anchor-before-merge"),
+        pytest.param("node: {<<: &base {description: , label: Base}}\n", id="anchor-inside-merge"),
+        pytest.param("bases: [&base {description: , label: Base}]\nnode: {<<: *base}\n", id="anchor-inside-list"),
+    ],
+)
+def test_schema_file_leaves_out_empty_keys_merged_from_an_anchor(tmp_path: Path, content: str) -> None:
+    path = tmp_path / "schema.yml"
+    path.write_text(content, encoding="utf-8")
+
+    schema_file = SchemaFile(location=path)
+    schema_file.load_content()
+
+    assert schema_file.content is not None
+    assert schema_file.content["node"] == {"label": "Base"}

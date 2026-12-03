@@ -40,10 +40,12 @@ def _is_empty_value(node: yaml.Node) -> bool:
 class SchemaLoader(yaml.SafeLoader):
     """Safe loader that leaves out each mapping key written with no value.
 
-    A key with no value then counts as a missing key, so only a written `null` reads as `None`.
+    A key with no value then counts as a missing key, so only a written `null` as a mapping value reads as `None`.
     """
 
     def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
+        # Merge keys copy the entries of a mapping that may not be constructed yet, so filter after merging.
+        self.flatten_mapping(node)
         node.value = [(key, value) for key, value in node.value if not _is_empty_value(value)]
         return super().construct_mapping(node, deep=deep)
 

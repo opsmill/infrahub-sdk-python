@@ -544,3 +544,19 @@ def test_written_null_and_empty_value_keep_their_text(strip_defaults: bool) -> N
     text = format_schema_text(NULL_AND_EMPTY_DOC, FormatOptions(strip_defaults=strip_defaults))
 
     assert text == NULL_AND_EMPTY_DOC
+
+
+@pytest.mark.parametrize(
+    "attribute",
+    [
+        pytest.param("      - {name: asset, kind: Text, description: , label: null}\n", id="flow-style-empty-value"),
+        pytest.param(
+            "      - name: asset\n        kind: Text\n        description: !!null ''\n", id="tagged-quoted-null"
+        ),
+    ],
+)
+def test_format_refuses_to_turn_an_empty_value_into_null_or_back(attribute: str) -> None:
+    document = 'version: "1.0"\nnodes:\n  - name: Device\n    namespace: Dcim\n    attributes:\n' + attribute
+
+    with pytest.raises(FormatError):
+        format_schema_text(document)
