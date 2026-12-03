@@ -350,6 +350,60 @@ async def test_method_all_batching(
     assert len(locations) == 30
 
 
+@dataclass
+class ParallelOffsetLimitCase:
+    name: str
+    offset: int | None
+    limit: int | None
+    expected_variables: dict[str, int]
+
+
+PARALLEL_OFFSET_LIMIT_CASES = [
+    ParallelOffsetLimitCase(name="limit", offset=None, limit=1, expected_variables={"offset": 0, "limit": 1}),
+    ParallelOffsetLimitCase(name="offset", offset=6, limit=None, expected_variables={"offset": 6, "limit": 3}),
+    ParallelOffsetLimitCase(name="zero-offset", offset=0, limit=None, expected_variables={"offset": 0, "limit": 3}),
+    ParallelOffsetLimitCase(name="offset-and-limit", offset=6, limit=2, expected_variables={"offset": 6, "limit": 2}),
+    ParallelOffsetLimitCase(
+        name="limit-above-pagination-size", offset=None, limit=10, expected_variables={"offset": 0, "limit": 10}
+    ),
+]
+
+
+@pytest.mark.parametrize("client_type", client_types)
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in PARALLEL_OFFSET_LIMIT_CASES])
+async def test_method_filters_parallel_with_offset_or_limit_sends_one_request(
+    httpx_mock: HTTPXMock,
+    clients: BothClients,
+    mock_schema_query_01: HTTPXMock,
+    client_type: str,
+    case: ParallelOffsetLimitCase,
+) -> None:
+    """With `offset` or `limit` set, parallel mode sends the one page request that sequential mode sends."""
+    httpx_mock.add_response(
+        method="POST",
+        url="http://mock/graphql/main",
+        text=read_fixture(file_name="mock_query_location_page1.json", fixture_subdir="batch"),
+        is_reusable=True,
+    )
+
+    if client_type == "standard":
+        await clients.standard.filters(
+            kind="BuiltinLocation", offset=case.offset, limit=case.limit, parallel=True, populate_store=False
+        )
+    else:
+        clients.sync.filters(
+            kind="BuiltinLocation", offset=case.offset, limit=case.limit, parallel=True, populate_store=False
+        )
+
+    graphql_requests = [
+        (payload["operationName"], payload.get("variables"))
+        for payload in (
+            json.loads(request.content) for request in httpx_mock.get_requests() if request.method == "POST"
+        )
+    ]
+    assert graphql_requests == [("Filters_BuiltinLocation", case.expected_variables)]
+
+
 @pytest.mark.parametrize("client_type", client_types)
 async def test_method_all_single_page(
     clients: BothClients, mock_query_repository_page1_1: HTTPXMock, client_type: str
