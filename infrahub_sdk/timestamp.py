@@ -3,9 +3,8 @@ from __future__ import annotations
 import re
 import warnings
 from datetime import datetime, timezone
-from typing import Any, Literal, TypedDict
+from typing import Literal, TypedDict
 
-import whenever
 from typing_extensions import NotRequired, Self
 from whenever import Date, Instant, OffsetDateTime, PlainDateTime, Time, ZonedDateTime
 
@@ -25,26 +24,6 @@ REGEX_MAPPING = {
     "minutes": r"(\d+)(m|min|minute|minutes)",
     "hours": r"(\d+)(h|hour|hours)",
 }
-
-_WHENEVER_0_11 = tuple(int(part) for part in whenever.__version__.split(".")[:2]) >= (0, 11)
-# whenever 0.11 renamed the keyword that resolves a skipped or repeated local time, and warns on the old name.
-_DISAMBIGUATION_KEYWORD = "disambiguation" if _WHENEVER_0_11 else "disambiguate"
-
-
-def _disambiguation(policy: Literal["compatible"]) -> dict[str, Any]:
-    """Return the keyword argument that tells whenever how to resolve a skipped or repeated local time.
-
-    The value is typed loosely because the keyword name depends on the installed whenever version.
-    """
-    return {_DISAMBIGUATION_KEYWORD: policy}
-
-
-def _parse_disambiguation() -> dict[str, Any]:
-    """Return the keyword arguments that make whenever's ISO parser resolve a skipped or repeated local time as "compatible".
-
-    whenever 0.10 applies that policy and accepts no keyword, while 0.11 warns unless the keyword is passed.
-    """
-    return {"disambiguation": "compatible"} if _WHENEVER_0_11 else {}
 
 
 class Timestamp:
@@ -72,7 +51,7 @@ class Timestamp:
     @classmethod
     def _parse_string(cls, value: str) -> ZonedDateTime:
         try:
-            return ZonedDateTime.parse_iso(value, **_parse_disambiguation())
+            return ZonedDateTime.parse_iso(value)
         except ValueError:
             pass
 
@@ -97,7 +76,7 @@ class Timestamp:
         try:
             date = Date.parse_iso(value)
             local_date = date.at(Time(12, 00))
-            return local_date.assume_tz("UTC", **_disambiguation("compatible"))
+            return local_date.assume_tz("UTC", disambiguate="compatible")
         except ValueError:
             pass
 
@@ -202,7 +181,7 @@ class Timestamp:
                 milliseconds=milliseconds,
                 microseconds=microseconds,
                 nanoseconds=nanoseconds,
-                **_disambiguation(disambiguate),
+                disambiguate=disambiguate,
             )
         )
 
@@ -232,6 +211,6 @@ class Timestamp:
                 milliseconds=milliseconds,
                 microseconds=microseconds,
                 nanoseconds=nanoseconds,
-                **_disambiguation(disambiguate),
+                disambiguate=disambiguate,
             )
         )

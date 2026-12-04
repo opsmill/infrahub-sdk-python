@@ -1,17 +1,14 @@
-import warnings
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Literal, TypedDict
 
 import pytest
-import whenever
 from whenever import Instant, ZonedDateTime
 
 from infrahub_sdk.exceptions import TimestampFormatError
 from infrahub_sdk.timestamp import Timestamp
 
 UTC = timezone.utc  # Required for older versions of Python
-WHENEVER_0_11 = tuple(int(part) for part in whenever.__version__.split(".")[:2]) >= (0, 11)
 
 
 def test_init_empty() -> None:
@@ -40,7 +37,7 @@ def test_parse_string() -> None:
     assert Timestamp._parse_string("10min")
     assert Timestamp._parse_string("2h")
     assert Timestamp._parse_string("10s")
-    assert Timestamp._parse_string("2025-01-02")
+    assert Timestamp._parse_string("2025-01-02").format_iso() == "2025-01-02T12:00:00+00:00[UTC]"
     assert Timestamp._parse_string("2024-06-04T03:13:03.386270")
     assert Timestamp._parse_string("2025-03-05T18:01:52+01:00")
     with pytest.raises(TimestampFormatError):
@@ -120,8 +117,6 @@ class DaylightSavingCase:
     operation: Literal["add", "subtract"]
     units: ShiftUnits
     expected: str
-    expected_from_whenever_0_11: str | None = None
-    """whenever 0.11 keeps the starting offset when the shift by days lands in a repeated hour."""
 
 
 DAYLIGHT_SAVING_CASES = [
@@ -152,7 +147,6 @@ DAYLIGHT_SAVING_CASES = [
         operation="subtract",
         units={"days": 1},
         expected="2024-10-27T02:30:00.000000+02:00",
-        expected_from_whenever_0_11="2024-10-27T02:30:00.000000+01:00",
     ),
     DaylightSavingCase(
         name="subtract-days-into-repeated-hour-then-hours",
@@ -160,20 +154,17 @@ DAYLIGHT_SAVING_CASES = [
         operation="subtract",
         units={"days": 1, "hours": 2},
         expected="2024-10-27T00:30:00.000000+02:00",
-        expected_from_whenever_0_11="2024-10-27T01:30:00.000000+02:00",
     ),
 ]
 
 
 @pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in DAYLIGHT_SAVING_CASES])
-def test_shift_across_daylight_saving_change_resolves_without_warning(case: DaylightSavingCase) -> None:
+def test_shift_across_daylight_saving_change(case: DaylightSavingCase) -> None:
     timestamp = Timestamp(case.start)
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        result = timestamp.add(**case.units) if case.operation == "add" else timestamp.subtract(**case.units)
 
-    expected = case.expected_from_whenever_0_11 if WHENEVER_0_11 and case.expected_from_whenever_0_11 else case.expected
-    assert result.to_string() == expected
+    result = timestamp.add(**case.units) if case.operation == "add" else timestamp.subtract(**case.units)
+
+    assert result.to_string() == case.expected
 
 
 @pytest.mark.parametrize(
@@ -183,12 +174,8 @@ def test_shift_across_daylight_saving_change_resolves_without_warning(case: Dayl
         pytest.param("2024-10-27T02:30:00[Europe/Amsterdam]", "2024-10-27T02:30:00.000000+02:00", id="repeated-hour"),
     ],
 )
-def test_parse_zoned_string_across_daylight_saving_change_without_warning(input_str: str, expected_str: str) -> None:
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        timestamp = Timestamp(input_str)
-
-    assert timestamp.to_string() == expected_str
+def test_parse_zoned_string_across_daylight_saving_change(input_str: str, expected_str: str) -> None:
+    assert Timestamp(input_str).to_string() == expected_str
 
 
 def test_compare() -> None:
