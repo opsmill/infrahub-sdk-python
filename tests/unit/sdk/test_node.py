@@ -2316,6 +2316,49 @@ async def test_update_from_dict_unknown_field_raises(
 
 
 @pytest.mark.parametrize("client_type", client_types)
+async def test_update_from_dict_from_pool_keeps_caller_data(
+    client: InfrahubClient,
+    location_schema: NodeSchemaAPI,
+    location_data01: dict[str, Any],
+    client_type: str,
+) -> None:
+    if client_type == "standard":
+        location = InfrahubNode(client=client, schema=location_schema, data=location_data01)
+    else:
+        location = InfrahubNodeSync(client=client, schema=location_schema, data=location_data01)
+    update = {"name": {"from_pool": {"id": "pppppppp-pppp-pppp-pppp-pppppppppppp"}}}
+
+    location.update_from_dict(data=update)
+
+    assert update == {"name": {"from_pool": {"id": "pppppppp-pppp-pppp-pppp-pppppppppppp"}}}
+    assert location.name._node is location
+    assert location._generate_input_data(exclude_unmodified=True)["data"]["data"]["name"] == {
+        "from_pool": {"id": "pppppppp-pppp-pppp-pppp-pppppppppppp"}
+    }
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_update_from_dict_replaces_unfetched_relationship(
+    client: InfrahubClient,
+    location_schema: NodeSchemaAPI,
+    client_type: str,
+) -> None:
+    data = {"id": "llllllll-llll-llll-llll-llllllllllll", "name": "DFW"}
+    if client_type == "standard":
+        location = InfrahubNode(client=client, schema=location_schema, data=data)
+    else:
+        location = InfrahubNodeSync(client=client, schema=location_schema, data=data)
+    assert location.tags.initialized is False
+
+    location.update_from_dict(data={"tags": ["gggggggg-gggg-gggg-gggg-gggggggggggg"]})
+
+    assert location.tags.has_update is True
+    assert location._generate_input_data(exclude_unmodified=True)["data"]["data"]["tags"] == [
+        {"id": "gggggggg-gggg-gggg-gggg-gggggggggggg"}
+    ]
+
+
+@pytest.mark.parametrize("client_type", client_types)
 async def test_node_get_relationship_from_store(
     client: InfrahubClient,
     location_schema: NodeSchemaAPI,

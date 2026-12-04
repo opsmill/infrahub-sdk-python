@@ -420,6 +420,8 @@ class InfrahubNodeBase:
         Raises:
             ValueError: If a key does not match any attribute or relationship of the
                 schema. The node is left unmodified in that case.
+            FeatureNotSupportedError: If a cardinality-many relationship takes its peers as
+                fields instead of references. The node is left unmodified in that case.
 
         """
         unknown_fields = [key for key in data if key not in self._attributes and key not in self._relationships]
@@ -428,15 +430,45 @@ class InfrahubNodeBase:
                 f"Unable to update {self._schema.kind}, unknown field(s): {', '.join(sorted(unknown_fields))}"
             )
 
+        many_names = [
+            name
+            for name in data
+            if name in self._relationships
+            and self._schema.get_relationship(name=name).cardinality == RelationshipCardinality.MANY
+        ]
+        for name in many_names:
+            self._get_relationship_many(name)._raise_if_peers_are_inline_input()
+
         for name, value in data.items():
             if name in self._attributes:
-                attribute = Attribute(name=name, schema=self._schema.get_attribute(name=name), data=value)
-                attribute.value_has_been_mutated = True
-                self._attribute_data[name] = attribute
+                self._update_attribute_from_dict(name=name, value=value)
+            elif name in many_names:
+                self._replace_relationship_peers(name=name, peers=value)
             else:
-                self._update_relationship_from_dict(name=name, data=value)
+                setattr(self, name, value)
 
-    def _update_relationship_from_dict(self, name: str, data: Any) -> None:
+    def _update_attribute_from_dict(self, name: str, value: Any) -> None:
+        attribute = self._get_attribute(name)
+        if not isinstance(value, dict) or ("value" not in value and "from_pool" not in value):
+            attribute.value = value
+            return
+
+        # The value setter takes a bare value only; properties and from_pool need the constructor.
+        # deepcopy because the constructor pops from_pool out of the dict it receives.
+        new_attribute = Attribute(name=name, schema=attribute._schema, data=deepcopy(value))
+        new_attribute._bind(node=self, present=True)
+        new_attribute.value_has_been_mutated = True
+        self._attribute_data[name] = new_attribute
+
+    def _replace_relationship_peers(self, name: str, peers: Iterable[Any] | None) -> None:
+        manager = self._get_relationship_many(name)
+        manager.peers = []
+        # The full peer list is replaced, so the current peers do not have to be fetched first.
+        manager.initialized = True
+        manager.extend(peers or [])
+        manager._has_update = True
+
+    def _get_relationship_many(self, name: str) -> RelationshipManager[Any] | RelationshipManagerSync[Any]:
         raise NotImplementedError
 
     def __repr__(self) -> str:
@@ -1205,23 +1237,6 @@ class InfrahubNode(InfrahubNodeBase):
             return
 
         super().__setattr__(name, value)
-
-    def _update_relationship_from_dict(self, name: str, data: Any) -> None:
-        rel_schema = self._schema.get_relationship(name=name)
-        if rel_schema.cardinality == RelationshipCardinality.ONE:
-            setattr(self, name, data)
-            return
-
-        manager = RelationshipManager(
-            name=name,
-            client=self._client,
-            node=self,
-            branch=self._branch,
-            schema=rel_schema,
-            data=data if data is not None else [],
-        )
-        manager._has_update = True
-        self._relationship_cardinality_many_data[name] = manager
 
     async def generate(self, nodes: list[str] | None = None) -> None:
         """Trigger artifact generation for this artifact definition.
@@ -2577,23 +2592,6 @@ class InfrahubNodeSync(InfrahubNodeBase):
             return
 
         super().__setattr__(name, value)
-
-    def _update_relationship_from_dict(self, name: str, data: Any) -> None:
-        rel_schema = self._schema.get_relationship(name=name)
-        if rel_schema.cardinality == RelationshipCardinality.ONE:
-            setattr(self, name, data)
-            return
-
-        manager = RelationshipManagerSync(
-            name=name,
-            client=self._client,
-            node=self,
-            branch=self._branch,
-            schema=rel_schema,
-            data=data if data is not None else [],
-        )
-        manager._has_update = True
-        self._relationship_cardinality_many_data[name] = manager
 
     def generate(self, nodes: list[str] | None = None) -> None:
         """Trigger artifact generation for this artifact definition.

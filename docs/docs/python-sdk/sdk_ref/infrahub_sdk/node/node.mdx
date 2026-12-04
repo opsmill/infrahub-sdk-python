@@ -1314,6 +1314,8 @@ new values.
 
 - `ValueError`: If a key does not match any attribute or relationship of the
 schema. The node is left unmodified in that case.
+- `FeatureNotSupportedError`: If a cardinality-many relationship takes its peers as
+fields instead of references. The node is left unmodified in that case.
 
 #### `get_kind`
 
