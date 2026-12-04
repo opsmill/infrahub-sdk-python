@@ -13,8 +13,9 @@ what is written — each is off by default and neutralised in the safety check s
 only its intended effect is allowed:
 
 - ``strip_defaults`` — drop keys whose value equals the schema default (context
-  aware: ``optional: true`` is redundant on a relationship but meaningful on an
-  attribute).
+  aware: ``optional: true`` is redundant on a relationship, while ``optional`` is
+  always kept on an attribute because a schema load keeps the stored value of a
+  missing ``optional`` key).
 - ``sort_by_order_weight`` — sort attributes and relationships ascending by
   ``order_weight``; items without one keep their authored order and go last.
 - ``backfill_order_weight`` — give attributes/relationships that lack an
@@ -35,10 +36,17 @@ import re
 import sys
 from dataclasses import dataclass
 from io import StringIO
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import yaml
 from ruamel.yaml import YAML, YAMLError
+from ruamel.yaml.constructor import RoundTripConstructor
+from ruamel.yaml.representer import RoundTripRepresenter
+
+from ..yaml import SchemaLoader
+
+if TYPE_CHECKING:
+    from ruamel.yaml.nodes import ScalarNode
 
 # Mirrors ``infrahub.core.constants.RESTRICTED_NAMESPACES``. Kept as a local
 # copy because the SDK does not depend on the Infrahub backend. This list is
@@ -169,7 +177,6 @@ ENTITY_DEFAULTS: dict[str, Any] = {
 ATTRIBUTE_DEFAULTS: dict[str, Any] = {
     "read_only": False,
     "unique": False,
-    "optional": False,
     "allow_override": "any",
 }
 RELATIONSHIP_DEFAULTS: dict[str, Any] = {
@@ -197,9 +204,36 @@ class FormatError(Exception):
     """Raised when formatting would change the meaning of a schema file."""
 
 
+_NULL_TAG = "tag:yaml.org,2002:null"
+
+
+@dataclass(frozen=True)
+class _WrittenNull:
+    """A `null` written in the file, kept with its text (`null`, `~`, `NULL`...)."""
+
+    text: str
+
+
+class _NullPreservingConstructor(RoundTripConstructor):
+    def construct_written_null(self, node: ScalarNode) -> _WrittenNull | None:
+        # A key with no value and a written `null` mean different things in a schema load.
+        return _WrittenNull(node.value) if node.value else None
+
+
+class _NullPreservingRepresenter(RoundTripRepresenter):
+    def represent_written_null(self, data: _WrittenNull) -> ScalarNode:
+        return self.represent_scalar(_NULL_TAG, data.text)
+
+
+_NullPreservingConstructor.add_constructor(_NULL_TAG, _NullPreservingConstructor.construct_written_null)
+_NullPreservingRepresenter.add_representer(_WrittenNull, _NullPreservingRepresenter.represent_written_null)
+
+
 def _build_yaml() -> YAML:
     """Return a round-trip YAML handler configured to match the schema-library style."""
     yaml_handler = YAML()
+    yaml_handler.Constructor = _NullPreservingConstructor
+    yaml_handler.Representer = _NullPreservingRepresenter
     yaml_handler.preserve_quotes = True
     # Schema files begin with a `---` document-start marker; keep it.
     yaml_handler.explicit_start = True
@@ -434,8 +468,9 @@ def format_schema_text(raw_text: str, options: FormatOptions | None = None) -> s
     yaml_handler.dump(data, buffer)
     text = _ensure_schema_header(buffer.getvalue())
 
-    original = _normalize_for_guard(yaml.safe_load(raw_text), options)
-    formatted = _normalize_for_guard(yaml.safe_load(text), options)
+    # The schema loader tells a key with no value from a written `null`, which a schema load treats differently.
+    original = _normalize_for_guard(yaml.load(raw_text, Loader=SchemaLoader), options)  # noqa: S506
+    formatted = _normalize_for_guard(yaml.load(text, Loader=SchemaLoader), options)  # noqa: S506
     if original != formatted:
         raise FormatError("Formatting would change the schema content; aborting to avoid data loss.")
 
