@@ -19,21 +19,21 @@
   "dependencies": {
     "@docusaurus/core": "^3.10.0",
     "@docusaurus/preset-classic": "^3.10.0",
-    "@iconify/react": "^6.0.0",
+    "@iconify/react": "^6.0.4",
     "@mdx-js/react": "^3.0.0",
     "clsx": "^2.0.0",
     "prism-react-renderer": "^2.3.0",
     "raw-loader": "^4.0.2",
-    "react": "^18.0.0",
-    "react-dom": "^18.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "react-player": "^3.3.2"
   },
   "devDependencies": {
     "@docusaurus/module-type-aliases": "^3.10.0",
-    "@docusaurus/tsconfig": "^3.10.0",
+    "@docusaurus/tsconfig": "^3.10.2",
     "@docusaurus/types": "^3.10.0",
-    "typescript": "~5.5.2",
-    "vitest": "^4.1.11"
+    "typescript": "~7.0.2",
+    "vitest": "^5.0.5"
   },
   "overrides": {
     "ajv@<6.14.0": "6.14.0",
