@@ -1522,6 +1522,9 @@ class InfrahubClient(BaseClient):
             """Process queries in parallel mode."""
             nodes = []
             related_nodes = []
+            if offset is not None or limit is not None:
+                # An explicit window is a single request, as in the non-parallel mode.
+                return await process_non_batch()
             batch_process = await self.create_batch()
             count = await self.count(
                 kind=schema.kind, branch=branch, partial_match=partial_match, priority=priority, **filters
@@ -3563,6 +3566,9 @@ class InfrahubClientSync(BaseClient):
             """Process queries in parallel mode."""
             nodes = []
             related_nodes = []
+            if offset is not None or limit is not None:
+                # An explicit window is a single request, as in the non-parallel mode.
+                return process_non_batch()
             batch_process = self.create_batch()
 
             count = self.count(

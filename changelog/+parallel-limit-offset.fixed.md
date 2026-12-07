@@ -1,0 +1,1 @@
+Fix `filters()` and `all()` with `parallel=True`: when `limit` or `offset` is set they now send a single request for that window instead of one request per page of every matching node, each repeating the same `offset`/`limit`.
