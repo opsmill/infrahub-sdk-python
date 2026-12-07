@@ -1,1 +1,1 @@
-Raised the `whenever` requirement from `>=0.9.3,<0.10.0` to `>=0.10.5,<0.11.0`, so the SDK can be installed with Prefect 3.9, which requires `whenever` 0.10.5 or later. `Timestamp` now accepts a time with second 60, such as `2016-12-31T23:59:60Z`, and reads it as second 59, where it used to raise `TimestampFormatError`.
+Raised the `whenever` requirement from `>=0.9.3,<0.10.0` to `>=0.10.5,<0.11.0`, so the SDK can be installed with Prefect 3.9, which requires `whenever` 0.10.5 or later.
