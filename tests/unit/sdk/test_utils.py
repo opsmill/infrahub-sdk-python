@@ -354,6 +354,9 @@ def test_calculate_time_diff() -> None:
     time5 = Instant.now().subtract(hours=77, minutes=12, seconds=34).format_iso()
     assert calculate_time_diff(time5) == "3d and 5h ago"
 
+    time6 = Instant.now().subtract(seconds=22, milliseconds=600).format_iso()
+    assert calculate_time_diff(time6) == "23s ago"
+
 
 def test_decode_json_success() -> None:
     """Test decode_json with valid JSON response."""
