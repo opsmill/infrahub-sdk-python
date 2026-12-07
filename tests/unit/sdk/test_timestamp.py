@@ -85,6 +85,12 @@ def test_to_datetime(input_str: str, expected_datetime: datetime) -> None:
             "2023-12-31T23:59:59.999999+00:00",
             id="microseconds",
         ),
+        pytest.param(
+            "2016-12-31T23:59:60Z",
+            "2016-12-31T23:59:59.000000Z",
+            "2016-12-31T23:59:59.000000+00:00",
+            id="leap-second",
+        ),
     ],
 )
 def test_to_string_default(input_str: str, expected_str: str, expected_str_no_z: str) -> None:
