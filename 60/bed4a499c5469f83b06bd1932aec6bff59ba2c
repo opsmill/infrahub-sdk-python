@@ -1,0 +1,27 @@
+infrahub_sdk/utils.py
+  s_df0107888d0561::t_d8654ab58e7798 289,292,294-296,301-305
+  s_df0107888d0561::t_a3c013679849d3 306-307
+tests/unit/sdk/test_utils.py
+  s_df0107888d0561::t_93599a979005a2 268-277
+  s_df0107888d0561::t_cc3607d9e10f52 229-267
+changelog/+extract-fields-nested-inline-fragment.fixed.md
+  s_df0107888d0561::t_93599a979005a2 1
+tests/unit/sdk/test_query_analyzer.py
+  s_df0107888d0561::t_1dcbc10b936acf 286-295
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "60bed4a499c5469f83b06bd1932aec6bff59ba2c",
+  "prompts": {},
+  "sessions": {
+    "s_df0107888d0561": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3e163fce-5d2d-4137-866f-b0cd1d1dc3c9",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    }
+  }
+}

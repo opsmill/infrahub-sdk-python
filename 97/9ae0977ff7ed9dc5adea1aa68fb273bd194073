@@ -1,0 +1,21 @@
+.agents/skills/speckit-opsmill-prep-critique/SKILL.md
+  s_2fd518945edf89::t_3be81de6557706 1
+.specify/workflows/opsmill-prep/workflow.yml
+  s_2fd518945edf89::t_d129c00d784558 96-110
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "979ae0977ff7ed9dc5adea1aa68fb273bd194073",
+  "prompts": {},
+  "sessions": {
+    "s_2fd518945edf89": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5523e0fa-1973-4822-9aa3-3b31dd18a54b",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+.agents/skills/speckit-opsmill-prep-align/SKILL.md
+  h_bd00275aefc321 1-71
+.agents/skills/speckit-opsmill-prep-critique/SKILL.md
+  h_bd00275aefc321 1-66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f9a417a1de26a827acadaab571561257c2c5758b",
+  "prompts": {},
+  "humans": {
+    "h_bd00275aefc321": {
+      "author": "Pol Michel <polmichel29@gmail.com>"
+    }
+  }
+}

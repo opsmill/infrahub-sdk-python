@@ -1,0 +1,21 @@
+dev/specs/003-clone-request-context/alignment-check.md
+  s_7551b69b9ef572::t_0d72784c764b16 1-27
+dev/specs/003-clone-request-context/test-forced-drift.md
+  s_7551b69b9ef572::t_6fc60fb20a1054 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "86530deca5c2ea0095c1ca2ae744c8dfded6c2a1",
+  "prompts": {},
+  "sessions": {
+    "s_7551b69b9ef572": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5271ba7c-38f0-4f16-b309-ad3b95aca718",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    }
+  }
+}
