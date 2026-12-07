@@ -1,0 +1,19 @@
+tests/unit/sdk/test_timestamp.py
+  s_389036a22a483f::t_1f4eb6be5ee0c6 88-93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d43f15d24632410b5f33b2b23999a9c754f6e17f",
+  "prompts": {},
+  "sessions": {
+    "s_389036a22a483f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3d760073-f1da-470a-8153-605be6d04073",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    }
+  }
+}
