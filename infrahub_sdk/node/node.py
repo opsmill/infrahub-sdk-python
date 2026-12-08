@@ -657,8 +657,9 @@ class InfrahubNodeBase:
         # Related nodes typically require an ID, so it is only removed when it is the last key in the context.
         if item_key == "id":
             return len(data_item.keys()) > 1
-        # Without the value, naming a pool over a held number asks to replace it, not attach it.
-        return item_key == "value" and "from_pool" in data_item
+        # A pending pool write must not be stripped as unmodified, and without the value,
+        # naming a pool over a held number asks to replace it, not attach it.
+        return item_key == "from_pool" or (item_key == "value" and "from_pool" in data_item)
 
     @staticmethod
     def _strip_unmodified_dict(data: dict, original_data: dict, variables: dict, item: str) -> None:
@@ -723,7 +724,8 @@ class InfrahubNodeBase:
                     if (
                         attr := getattr(self, item, None)
                     ) and (  # this should never be None, just a safety default value
-                        not isinstance(attr, Attribute) or not attr.value_has_been_mutated
+                        not isinstance(attr, Attribute)
+                        or (not attr.value_has_been_mutated and not attr._pool_write_pending)
                     ):
                         data.pop(item)
                     continue
