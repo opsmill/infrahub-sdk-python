@@ -1119,10 +1119,20 @@ def tracker_of(mutation: str) -> str:
     raise ValueError(f"Unexpected mutation {mutation}")
 
 
-def sent_mutation(httpx_mock: HTTPXMock, mutation: str) -> str:
+def sent_mutation(httpx_mock: HTTPXMock, mutation: str) -> dict[str, Any]:
     request = httpx_mock.get_request(match_headers={"X-Infrahub-Tracker": tracker_of(mutation)})
     assert request is not None
-    return json.loads(request.content)["query"]
+    return json.loads(request.content)
+
+
+def expected_mutation(mutation: str, data: dict[str, Any]) -> dict[str, Any]:
+    expected = Mutation(
+        mutation=mutation,
+        input_data={"data": data},
+        input_types={"data": f"{mutation}Input!"},
+        query=MUTATION_RESULT_QUERY,
+    )
+    return {"query": expected.render(), "variables": {"data": data}}
 
 
 @dataclass
@@ -1170,12 +1180,9 @@ async def test_update_of_a_node_from_only_sends_its_id_and_changed_fields(
     node._get_attribute("name").value = "renamed"
     await resolve(case.save(node))
 
-    expected = Mutation(
-        mutation=f"{case.kind}Update",
-        input_data={"data": {"name": {"value": "renamed"}, "id": case.node_id}},
-        query=MUTATION_RESULT_QUERY,
+    assert sent_mutation(httpx_mock, f"{case.kind}Update") == expected_mutation(
+        mutation=f"{case.kind}Update", data={"name": {"value": "renamed"}, "id": case.node_id}
     )
-    assert sent_mutation(httpx_mock, f"{case.kind}Update") == expected.render()
     assert [node.id, node._get_attribute("name").value] == [case.node_id, "renamed"]
 
 
@@ -1205,12 +1212,9 @@ async def test_create_of_a_node_from_only_sends_its_fetched_fields(
 
     await resolve(case.create(device))
 
-    expected = Mutation(
-        mutation=case.mutation,
-        input_data={"data": {"name": {"value": "dev1"}, "id": only_data.DEVICE_ID}},
-        query=MUTATION_RESULT_QUERY,
+    assert sent_mutation(httpx_mock, case.mutation) == expected_mutation(
+        mutation=case.mutation, data={"name": {"value": "dev1"}, "id": only_data.DEVICE_ID}
     )
-    assert sent_mutation(httpx_mock, case.mutation) == expected.render()
 
 
 @dataclass

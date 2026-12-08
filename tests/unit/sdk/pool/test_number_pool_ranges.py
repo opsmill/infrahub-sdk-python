@@ -83,7 +83,7 @@ async def test_create_sends_declared_ranges(
 
 
 @pytest.mark.parametrize("client_type", client_types)
-async def test_upsert_renders_declared_ranges(
+async def test_upsert_sends_declared_ranges(
     clients: BothClients, number_pool_schema: NodeSchemaAPI, httpx_mock: HTTPXMock, client_type: str
 ) -> None:
     httpx_mock.add_response(
@@ -102,8 +102,10 @@ async def test_upsert_renders_declared_ranges(
 
     request = httpx_mock.get_request(match_headers={"X-Infrahub-Tracker": "mutation-corenumberpool-upsert"})
     assert request is not None
-    query = " ".join(json.loads(request.content)["query"].split())
-    assert "ranges: [ { start: 64512 end: 65000 allocation_weight: 10 }, { start: 65001 }, ]" in query
+    assert json.loads(request.content)["variables"]["data"]["ranges"] == [
+        {"start": 64512, "end": 65000, "allocation_weight": 10},
+        {"start": 65001},
+    ]
 
 
 @pytest.mark.parametrize("client_type", client_types)
@@ -337,8 +339,7 @@ async def test_object_file_sends_the_declared_ranges_with_the_pool(
 
     request = httpx_mock.get_request(match_headers={"X-Infrahub-Tracker": "mutation-corenumberpool-upsert"})
     assert request is not None
-    query = " ".join(json.loads(request.content)["query"].split())
-    assert "ranges: [ { start: 3000 end: 3099 }, ]" in query
+    assert json.loads(request.content)["variables"]["data"]["ranges"] == [{"start": 3000, "end": 3099}]
 
 
 async def test_object_file_points_the_pool_at_a_range_it_names(
@@ -371,5 +372,4 @@ async def test_object_file_points_the_pool_at_a_range_it_names(
 
     request = httpx_mock.get_request(match_headers={"X-Infrahub-Tracker": "mutation-corenumberpool-upsert"})
     assert request is not None
-    query = " ".join(json.loads(request.content)["query"].split())
-    assert 'ranges: [ { id: "range-1" }, ]' in query
+    assert json.loads(request.content)["variables"]["data"]["ranges"] == [{"id": "range-1"}]

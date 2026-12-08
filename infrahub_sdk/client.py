@@ -46,6 +46,7 @@ from .graph_traversal.query import (
     is_unknown_field_error,
 )
 from .graphql import MultipartBuilder, Mutation, Query
+from .graphql.constants import IP_ADDRESS_POOL_GET_RESOURCE_INPUT_TYPE, IP_PREFIX_POOL_GET_RESOURCE_INPUT_TYPE
 from .node import InfrahubNode, InfrahubNodeSync
 from .node._only import check_only_conflict, only_peer_relationships, only_query_fields
 from .object_store import ObjectStore, ObjectStoreSync
@@ -528,6 +529,7 @@ class BaseClient:
             mutation="InfrahubIPAddressPoolGetResource",
             query={"ok": None, "node": {"id": None, "kind": None, "identifier": None, "display_label": None}},
             input_data={"data": input_data},
+            input_types={"data": IP_ADDRESS_POOL_GET_RESOURCE_INPUT_TYPE},
         )
 
     def _build_ip_prefix_allocation_query(
@@ -559,6 +561,7 @@ class BaseClient:
             mutation="InfrahubIPPrefixPoolGetResource",
             query={"ok": None, "node": {"id": None, "kind": None, "identifier": None, "display_label": None}},
             input_data={"data": input_data},
+            input_types={"data": IP_PREFIX_POOL_GET_RESOURCE_INPUT_TYPE},
         )
 
 
@@ -2377,6 +2380,7 @@ class InfrahubClient(BaseClient):
         )
         response = await self.execute_graphql(
             query=query.render(),
+            variables=query.variable_values,
             branch_name=branch,
             timeout=timeout,
             tracker=tracker,
@@ -2466,6 +2470,7 @@ class InfrahubClient(BaseClient):
         )
         response = await self.execute_graphql(
             query=query.render(),
+            variables=query.variable_values,
             branch_name=branch,
             timeout=timeout,
             tracker=tracker,
@@ -4146,6 +4151,7 @@ class InfrahubClientSync(BaseClient):
         )
         response = self.execute_graphql(
             query=query.render(),
+            variables=query.variable_values,
             branch_name=branch,
             timeout=timeout,
             tracker=tracker,
@@ -4235,6 +4241,7 @@ class InfrahubClientSync(BaseClient):
         )
         response = self.execute_graphql(
             query=query.render(),
+            variables=query.variable_values,
             branch_name=branch,
             timeout=timeout,
             tracker=tracker,

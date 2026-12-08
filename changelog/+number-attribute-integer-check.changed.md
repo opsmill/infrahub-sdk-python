@@ -1,0 +1,1 @@
+Saving a node with a value that is not an integer in a `Number`, `NumberPool` or `Bandwidth` attribute, such as `1.5`, `"100"` or `True`, now raises `ValidationError` before any request is sent. Infrahub used to refuse such a value with a `GraphQLError`.
