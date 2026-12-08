@@ -6,6 +6,8 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from .constants import DEFAULT_MAX_CONCURRENT_EXECUTION
+
 if TYPE_CHECKING:
     from .node import InfrahubNode, InfrahubNodeSync
 
@@ -56,7 +58,7 @@ class InfrahubBatch:
     def __init__(
         self,
         semaphore: asyncio.Semaphore | None = None,
-        max_concurrent_execution: int = 5,
+        max_concurrent_execution: int = DEFAULT_MAX_CONCURRENT_EXECUTION,
         return_exceptions: bool = False,
     ) -> None:
         self._tasks: list[BatchTask] = []
@@ -88,7 +90,9 @@ class InfrahubBatch:
 
 
 class InfrahubBatchSync:
-    def __init__(self, max_concurrent_execution: int = 5, return_exceptions: bool = False) -> None:
+    def __init__(
+        self, max_concurrent_execution: int = DEFAULT_MAX_CONCURRENT_EXECUTION, return_exceptions: bool = False
+    ) -> None:
         self._tasks: list[BatchTaskSync] = []
         self.max_concurrent_execution = max_concurrent_execution
         self.return_exceptions = return_exceptions

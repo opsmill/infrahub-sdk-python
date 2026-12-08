@@ -9,7 +9,7 @@ from pydantic import Field, PrivateAttr, field_validator, model_validator
 from pydantic_settings import BaseSettings, InitSettingsSource, PydanticBaseSettingsSource, SettingsConfigDict
 from typing_extensions import Self
 
-from .constants import InfrahubClientMode, Priority
+from .constants import DEFAULT_MAX_CONCURRENT_EXECUTION, InfrahubClientMode, Priority
 from .playback import JSONPlayback
 from .recorder import JSONRecorder, NoRecorder, Recorder, RecorderType
 from .types import AsyncRequester, InfrahubLoggers, RequesterTransport, SyncRequester
@@ -54,7 +54,9 @@ class ConfigBase(BaseSettings):
     )
     identifier: str | None = Field(default=None, description="Tracker identifier")
     insert_tracker: bool = Field(default=False, description="Insert a tracker on queries to the server")
-    max_concurrent_execution: int = Field(default=5, description="Max concurrent execution in batch mode")
+    max_concurrent_execution: int = Field(
+        default=DEFAULT_MAX_CONCURRENT_EXECUTION, description="Max concurrent execution in batch mode"
+    )
     mode: InfrahubClientMode = Field(default=InfrahubClientMode.DEFAULT, description="Default mode for the client")
     pagination_size: int = Field(default=50, description="Page size for queries to the server")
     priority: Priority | None = Field(
