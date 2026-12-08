@@ -57,6 +57,18 @@ class TestFromPoolDict:
         result = attr._generate_input_data()
         assert "value" not in result.payload
 
+    def test_from_pool_does_not_mutate_input_dict(self) -> None:
+        """Reusing the same from_pool dict across multiple Attributes preserves from_pool for each."""
+        schema = _make_schema(AttributeKind.NUMBER)
+        attr_data: dict[str, Any] = {"from_pool": {"id": "pool-uuid-1"}}
+
+        first = Attribute(name="vlan_id", schema=schema, data=attr_data)
+        second = Attribute(name="vlan_id", schema=schema, data=attr_data)
+
+        assert attr_data == {"from_pool": {"id": "pool-uuid-1"}}
+        assert first._generate_input_data().payload == {"from_pool": {"id": "pool-uuid-1"}}
+        assert second._generate_input_data().payload == {"from_pool": {"id": "pool-uuid-1"}}
+
 
 # ──────────────────────────────────────────────
 # Value resolution: from_pool (node-based)
