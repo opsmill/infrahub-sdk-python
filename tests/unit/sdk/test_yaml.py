@@ -275,6 +275,42 @@ def test_schema_file_leaves_out_empty_keys_merged_from_an_anchor(tmp_path: Path,
     assert schema_file.content["node"] == {"label": "Base"}
 
 
+@dataclass
+class MergeKeyCase:
+    name: str
+    local_value: str
+    expected: dict[str, Any]
+
+
+MERGE_KEY_CASES = [
+    MergeKeyCase(
+        name="empty-key-takes-the-merged-value",
+        local_value="",
+        expected={"description": "from base", "label": "Base"},
+    ),
+    MergeKeyCase(
+        name="null-overrides-the-merged-value",
+        local_value="null",
+        expected={"description": None, "label": "Base"},
+    ),
+]
+
+
+@pytest.mark.parametrize("case", [pytest.param(case, id=case.name) for case in MERGE_KEY_CASES])
+def test_schema_file_reads_an_empty_key_beside_a_merge_key_as_missing(tmp_path: Path, case: MergeKeyCase) -> None:
+    path = tmp_path / "schema.yml"
+    path.write_text(
+        f"base: &base {{description: from base, label: Base}}\nnode: {{<<: *base, description: {case.local_value}}}\n",
+        encoding="utf-8",
+    )
+
+    schema_file = SchemaFile(location=path)
+    schema_file.load_content()
+
+    assert schema_file.content is not None
+    assert schema_file.content["node"] == case.expected
+
+
 @pytest.mark.parametrize("read", SCHEMA_READERS)
 def test_schema_file_leaves_out_empty_keys_in_flow_style(tmp_path: Path, read: SchemaReader) -> None:
     path = tmp_path / "schema.yml"
