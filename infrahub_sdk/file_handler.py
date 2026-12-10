@@ -13,9 +13,9 @@ import httpx
 from .exceptions import (
     NodeNotFoundError,
     ServerNotReachableError,
-    ServerNotResponsiveError,
     authentication_error_from_response,
 )
+from .retry import TRANSIENT_EXCEPTIONS
 
 if TYPE_CHECKING:
     from .client import InfrahubClient, InfrahubClientSync
@@ -293,13 +293,13 @@ class FileHandler(FileHandlerBase):
             AuthenticationError: If authentication fails.
             NodeNotFoundError: If the file is not found.
 
-        """
+        """  # noqa: DOC501  # ruff cannot resolve the imported TRANSIENT_EXCEPTIONS tuple against the Raises entries
         retry_handler = self._client._retry_handler
         retry_state = retry_handler.new_state()
         while True:
             try:
                 return await self._download_to_file(url=url, dest=dest, retry_state=retry_state)
-            except (ServerNotReachableError, ServerNotResponsiveError) as exc:
+            except TRANSIENT_EXCEPTIONS as exc:
                 if retry_handler.should_retry(retry_state):
                     await retry_handler.asleep_before_retry(state=retry_state, url=url, reason=str(exc))
                     continue
@@ -425,13 +425,13 @@ class FileHandlerSync(FileHandlerBase):
             AuthenticationError: If authentication fails.
             NodeNotFoundError: If the file is not found.
 
-        """
+        """  # noqa: DOC501  # ruff cannot resolve the imported TRANSIENT_EXCEPTIONS tuple against the Raises entries
         retry_handler = self._client._retry_handler
         retry_state = retry_handler.new_state()
         while True:
             try:
                 return self._download_to_file(url=url, dest=dest, retry_state=retry_state)
-            except (ServerNotReachableError, ServerNotResponsiveError) as exc:
+            except TRANSIENT_EXCEPTIONS as exc:
                 if retry_handler.should_retry(retry_state):
                     retry_handler.sleep_before_retry(state=retry_state, url=url, reason=str(exc))
                     continue
