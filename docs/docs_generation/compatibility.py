@@ -230,7 +230,9 @@ RELEASE_MAPPINGS: list[ReleaseMapping] = [
 
 # Python version support by SDK version range.
 PYTHON_SUPPORT: list[PythonSupport] = [
-    PythonSupport(sdk_range=">= 1.17.0", python_versions="3.10, 3.11, 3.12, 3.13, 3.14"),
+    PythonSupport(sdk_range="> 1.24.0", python_versions="3.11, 3.12, 3.13, 3.14, 3.15"),
+    PythonSupport(sdk_range="1.24.0", python_versions="3.10, 3.11, 3.12, 3.13, 3.14, 3.15"),
+    PythonSupport(sdk_range="1.17.0 - 1.23.x", python_versions="3.10, 3.11, 3.12, 3.13, 3.14"),
     PythonSupport(sdk_range="1.16.0", python_versions="3.10, 3.11, 3.12, 3.13"),
     PythonSupport(sdk_range="1.13.0 - 1.15.x", python_versions="3.9, 3.10, 3.11, 3.12, 3.13"),
 ]

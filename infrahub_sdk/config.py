@@ -3,11 +3,10 @@ from __future__ import annotations
 import ssl
 from copy import deepcopy
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
 
 from pydantic import Field, PrivateAttr, field_validator, model_validator
 from pydantic_settings import BaseSettings, InitSettingsSource, PydanticBaseSettingsSource, SettingsConfigDict
-from typing_extensions import Self
 
 from .constants import DEFAULT_MAX_CONCURRENT_EXECUTION, InfrahubClientMode, Priority
 from .playback import JSONPlayback

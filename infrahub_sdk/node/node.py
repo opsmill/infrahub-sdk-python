@@ -43,7 +43,7 @@ from .related_node import RelatedNode, RelatedNodeBase, RelatedNodeSync
 from .relationship import RelationshipManager, RelationshipManagerBase, RelationshipManagerSync
 
 if TYPE_CHECKING:
-    from typing_extensions import Self
+    from typing import Self
 
     from ..client import InfrahubClient, InfrahubClientSync
     from ..context import RequestContext

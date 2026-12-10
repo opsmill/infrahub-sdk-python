@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Literal, TypedDict
 
 import pytest
@@ -7,8 +7,6 @@ from whenever import Instant, ZonedDateTime
 
 from infrahub_sdk.exceptions import TimestampFormatError
 from infrahub_sdk.timestamp import Timestamp
-
-UTC = timezone.utc  # Required for older versions of Python
 
 
 def test_init_empty() -> None:

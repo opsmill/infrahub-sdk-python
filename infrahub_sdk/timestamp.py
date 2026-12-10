@@ -2,15 +2,12 @@ from __future__ import annotations
 
 import re
 import warnings
-from datetime import datetime, timezone
-from typing import Literal, TypedDict
+from datetime import datetime
+from typing import Literal, NotRequired, Self, TypedDict
 
-from typing_extensions import NotRequired, Self
 from whenever import Date, Instant, OffsetDateTime, PlainDateTime, Time, ZonedDateTime
 
 from .exceptions import TimestampFormatError
-
-UTC = timezone.utc  # Required for older versions of Python
 
 
 class SubstractParams(TypedDict):
