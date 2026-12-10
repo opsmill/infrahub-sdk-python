@@ -2,12 +2,11 @@ from __future__ import annotations
 
 from enum import Enum
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
 
 import yaml
 from pydantic import BaseModel, Field
 from pydantic import ValidationError as PydanticValidationError
-from typing_extensions import Self
 from yaml.parser import ParserError
 
 from .exceptions import FileNotValidError, ValidationError

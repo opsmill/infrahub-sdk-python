@@ -5,7 +5,7 @@ import logging
 import random
 import time
 from collections.abc import Callable, Coroutine
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from typing import TYPE_CHECKING, Any, NoReturn
 
@@ -67,9 +67,9 @@ class RateLimitRetryHandler:
             return None
 
         if parsed.tzinfo is None:
-            parsed = parsed.replace(tzinfo=timezone.utc)
+            parsed = parsed.replace(tzinfo=UTC)
         if now is None:
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
 
         delta = (parsed - now).total_seconds()
         return max(0.0, delta)
