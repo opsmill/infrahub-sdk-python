@@ -11,6 +11,33 @@ This project uses [*towncrier*](https://towncrier.readthedocs.io/) and the chang
 
 <!-- towncrier release notes start -->
 
+## [1.25.0](https://github.com/opsmill/infrahub-sdk-python/tree/v1.25.0) - 2026-12-10
+
+### Security
+
+- Raised the `graphql-core` requirement from `>=3.2.12` to `>=3.2.14`, which fixes four denial-of-service bugs in the GraphQL validator and parser. Queries nested more than 200 levels deep are now rejected with a syntax error.
+
+### Removed
+
+- Removed support for Python 3.10. The SDK now requires Python 3.11 or later and no longer depends on `tomli`. The `UTC` alias in `infrahub_sdk.timestamp` is removed; use `datetime.UTC` instead.
+
+### Added
+
+- The default number of batch tasks that run at the same time, 5, is now available as `DEFAULT_MAX_CONCURRENT_EXECUTION` in `infrahub_sdk.constants`. `InfrahubBatch`, `InfrahubBatchSync` and `Config` use it as their default, so code that receives an optional concurrency value can pass `DEFAULT_MAX_CONCURRENT_EXECUTION` when the value is `None` instead of repeating the number 5.
+
+### Changed
+
+- Raised the `whenever` requirement from `>=0.9.3,<0.10.0` to `>=0.10.5,<0.11.0`.
+- `Timestamp` now accepts a time with second 60, such as `2016-12-31T23:59:60Z`, and reads it as second 59, where it used to raise `TimestampFormatError`.
+
+### Fixed
+
+- Fixed `GraphQLQueryAnalyzer` not reporting an operation that a query wraps in a top-level fragment. `operations` and `contains_mutation` now resolve inline fragments (`... on Mutation { ... }` and `... { ... }`) and fragment spreads, so a mutation written inside one is reported as a mutation instead of being skipped. A fragment is expanded once per operation, so a fragment reached through a cycle or through two spreads neither loops nor is counted twice.
+- Fixed `clone()` returning a client without the original client's request context. Changes saved by generators, transforms and checks were therefore sent without that account, and Infrahub recorded them against the account of the client's token.
+- Fixed `extract_fields` dropping sub-fields of a field that a query selects more than once. For `cars { edges { node { id } } } cars { edges { node { name { value } } } }`, only `name` was reported under `node`; both `id` and `name` are now reported. A field selected once without sub-fields and once with them now reports the sub-fields. `GraphQLQueryAnalyzer.get_fields`, `calculate_depth` and `calculate_height` read this result, so the depth and height of such a query can be higher than before.
+- Fixed `extract_fields` raising `AttributeError: 'InlineFragmentNode' object has no attribute 'name'` for a query that writes an inline fragment inside another inline fragment, such as `query { ... on Query { ... { TestPerson { id } } } }`. `GraphQLQueryAnalyzer.get_fields`, `calculate_depth` and `calculate_height` raised the same error for such a query. The fields of a nested inline fragment are now reported at the level of the enclosing fragment. A fragment spread inside an inline fragment is no longer reported as a field named after the fragment.
+- The help text of `infrahubctl branch validate` no longer says the command is not implemented. It now says that the command checks the branch for conflicts.
+
 ## [1.24.0](https://github.com/opsmill/infrahub-sdk-python/tree/v1.24.0) - 2026-11-09
 
 ### Security
