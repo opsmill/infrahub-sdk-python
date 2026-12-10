@@ -1,0 +1,1 @@
+`infrahubctl schema format --strip-defaults` now keeps `optional: false` on attributes. From Infrahub 1.13.0, a schema load keeps the stored `optional` value of an attribute whose file leaves out the key, so an attribute is made required only by an explicit `optional: false`.
