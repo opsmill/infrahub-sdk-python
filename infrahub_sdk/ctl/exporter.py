@@ -1,5 +1,5 @@
 from asyncio import run as aiorun
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import typer
@@ -12,7 +12,7 @@ from .parameters import CONFIG_PARAM
 
 
 def directory_name_with_timestamp() -> str:
-    right_now = datetime.now(timezone.utc).astimezone()
+    right_now = datetime.now(UTC).astimezone()
     timestamp = right_now.strftime("%Y%m%d-%H%M%S")
     return f"infrahubexport-{timestamp}"
 

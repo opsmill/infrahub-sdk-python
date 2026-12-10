@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import difflib
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
 from pathlib import Path
 from typing import Any, Literal
@@ -287,7 +287,7 @@ def _display_schema_warnings(console: Console, warnings: list[SchemaWarning]) ->
 
 
 def _default_export_directory() -> Path:
-    timestamp = datetime.now(timezone.utc).astimezone().strftime("%Y%m%d-%H%M%S")
+    timestamp = datetime.now(UTC).astimezone().strftime("%Y%m%d-%H%M%S")
     return Path(f"infrahub-schema-export-{timestamp}")
 
 
