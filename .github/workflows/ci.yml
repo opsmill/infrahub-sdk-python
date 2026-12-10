@@ -259,7 +259,6 @@ jobs:
     strategy:
       matrix:
         python-version:
-          - "3.10"
           - "3.11"
           - "3.12"
           - "3.13"
@@ -331,17 +330,18 @@ jobs:
     steps:
       - name: "Check out repository code"
         uses: "actions/checkout@v7"
-      # Oldest supported interpreter: pyarrow 14, pyyaml 6.0 and ujson 5.0 have no wheels past
-      # cp312, so a newer one would build them from source. Bump when requires-python changes.
+      # Oldest supported interpreter: pyarrow 14 has no wheel past cp312 and pyyaml 6.0 none past
+      # cp311, so a newer one would build them from source. ujson 5.0 has none past cp310 and is
+      # built from source on every supported interpreter. Bump when requires-python changes.
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
-          python-version: "3.10"
+          python-version: "3.11"
       - name: Install UV
         uses: astral-sh/setup-uv@v7
         with:
           version: "${{ needs.prepare-environment.outputs.UV_VERSION }}"
-          python-version: "3.10"
+          python-version: "3.11"
       # Rewrites uv.lock in the checkout, which is discarded with the runner.
       - name: "Re-resolve at the declared lower bounds"
         run: uv lock --resolution lowest-direct
@@ -356,7 +356,7 @@ jobs:
   install-matrix:
     strategy:
       matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
     if: |
       always() && !cancelled() &&
       !contains(needs.*.result, 'failure') &&
@@ -438,12 +438,12 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
-          python-version: "3.10"
+          python-version: "3.11"
       - name: Install UV
         uses: astral-sh/setup-uv@v7
         with:
           version: "${{ needs.prepare-environment.outputs.UV_VERSION }}"
-          python-version: "3.10"
+          python-version: "3.11"
       - name: "Build the wheel"
         run: uv build --wheel --out-dir dist/
       # From pyproject.toml, not the wheel: `--resolution lowest-direct` only lowers what is named
@@ -451,10 +451,10 @@ jobs:
       - name: "Resolve the extras at their declared lower bounds"
         run: |
           uv pip compile pyproject.toml --extra ctl --extra testing \
-            --resolution lowest-direct --python-version 3.10 -o floors.txt
+            --resolution lowest-direct --python-version 3.11 -o floors.txt
       - name: "Install the wheel against those floors, with no dependency groups"
         run: |
-          uv venv --python 3.10 .venv-floors
+          uv venv --python 3.11 .venv-floors
           uv pip install --python .venv-floors -r floors.txt
           uv pip install --python .venv-floors --no-deps "$(echo dist/*.whl)"
       - name: "Report the resolved versions"

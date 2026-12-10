@@ -29,7 +29,7 @@ uv run pytest tests/integration/    # Integration tests
 
 ## Tech stack
 
-Python 3.10-3.13, UV, pydantic >=2.0, httpx, graphql-core
+Python (supported versions: `requires-python` in `pyproject.toml`), UV, pydantic >=2.0, httpx, graphql-core
 
 ## Code pattern
 
