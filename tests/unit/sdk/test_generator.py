@@ -68,7 +68,6 @@ async def test_generator_writes_carry_the_client_request_context(
     generator.location_schema = location_schema
     await generator.run(identifier="location-generator")
 
-    mutation = httpx_mock.get_requests(url="http://mock/graphql/main")[0]
-    query = " ".join(json.loads(mutation.content)["query"].split())
-    assert "BuiltinLocationCreate" in query
-    assert 'context: { account: { id: "account-1" } }' in query
+    mutation = json.loads(httpx_mock.get_requests(url="http://mock/graphql/main")[0].content)
+    assert "BuiltinLocationCreate" in mutation["query"]
+    assert mutation["variables"]["context"] == {"account": {"id": "account-1"}}
