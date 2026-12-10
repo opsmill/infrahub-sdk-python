@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import pytest
@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 
 
 def _task_response() -> dict:
-    now = datetime(2024, 1, 1, 12, 0, 0, tzinfo=timezone.utc).isoformat()
+    now = datetime(2024, 1, 1, 12, 0, 0, tzinfo=UTC).isoformat()
     return {
         "data": {
             "InfrahubTask": {

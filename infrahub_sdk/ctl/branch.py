@@ -1,6 +1,6 @@
 import logging
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import typer
@@ -40,7 +40,7 @@ def format_timestamp(timestamp: str) -> str:
         Any execptions returned from formatting the timestamp are propogated to the caller
 
     """
-    dt = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+    dt = datetime.fromisoformat(timestamp)
     return dt.strftime("%Y-%m-%d %H:%M:%S")
 
 
@@ -277,8 +277,8 @@ async def report(
     if update_diff:
         console.print("Updating diff...")
         # Create diff from branch creation to now
-        from_time = datetime.fromisoformat(branch.branched_from.replace("Z", "+00:00"))
-        to_time = datetime.now(timezone.utc)
+        from_time = datetime.fromisoformat(branch.branched_from)
+        to_time = datetime.now(UTC)
         await client.create_diff(
             branch=branch_name,
             name=f"report-{branch_name}",
