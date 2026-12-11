@@ -7,11 +7,10 @@ authors = [
 ]
 readme = "README.md"
 license = {text = "Apache-2.0"}
-requires-python = ">=3.10,<3.16"
+requires-python = ">=3.11,<3.16"
 classifiers = [
     "Intended Audience :: Developers",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
@@ -26,7 +25,9 @@ dependencies = [
     "graphql-core>=3.2.14,<3.3",
     "httpx>=0.20",
     "anyio>=3.3.0", # 3.3.0 introduced `anyio.Path`, used by the async file handler
-    "typing-extensions>=4.4.0", # 4.4.0 introduced PEP 696 `TypeVar(default=...)`
+    # 4.4.0 introduced PEP 696 `TypeVar(default=...)`. `diff.py` also imports `TypedDict` from it:
+    # pydantic rejects `typing.TypedDict` below Python 3.12.
+    "typing-extensions>=4.4.0",
     # 3.1.5 for the error positions the template error reporting relies on; 3.1.4 reports
     # the wrong template for a nested undefined and omits the source path on a missing file.
     "Jinja2>=3.1.5", # template rendering in `template/` and `protocols_generator/`
@@ -36,7 +37,6 @@ dependencies = [
     "dulwich>=0.24.7",
     "whenever>=0.10.5,<0.11.0",
     "netutils>=1.0.0",
-    "tomli>=1.1.0; python_version<'3.11'",
 ]
 
 [project.urls]
@@ -161,7 +161,7 @@ exclude = [
 ]
 
 [tool.ty.environment]
-python-version = "3.10"
+python-version = "3.11"
 
 [tool.ty.rules]
 possibly-missing-attribute = "error"
@@ -200,16 +200,6 @@ include = ["infrahub_sdk/utils.py"]
 
 [tool.ty.overrides.rules]
 invalid-return-type = "ignore" # 1 violation
-
-
-[[tool.ty.overrides]]
-# Both files fall back to `import tomli as tomllib` below Python 3.11. The `tomli` dependency is
-# marked `python_version<'3.11'`, so on a newer interpreter it is absent from site-packages and ty
-# cannot resolve the import. Retire alongside Python 3.10 support.
-include = ["infrahub_sdk/ctl/config.py", "tests/unit/test_packaging_metadata.py"]
-
-[tool.ty.overrides.rules]
-unresolved-import = "ignore"
 
 
 [[tool.ty.overrides]]
@@ -381,6 +371,12 @@ ignore = [
     "CPY",    # flake8-copyright
     "T201",   # use of `print`
     "COM812", # missing-trailing-comma
+
+    ##################################################################################################
+    # Rules below stay ignored: following them would change the public API                           #
+    ##################################################################################################
+    "ASYNC109", # Async function definition with a `timeout` parameter — public client methods take `timeout` and pass it to httpx; removing it would break callers
+    "UP042",    # Class inherits from both `str` and `enum.Enum` — `StrEnum` changes what `str()` and f-strings return for public enum members
 
     ##################################################################################################
     # Rules below needs to be Investigated                                                           #

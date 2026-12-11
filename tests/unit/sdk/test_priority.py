@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import pytest
@@ -491,8 +491,8 @@ async def test_override_on_diff_method(client_type: str, clients: BothClients, h
         match_headers={"X-Priority": "high"},
     )
 
-    from_time = datetime(2024, 1, 1, tzinfo=timezone.utc)
-    to_time = datetime(2024, 1, 2, tzinfo=timezone.utc)
+    from_time = datetime(2024, 1, 1, tzinfo=UTC)
+    to_time = datetime(2024, 1, 2, tzinfo=UTC)
     client = getattr(clients, client_type)
     if client_type == "standard":
         await client.create_diff(

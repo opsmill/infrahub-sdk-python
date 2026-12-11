@@ -4,7 +4,7 @@ import asyncio
 import contextlib
 import signal
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -317,7 +317,7 @@ async def encrypt_command(
         page_size=page_size,
         rate=rate,
         priority=priority,
-        before=before.replace(tzinfo=timezone.utc) if before and before.tzinfo is None else before,
+        before=before.replace(tzinfo=UTC) if before and before.tzinfo is None else before,
         dry_run=dry_run,
         limit=limit,
         allow_unverified=allow_unverified,
