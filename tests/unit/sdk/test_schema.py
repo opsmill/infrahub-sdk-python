@@ -19,6 +19,8 @@ from infrahub_sdk.schema import (
     InfrahubSchemaBase,
     InfrahubSchemaSync,
     NodeSchemaAPI,
+    SchemaLoadResponse,
+    SchemaWarningType,
     validate_schema,
 )
 from infrahub_sdk.schema.repository import (
@@ -588,3 +590,28 @@ def test_validate_schema_accepts_infrahub_version() -> None:
     assert result.valid is True
     assert result.errors == []
     assert result.warnings == []
+
+
+def test_schema_load_response_parses_ignored_and_kept_value_warnings() -> None:
+    response = SchemaLoadResponse(
+        hash="new",
+        previous_hash="old",
+        warnings=[
+            {
+                "type": "ignored_value",
+                "kinds": [{"kind": "InfraDevice", "field": "name"}],
+                "message": "'branch' cannot be cleared with null, the submitted value is ignored",
+            },
+            {
+                "type": "kept_value",
+                "kinds": [{"kind": "InfraDevice", "field": "name"}],
+                "message": "'parameters.regex' is not in the file and keeps its stored value, set it to null to remove it",
+            },
+        ],
+    )
+
+    assert [warning.type for warning in response.warnings] == [
+        SchemaWarningType.IGNORED_VALUE,
+        SchemaWarningType.KEPT_VALUE,
+    ]
+    assert [warning.kinds[0].display for warning in response.warnings] == ["InfraDevice.name", "InfraDevice.name"]

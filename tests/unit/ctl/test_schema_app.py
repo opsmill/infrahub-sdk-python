@@ -1,3 +1,6 @@
+import json
+from pathlib import Path
+
 import yaml
 from pytest_httpx import HTTPXMock
 from typer.testing import CliRunner
@@ -143,3 +146,41 @@ def test_load_valid_generic_schema(httpx_mock: HTTPXMock) -> None:
     sent_generics = content_json["schemas"][0]["generics"]
     assert len(sent_generics) == 1
     assert sent_generics[0]["restricted_namespaces"] == ["Dog"]
+
+
+def test_schema_load_leaves_out_keys_with_no_value(httpx_mock: HTTPXMock, tmp_path: Path) -> None:
+    schema_file = tmp_path / "schema.yml"
+    schema_file.write_text(
+        """\
+version: "1.0"
+nodes:
+  - name: Device
+    namespace: Infra
+    attributes:
+      - name: name
+        kind: Text
+        parameters:
+      - name: serial
+        kind: Text
+        parameters:
+          regex: null
+          min_length:
+""",
+        encoding="utf-8",
+    )
+    httpx_mock.add_response(
+        method="POST",
+        url="http://mock/api/schema/load?branch=main",
+        status_code=200,
+        json={"hash": "497c17fbe915062c8c5a698be62130e4", "previous_hash": "", "diff": {}, "schema_updated": True},
+    )
+
+    result = runner.invoke(app=app, args=["load", str(schema_file)])
+
+    assert result.exit_code == 0
+    sent = json.loads(httpx_mock.get_requests()[0].content)
+    attributes = sent["schemas"][0]["nodes"][0]["attributes"]
+    assert attributes == [
+        {"name": "name", "kind": "Text"},
+        {"name": "serial", "kind": "Text", "parameters": {"regex": None}},
+    ]

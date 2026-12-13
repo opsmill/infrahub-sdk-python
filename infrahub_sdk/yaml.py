@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from enum import Enum
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import yaml
 from pydantic import BaseModel, Field
@@ -30,6 +30,26 @@ class InfrahubFileData(BaseModel):
     metadata: dict = Field(default_factory=dict)
 
 
+_NULL_TAG = "tag:yaml.org,2002:null"
+
+
+def _is_empty_value(node: yaml.Node) -> bool:
+    return isinstance(node, yaml.ScalarNode) and node.tag == _NULL_TAG and node.style is None and not node.value
+
+
+class SchemaLoader(yaml.SafeLoader):
+    """Safe loader that leaves out each mapping key written with no value.
+
+    A key with no value then counts as a missing key, so only a written `null` as a mapping value reads as `None`.
+    """
+
+    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
+        # Merge keys copy the entries of a mapping that may not be constructed yet, so filter after merging.
+        self.flatten_mapping(node)
+        node.value = [(key, value) for key, value in node.value if not _is_empty_value(value)]
+        return super().construct_mapping(node, deep=deep)
+
+
 class LocalFile(BaseModel):
     identifier: str | None = None
     location: Path
@@ -41,9 +61,11 @@ class LocalFile(BaseModel):
 
 
 class YamlFile(LocalFile):
+    yaml_loader: ClassVar[type[yaml.SafeLoader]] = yaml.SafeLoader
+
     def load_content(self) -> None:
         try:
-            self.content = yaml.safe_load(read_file(self.location))
+            self.content = yaml.load(read_file(self.location), Loader=self.yaml_loader)  # noqa: S506
         except FileNotValidError as exc:
             self.error_message = exc.message
             self.valid = False
@@ -95,13 +117,15 @@ class YamlFile(LocalFile):
             if has_multiple_document:
                 yaml_files.extend(
                     cls.init(location=path, multiple_documents=has_multiple_document, content=content)
-                    for content in yaml.safe_load_all(file_content)
+                    for content in yaml.load_all(file_content, Loader=cls.yaml_loader)
                 )
 
             else:
                 yaml_files.append(
                     cls.init(
-                        location=path, multiple_documents=has_multiple_document, content=yaml.safe_load(file_content)
+                        location=path,
+                        multiple_documents=has_multiple_document,
+                        content=yaml.load(file_content, Loader=cls.yaml_loader),  # noqa: S506
                     )
                 )
 
@@ -181,6 +205,8 @@ class InfrahubFile(YamlFile):
 
 
 class SchemaFile(YamlFile):
+    yaml_loader: ClassVar[type[yaml.SafeLoader]] = SchemaLoader
+
     @property
     def payload(self) -> dict[str, Any]:
         return self.content or {}

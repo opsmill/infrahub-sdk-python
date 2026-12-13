@@ -34,7 +34,7 @@ dependencies = [
     "rich>=12.6", # `Traceback`/`Frame`/`Syntax` in the Jinja error model, and transfer progress bars
     "ujson>=5",
     "dulwich>=0.24.7",
-    "whenever>=0.9.3,<0.10.0",
+    "whenever>=0.10.5,<0.11.0",
     "netutils>=1.0.0",
     "tomli>=1.1.0; python_version<'3.11'",
 ]
@@ -143,6 +143,7 @@ testpaths = ["tests"]
 filterwarnings = [
     "ignore:Module already imported so cannot be rewritten",
     "ignore:Deprecated call to",
+    "error::whenever.WheneverWarning",
 ]
 markers = [
     "catalogue: Drives a catalogued failure through a real server, proving the envelope shape",

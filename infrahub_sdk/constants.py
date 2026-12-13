@@ -1,6 +1,8 @@
-"""Enumerations shared across the Infrahub SDK."""
+"""Enumerations and constants shared across the Infrahub SDK."""
 
 import enum
+
+DEFAULT_MAX_CONCURRENT_EXECUTION = 5
 
 
 class InfrahubClientMode(str, enum.Enum):

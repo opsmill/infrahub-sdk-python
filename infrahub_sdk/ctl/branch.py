@@ -250,7 +250,7 @@ async def merge(branch_name: str, _: str = CONFIG_PARAM) -> None:
 @app.command()
 @catch_exception(console=console)
 async def validate(branch_name: str, _: str = CONFIG_PARAM) -> None:
-    """Validate if a branch has some conflict and is passing all the tests (NOT IMPLEMENTED YET)."""
+    """Validate that a branch has no conflicts."""
     client = initialize_client()
     await client.branch.validate(branch_name=branch_name)
     console.print(f"Branch '{branch_name}' is valid.")
