@@ -1,1 +1,1 @@
-Added the `target_id` attribute to the `CoreArtifactCheck` and `CoreArtifactCheckSync` protocols, so typed code can read the ID of the artifact target that an artifact check of a proposed change reports on.
+Added `target_id` to `CoreArtifactCheck` and `CoreArtifactCheckSync` so you can identify the target even when generation failed before creating an artifact. Its value can be `None` on older checks.
