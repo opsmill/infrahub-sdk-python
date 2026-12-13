@@ -42,10 +42,11 @@ async def test_method_all_full(clients: BothClients, mock_query_tasks_01: HTTPXM
 
 
 @pytest.mark.parametrize("client_type", client_types)
-async def test_method_retry(clients: BothClients, httpx_mock: HTTPXMock, client_type: str) -> None:
+@pytest.mark.parametrize("task_id", ["b71f5542-7b54-562f-9053-8fd6ec0b0481", None], ids=["new-run", "no-run"])
+async def test_method_retry(clients: BothClients, httpx_mock: HTTPXMock, client_type: str, task_id: str | None) -> None:
     httpx_mock.add_response(
         method="POST",
-        json={"data": {"InfrahubTaskRetry": {"ok": True, "task": {"id": "b71f5542-7b54-562f-9053-8fd6ec0b0481"}}}},
+        json={"data": {"InfrahubTaskRetry": {"ok": True, "task": {"id": task_id} if task_id else None}}},
         match_headers={"X-Infrahub-Tracker": "mutation-task-retry"},
     )
 
@@ -54,7 +55,7 @@ async def test_method_retry(clients: BothClients, httpx_mock: HTTPXMock, client_
     else:
         new_id = clients.sync.task.retry(id="a60f4431-6a43-451e-8f42-9ec5db9a9370")
 
-    assert new_id == "b71f5542-7b54-562f-9053-8fd6ec0b0481"
+    assert new_id == task_id
     sent_query = json.loads(httpx_mock.get_requests()[-1].content)["query"]
     assert "InfrahubTaskRetry(" in sent_query
     assert 'id: "a60f4431-6a43-451e-8f42-9ec5db9a9370"' in sent_query
