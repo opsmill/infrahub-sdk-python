@@ -1,0 +1,21 @@
+tests/integration/conftest.py
+  s_39c158bed81216::t_7eaed9d800d171 44,95
+tests/integration/test_schema.py
+  s_39c158bed81216::t_83f873b2773929 50-51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e67f84e703d39164d665a3e2587c70c147b6ef32",
+  "prompts": {},
+  "sessions": {
+    "s_39c158bed81216": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b23d9ed2-a00f-4b19-a368-d8b17de670e8",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,28 @@
+dev/specs/004-clone-keeps-request-context/plan.md
+  s_75e225ffc936fd::t_3a726393397524 50
+  s_75e225ffc936fd::t_205c5c5003ba77 109,111-112
+dev/specs/004-clone-keeps-request-context/spec.md
+  s_75e225ffc936fd::t_90d4cb110ff661 38
+  s_75e225ffc936fd::t_5b3b9195696d5a 29-30
+  s_75e225ffc936fd::t_3b5720972e1090 13
+  s_75e225ffc936fd::t_e78d0cf74f198e 82
+  s_75e225ffc936fd::t_fdb4acfb493c65 108-109
+dev/specs/004-clone-keeps-request-context/critiques/critique-20261123-154936.md
+  s_75e225ffc936fd::t_fc97b001f2b04e 1-84
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "49796c3e4a0d3431dd9089cb7f96b324bb26602b",
+  "prompts": {},
+  "sessions": {
+    "s_75e225ffc936fd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f1cafbe4-2026-4fcd-b06e-0f859e1360d1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    }
+  }
+}

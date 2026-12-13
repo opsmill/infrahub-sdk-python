@@ -1,0 +1,23 @@
+infrahub_sdk/utils.py
+  s_df0107888d0561::t_b67a891f193b3b 302-303,305-306
+changelog/+extract-fields-repeated-field.fixed.md
+  s_df0107888d0561::t_b67a891f193b3b 1
+tests/unit/sdk/test_utils.py
+  s_df0107888d0561::t_abfa285f134c12 278-323
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "393241eddba7dadeb6b76d2bf85275424d1e5680",
+  "prompts": {},
+  "sessions": {
+    "s_df0107888d0561": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3e163fce-5d2d-4137-866f-b0cd1d1dc3c9",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,28 @@
+dev/specs/003-clone-request-context/data-model.md
+  s_a01714ab74a2fc::t_fc8e854ffaec60 1-46
+dev/specs/003-clone-request-context/plan.md
+  s_a01714ab74a2fc::t_4774ca36afcf55 1,3,5,9,11,13,15,17,19,21,23,25,27,29,31,36-59,61,63-93,99-107,113-130,133,137
+  s_a01714ab74a2fc::t_709dc8b6c46a64 2,4,6-8,10,12,14,16,18,20,22,24,26,28,30,32-35,60,62,94-98,108-112,131-132,134-136
+dev/specs/003-clone-request-context/contracts/clone.md
+  s_a01714ab74a2fc::t_2efdacb76e6a9b 1-36
+dev/specs/003-clone-request-context/quickstart.md
+  s_a01714ab74a2fc::t_5be3546c9fc05a 1-68
+dev/specs/003-clone-request-context/research.md
+  s_a01714ab74a2fc::t_bf8892e5617332 1-51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4b26996fface4d54c26c602306e60a5cd658e54f",
+  "prompts": {},
+  "sessions": {
+    "s_a01714ab74a2fc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9bb5b090-6bdd-450a-ac0f-f6335f1468ae",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    }
+  }
+}
