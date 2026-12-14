@@ -1,0 +1,22 @@
+dev/specs/003-clone-request-context/opsmill-implement-ledger.md
+  s_0dd6b7caa4cf5c::t_d5aedb92c40ed6 4-19
+  s_0dd6b7caa4cf5c::t_dacf357ea85232 1-3
+dev/specs/003-clone-request-context/tasks.md
+  s_0dd6b7caa4cf5c::t_b0aae21f17b7b5 39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "24164c3e37a9b3eb8842ce4d7447b4d83054bcab",
+  "prompts": {},
+  "sessions": {
+    "s_0dd6b7caa4cf5c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "17c1ef74-c340-4a5c-a8db-c58c596da95c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    }
+  }
+}
