@@ -1,6 +1,7 @@
 import inspect
 import re
 from collections.abc import Generator
+from dataclasses import dataclass
 from io import StringIO
 from unittest import mock
 from unittest.mock import MagicMock
@@ -576,6 +577,40 @@ async def test_schema_load_surfaces_api_error_on_422(client: InfrahubClient, htt
     assert response.errors
     assert response.errors["errors"][0]["message"] == api_error_message
     assert not response.schema_updated
+
+
+@dataclass
+class SchemaLoadForceCase:
+    name: str
+    force: bool
+    expected_url: str
+
+
+SCHEMA_LOAD_FORCE_CASES = [
+    SchemaLoadForceCase(name="not-forced", force=False, expected_url="http://mock/api/schema/load?branch=main"),
+    SchemaLoadForceCase(name="forced", force=True, expected_url="http://mock/api/schema/load?branch=main&force=true"),
+]
+
+
+@pytest.mark.parametrize("client_type", client_types)
+@pytest.mark.parametrize("case", [pytest.param(case, id=case.name) for case in SCHEMA_LOAD_FORCE_CASES])
+async def test_schema_load_sends_force_only_when_true(
+    clients: BothClients, client_type: str, case: SchemaLoadForceCase, httpx_mock: HTTPXMock
+) -> None:
+    schema_payload = {"version": "1.0", "nodes": [{"name": "Dummy", "namespace": "Test"}]}
+    httpx_mock.add_response(
+        method="POST",
+        url=case.expected_url,
+        json={"hash": "new", "previous_hash": "old", "diff": {}, "schema_updated": True},
+    )
+
+    if client_type == "standard":
+        response = await clients.standard.schema.load(schemas=[schema_payload], force=case.force)
+    else:
+        response = clients.sync.schema.load(schemas=[schema_payload], force=case.force)
+
+    assert response.schema_updated
+    assert str(httpx_mock.get_requests()[0].url) == case.expected_url
 
 
 def test_validate_schema_accepts_infrahub_version() -> None:
