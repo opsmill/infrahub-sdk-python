@@ -1,5 +1,6 @@
 """Integration tests for infrahubctl commands."""
 
+import json
 from unittest import mock
 
 import pytest
@@ -25,6 +26,36 @@ def mock_client() -> mock.Mock:
 # ---------------------------------------------------------
 class TestInfrahubctlRepository:
     """Groups the 'infrahubctl repository' test cases."""
+
+    @pytest.mark.parametrize("read_only", [False, True])
+    @pytest.mark.parametrize("ref", [None, "develop"])
+    def test_repository_ref_is_sent_only_when_provided(
+        self, httpx_mock: HTTPXMock, read_only: bool, ref: str | None
+    ) -> None:
+        """Omitted refs leave the server default intact; explicit refs are preserved."""
+        mutation = "CoreReadOnlyRepositoryCreate" if read_only else "CoreRepositoryCreate"
+        httpx_mock.add_response(
+            method="POST",
+            url="http://mock/graphql/main",
+            json={"data": {mutation: {"ok": True}}},
+        )
+        arguments = ["repository", "add", "demo", "https://example.com/demo.git"]
+        if read_only:
+            arguments.append("--read-only")
+        if ref is not None:
+            arguments.extend(["--ref", ref])
+
+        result = runner.invoke(app=app, args=arguments)
+
+        assert result.exit_code == 0, result.output
+        request = httpx_mock.get_request()
+        assert request is not None
+        query = json.loads(request.content)["query"]
+        field_name = "ref" if read_only else "default_branch"
+        if ref is None:
+            assert f"{field_name}:" not in query
+        else:
+            assert f'{field_name}: {{\n                value: "{ref}"\n            }}' in query
 
     @mock.patch("infrahub_sdk.ctl.repository.initialize_client")
     def test_repo_no_username_or_password(self, mock_init_client: mock.Mock, mock_client: mock.Mock) -> None:
@@ -59,9 +90,6 @@ mutation {
                 value: "https://gitlab.com/opsmill/example-repo.git"
             }
             description: {
-                value: ""
-            }
-            default_branch: {
                 value: ""
             }
         }
@@ -115,9 +143,6 @@ mutation {
                 value: "https://gitlab.com/FragmentedPacket/nautobot-plugin-ansible-filters.git"
             }
             description: {
-                value: ""
-            }
-            default_branch: {
                 value: ""
             }
             credential: {
@@ -178,9 +203,6 @@ mutation {
             description: {
                 value: ""
             }
-            default_branch: {
-                value: ""
-            }
             credential: {
                 id: "1234"
             }
@@ -236,9 +258,6 @@ mutation {
                 value: "https://gitlab.com/opsmill/example-repo.git"
             }
             description: {
-                value: ""
-            }
-            ref: {
                 value: ""
             }
             credential: {
