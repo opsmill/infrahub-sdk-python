@@ -31,6 +31,11 @@ Templates / artifacts reviewed for consistency:
   - .specify/templates/tasks-template.md ..... ✅ no change needed (no constitution refs)
   - AGENTS.md / dev/knowledge/* .............. ✅ referenced as operational how-to; not duplicated
 
+Amendment 1.0.1 → 1.0.2 (PATCH, 2026-12-14)
+Principle IV no longer names `mypy`, which was removed from the lint pipeline: `ty` is
+the only type checker. Type-check suppressions use `# type: ignore[ty:<rule>]`. No
+migration impact.
+
 Deferred TODOs: none.
 -->
 
@@ -98,7 +103,7 @@ the server it duplicates.
 
 All function signatures MUST carry type hints; `ty` MUST pass clean.
 Pydantic v2 models are used at configuration, API, and data boundaries. A type-check
-suppression (`# ty: ignore[rule]`, override) requires an inline justification.
+suppression (`# type: ignore[ty:rule]`, override) requires an inline justification.
 
 Errors that a consumer could reasonably catch MUST be raised from the
 `infrahub_sdk.exceptions` hierarchy (rooted at `Error`), using a **specific** subclass; a
@@ -194,4 +199,4 @@ versioning:
 - **MINOR**: a new principle or section is added, or guidance is materially expanded.
 - **PATCH**: clarifications, wording, and non-semantic refinements.
 
-**Version**: 1.0.1 | **Ratified**: 2026-07-10 | **Last Amended**: 2026-12-07
+**Version**: 1.0.2 | **Ratified**: 2026-07-10 | **Last Amended**: 2026-12-14
