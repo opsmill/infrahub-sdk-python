@@ -123,6 +123,7 @@ template_path
 toml
 Towncrier
 towncrier
+ty
 Typer
 uncheck
 uniqueness_constraints
