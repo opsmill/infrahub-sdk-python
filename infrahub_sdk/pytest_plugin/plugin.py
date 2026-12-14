@@ -63,12 +63,12 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 def pytest_sessionstart(session: pytest.Session) -> None:
     if session.config.option.infrahub_repo_config:
-        session.infrahub_config_path = Path(session.config.option.infrahub_repo_config)  # type: ignore[attr-defined]
+        session.infrahub_config_path = Path(session.config.option.infrahub_repo_config)
     else:
-        session.infrahub_config_path = find_repository_config_file()  # type: ignore[attr-defined]
+        session.infrahub_config_path = find_repository_config_file()
 
-    if session.infrahub_config_path.is_file():  # type: ignore[attr-defined]
-        session.infrahub_repo_config = load_repository_config(repo_config_file=session.infrahub_config_path)  # type: ignore[attr-defined]
+    if session.infrahub_config_path.is_file():
+        session.infrahub_repo_config = load_repository_config(repo_config_file=session.infrahub_config_path)
 
     if not is_valid_url(session.config.option.infrahub_address):
         pytest.exit("Infrahub test instance address is not a valid URL", returncode=1)
@@ -85,7 +85,7 @@ def pytest_sessionstart(session: pytest.Session) -> None:
         client_config["password"] = session.config.option.infrahub_password
 
     infrahub_client = InfrahubClientSync(config=client_config)
-    session.infrahub_client = infrahub_client  # type: ignore[attr-defined]
+    session.infrahub_client = infrahub_client
 
 
 def pytest_collect_file(parent: pytest.Collector | pytest.Item, file_path: Path) -> InfrahubYamlFile | None:

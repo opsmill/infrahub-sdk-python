@@ -294,15 +294,6 @@ def lint_yaml(context: Context) -> None:
 
 
 @task
-def lint_mypy(context: Context) -> None:
-    """Run Linter to check all Python files."""
-    print(" - Check code with mypy")
-    exec_cmd = "mypy --show-error-codes infrahub_sdk"
-    with context.cd(MAIN_DIRECTORY_PATH):
-        context.run(exec_cmd)
-
-
-@task
 def lint_ty(context: Context) -> None:
     """Run ty type checker against all Python files."""
     print(" - Check code with ty")
@@ -345,7 +336,6 @@ def lint_code(context: Context) -> None:
     """Run all code linters."""
     lint_ruff(context)
     lint_ty(context)
-    lint_mypy(context)
 
 
 @task

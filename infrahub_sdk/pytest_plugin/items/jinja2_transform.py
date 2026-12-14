@@ -22,8 +22,8 @@ if TYPE_CHECKING:
 class InfrahubJinja2Item(InfrahubItem):
     def _get_jinja2(self) -> Jinja2Template:
         return Jinja2Template(
-            template=Path(self.resource_config.template_path),  # type: ignore[attr-defined]
-            template_directory=Path(self.session.infrahub_config_path.parent),  # type: ignore[attr-defined]
+            template=Path(self.resource_config.template_path),
+            template_directory=Path(self.session.infrahub_config_path.parent),
         )
 
     def get_jinja2_environment(self) -> jinja2.Environment:
@@ -82,13 +82,13 @@ class InfrahubJinja2Item(InfrahubItem):
 
 class InfrahubJinja2TransformSmokeItem(InfrahubJinja2Item):
     def runtest(self) -> None:
-        file_path: Path = self.session.infrahub_config_path.parent / self.resource_config.template_path  # type: ignore[attr-defined]
+        file_path: Path = self.session.infrahub_config_path.parent / self.resource_config.template_path
         self.get_jinja2_environment().parse(file_path.read_text(encoding="utf-8"), filename=file_path.name)
 
 
 class InfrahubJinja2TransformUnitRenderItem(InfrahubJinja2Item):
     def runtest(self) -> None:
-        computed = self.render_jinja2_template(self.test.spec.get_input_data())  # type: ignore[union-attr]
+        computed = self.render_jinja2_template(self.test.spec.get_input_data())
         differences = self.get_result_differences(computed)
 
         if computed is not None and differences and self.test.expect == InfrahubTestExpectedResult.PASS:
@@ -103,9 +103,9 @@ class InfrahubJinja2TransformUnitRenderItem(InfrahubJinja2Item):
 
 class InfrahubJinja2TransformIntegrationItem(InfrahubJinja2Item):
     def runtest(self) -> None:
-        graphql_result = self.session.infrahub_client.query_gql_query(  # type: ignore[attr-defined]
-            self.resource_config.query,  # type: ignore[attr-defined]
-            variables=self.test.spec.get_variables_data(),  # type: ignore[union-attr]
+        graphql_result = self.session.infrahub_client.query_gql_query(
+            self.resource_config.query,
+            variables=self.test.spec.get_variables_data(),
         )
         computed = self.render_jinja2_template(graphql_result)
         differences = self.get_result_differences(computed)

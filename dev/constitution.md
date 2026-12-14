@@ -96,9 +96,9 @@ the server it duplicates.
 
 ### IV. Type Safety & Typed Errors
 
-All function signatures MUST carry type hints; both `ty` and `mypy` MUST pass clean.
+All function signatures MUST carry type hints; `ty` MUST pass clean.
 Pydantic v2 models are used at configuration, API, and data boundaries. A type-check
-suppression (`# type: ignore`, override) requires an inline justification.
+suppression (`# ty: ignore[rule]`, override) requires an inline justification.
 
 Errors that a consumer could reasonably catch MUST be raised from the
 `infrahub_sdk.exceptions` hierarchy (rooted at `Error`), using a **specific** subclass; a

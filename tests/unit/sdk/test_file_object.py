@@ -88,8 +88,8 @@ async def test_node_create_with_file_uses_multipart(
     else:
         node = InfrahubNodeSync(client=client, schema=file_object_schema, branch="main")
 
-    node.contract_start.value = "2024-01-01T00:00:00Z"  # type: ignore[union-attr]
-    node.contract_end.value = "2024-12-31T23:59:59Z"  # type: ignore[union-attr]
+    node.contract_start.value = "2024-01-01T00:00:00Z"
+    node.contract_end.value = "2024-12-31T23:59:59Z"
     node.upload_from_bytes(content=FILE_CONTENT, name=FILE_NAME)
 
     if isinstance(node, InfrahubNode):
@@ -120,8 +120,8 @@ async def test_node_update_with_file_uses_multipart(
     # Simulate an existing node
     node.id = "existing-file-node-456"
     node._existing = True
-    node.contract_start.value = "2024-01-01T00:00:00Z"  # type: ignore[union-attr]
-    node.contract_end.value = "2024-12-31T23:59:59Z"  # type: ignore[union-attr]
+    node.contract_start.value = "2024-01-01T00:00:00Z"
+    node.contract_end.value = "2024-12-31T23:59:59Z"
     node.upload_from_bytes(content=FILE_CONTENT, name=FILE_NAME)
 
     if isinstance(node, InfrahubNode):
@@ -149,8 +149,8 @@ async def test_node_create_file_object_without_file_raises(
     else:
         node = InfrahubNodeSync(client=client, schema=file_object_schema, branch="main")
 
-    node.contract_start.value = "2024-01-01T00:00:00Z"  # type: ignore[union-attr]
-    node.contract_end.value = "2024-12-31T23:59:59Z"  # type: ignore[union-attr]
+    node.contract_start.value = "2024-01-01T00:00:00Z"
+    node.contract_end.value = "2024-12-31T23:59:59Z"
 
     with pytest.raises(ValueError, match=r"Cannot create .* without file content"):
         if isinstance(node, InfrahubNode):
@@ -171,8 +171,8 @@ async def test_node_save_clears_file_after_upload(
     else:
         node = InfrahubNodeSync(client=client, schema=file_object_schema, branch="main")
 
-    node.contract_start.value = "2024-01-01T00:00:00Z"  # type: ignore[union-attr]
-    node.contract_end.value = "2024-12-31T23:59:59Z"  # type: ignore[union-attr]
+    node.contract_start.value = "2024-01-01T00:00:00Z"
+    node.contract_end.value = "2024-12-31T23:59:59Z"
 
     node.upload_from_bytes(content=FILE_CONTENT, name=FILE_NAME)
     assert node._file_content is not None
@@ -319,7 +319,7 @@ class TestMatchesLocalChecksum:
         else:
             node = InfrahubNodeSync(client=client, schema=file_object_schema, branch="main")
         node.id = "node-1"
-        node.checksum.value = digest  # type: ignore[attr-defined]
+        node.checksum.value = digest
 
         if isinstance(node, InfrahubNode):
             assert await node.matches_local_checksum(payload) is True
@@ -335,7 +335,7 @@ class TestMatchesLocalChecksum:
         else:
             node = InfrahubNodeSync(client=client, schema=file_object_schema, branch="main")
         node.id = "node-1"
-        node.checksum.value = "different-digest"  # type: ignore[attr-defined]
+        node.checksum.value = "different-digest"
 
         if isinstance(node, InfrahubNode):
             assert await node.matches_local_checksum(b"hello world") is False
@@ -360,7 +360,7 @@ class TestMatchesLocalChecksum:
         else:
             node = InfrahubNodeSync(client=client, schema=file_object_schema, branch="main")
         node.id = "node-1"
-        node.checksum.value = digest  # type: ignore[attr-defined]
+        node.checksum.value = digest
 
         if isinstance(node, InfrahubNode):
             assert await node.matches_local_checksum(target) is True
@@ -427,7 +427,7 @@ class TestUploadIfChanged:
             node = InfrahubNodeSync(client=client, schema=file_object_schema, branch="main")
         node.id = "already-on-server"
         node._existing = True
-        node.checksum.value = digest  # type: ignore[attr-defined, union-attr]
+        node.checksum.value = digest
 
         if isinstance(node, InfrahubNode):
             result = await node.upload_if_changed(source=payload, name="f.bin")
@@ -457,7 +457,7 @@ class TestUploadIfChanged:
             node = InfrahubNodeSync(client=client, schema=file_object_schema, branch="main")
         node.id = "existing-file-node-456"
         node._existing = True
-        node.checksum.value = "old-server-digest"  # type: ignore[attr-defined, union-attr]
+        node.checksum.value = "old-server-digest"
 
         if isinstance(node, InfrahubNode):
             result = await node.upload_if_changed(source=new_content, name="f.bin")
@@ -520,7 +520,7 @@ class TestUploadIfChanged:
             node = InfrahubNodeSync(client=client, schema=file_object_schema, branch="main")
         node.id = "existing-file-node-456"
         node._existing = True
-        node.checksum.value = "old-server-digest"  # type: ignore[attr-defined, union-attr]
+        node.checksum.value = "old-server-digest"
 
         # No explicit name — should derive from target.name internally.
         if isinstance(node, InfrahubNode):
@@ -542,7 +542,7 @@ class TestUploadIfChanged:
         else:
             node = InfrahubNodeSync(client=client, schema=file_object_schema, branch="main")
         node.id = "some-id"
-        node.checksum.value = "x"  # type: ignore[attr-defined, union-attr]
+        node.checksum.value = "x"
 
         if isinstance(node, InfrahubNode):
             with pytest.raises(ValueError, match=r"name is required"):
@@ -600,7 +600,7 @@ class TestDownloadSkipIfUnchanged:
         else:
             node = InfrahubNodeSync(client=client, schema=file_object_schema, branch="main")
         node.id = "file-node-skip"
-        node.checksum.value = digest  # type: ignore[attr-defined, union-attr]
+        node.checksum.value = digest
 
         if isinstance(node, InfrahubNode):
             bytes_written = await node.download_file(dest=dest, skip_if_unchanged=True)
@@ -631,7 +631,7 @@ class TestDownloadSkipIfUnchanged:
         else:
             node = InfrahubNodeSync(client=client, schema=file_object_schema, branch="main")
         node.id = "file-node-stream"  # id matches mock_download_file_to_disk
-        node.checksum.value = "server-digest-different-from-local"  # type: ignore[attr-defined, union-attr]
+        node.checksum.value = "server-digest-different-from-local"
 
         if isinstance(node, InfrahubNode):
             bytes_written = await node.download_file(dest=dest, skip_if_unchanged=True)
@@ -667,7 +667,7 @@ class TestDownloadSkipIfUnchanged:
         else:
             node = InfrahubNodeSync(client=client, schema=file_object_schema, branch="main")
         node.id = "file-node-stream"
-        node.checksum.value = "any-digest"  # type: ignore[attr-defined, union-attr]
+        node.checksum.value = "any-digest"
 
         if isinstance(node, InfrahubNode):
             bytes_written = await node.download_file(dest=dest, skip_if_unchanged=True)
@@ -691,7 +691,7 @@ class TestDownloadSkipIfUnchanged:
         else:
             node = InfrahubNodeSync(client=client, schema=file_object_schema, branch="main")
         node.id = "file-node-1"
-        node.checksum.value = "any-digest"  # type: ignore[attr-defined, union-attr]
+        node.checksum.value = "any-digest"
 
         with pytest.raises(ValueError, match=r"skip_if_unchanged requires dest"):
             if isinstance(node, InfrahubNode):
@@ -747,7 +747,7 @@ class TestDownloadSkipIfUnchanged:
         else:
             node = InfrahubNodeSync(client=client, schema=file_object_schema, branch="main")
         # Do NOT set node.id — unsaved.
-        node.checksum.value = digest  # type: ignore[attr-defined, union-attr]
+        node.checksum.value = digest
 
         with pytest.raises(ValueError, match=r"hasn't been saved yet"):
             if isinstance(node, InfrahubNode):

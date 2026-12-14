@@ -17,11 +17,10 @@ Do not reference specs, tasks, plans, tickets, issue numbers, user stories, or t
 
 ## Type-ignore comments
 
-Use the standard `# type: ignore[<code>]` form (for example `# type: ignore[arg-type]`), never `# ty: ignore`.
-Inline comments carry mypy codes only.
+Suppress a `ty` violation with `# ty: ignore[<rule>]`, naming the rule and adding a reason after it.
+Never write a bare `# type: ignore` (`ty` reads it as a blanket ignore) or a coded `# type: ignore[<code>]` (`ty` does not read it).
+Delete an ignore comment that `ty` reports as unused (`unused-ignore-comment`).
 
-`ty` does not read a bare mypy code as a suppression; it wants either `# ty: ignore[<code>]` or a
-`ty:`-prefixed code inside the standard brackets (`# type: ignore[arg-type, ty:invalid-argument-type]`).
-Do not use either form. Remaining `ty` violations belong in `[[tool.ty.overrides]]` in `pyproject.toml`,
+Violations that exist across many lines belong in `[[tool.ty.overrides]]` in `pyproject.toml`,
 scoped to the narrowest file or glob that covers them and annotated with the violation count so they can be
 retired incrementally.

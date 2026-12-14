@@ -144,8 +144,7 @@ class InfrahubNodeBase:
         # This is done to avoid confusion and potential conflicts between the IDs
         self._internal_id = generate_short_id()
 
-        # Typed as Any to preserve pre-2.3.1 mypy behavior: newer mypy no longer collapses
-        # ``Any | None`` to ``Any``, which would otherwise force None-narrowing on every id use.
+        # Typed as Any so that callers do not have to narrow ``id`` away from None on every use.
         self.id: Any = data.get("id", None) if isinstance(data, dict) else None
         self.display_label: str | None = data.get("display_label", None) if isinstance(data, dict) else None
         self.typename: str | None = data.get("__typename", schema.kind) if isinstance(data, dict) else schema.kind
@@ -441,7 +440,7 @@ class InfrahubNodeBase:
 
         """
         builtin_ipprefix_kind = "BuiltinIPPrefix"
-        return self.get_kind() == builtin_ipprefix_kind or builtin_ipprefix_kind in self._schema.inherit_from  # type: ignore[union-attr]
+        return self.get_kind() == builtin_ipprefix_kind or builtin_ipprefix_kind in self._schema.inherit_from
 
     def is_ip_address(self) -> bool:
         """Return whether this node represents an IP address.
@@ -451,7 +450,7 @@ class InfrahubNodeBase:
 
         """
         builtin_ipaddress_kind = "BuiltinIPAddress"
-        return self.get_kind() == builtin_ipaddress_kind or builtin_ipaddress_kind in self._schema.inherit_from  # type: ignore[union-attr]
+        return self.get_kind() == builtin_ipaddress_kind or builtin_ipaddress_kind in self._schema.inherit_from
 
     def is_resource_pool(self) -> bool:
         """Return whether this node is a resource pool.
