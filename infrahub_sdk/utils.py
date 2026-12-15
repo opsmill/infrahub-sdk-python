@@ -372,19 +372,21 @@ def calculate_time_diff(value: str) -> str | None:
 
     delta: TimeDelta = Timestamp().get_obj().difference(time_value.get_obj())
     units = delta.in_units(["hours", "minutes", "seconds", "nanoseconds"])
-    hrs, mins, secs, nanos = units["hours"], units["minutes"], units["seconds"], units["nanoseconds"]
+    total_secs = units["hours"] * 3600 + units["minutes"] * 60 + units["seconds"]
+    if units["nanoseconds"] > 500_000_000:
+        total_secs += 1
 
-    if nanos and nanos > 500_000_000:
-        secs += 1
+    if total_secs <= 0:
+        return "now"
 
-    if hrs and hrs < 24 and mins:
-        return f"{hrs}h {mins}m and {secs}s ago"
-    if hrs and hrs > 24:
-        remaining_hrs = hrs % 24
-        days = int((hrs - remaining_hrs) / 24)
+    mins, secs = divmod(total_secs, 60)
+    hrs, mins = divmod(mins, 60)
+    days, remaining_hrs = divmod(hrs, 24)
+
+    if days:
         return f"{days}d and {remaining_hrs}h ago"
-    if hrs == 0 and mins and secs:
+    if hrs:
+        return f"{hrs}h {mins}m and {secs}s ago"
+    if mins:
         return f"{mins}m and {secs}s ago"
-    if hrs == 0 and mins == 0 and secs:
-        return f"{secs}s ago"
-    return "now"
+    return f"{secs}s ago"

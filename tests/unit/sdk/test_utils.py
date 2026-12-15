@@ -11,6 +11,7 @@ from graphql import OperationDefinitionNode, parse
 from whenever import Instant
 
 from infrahub_sdk.exceptions import JsonDecodeError
+from infrahub_sdk.timestamp import Timestamp
 from infrahub_sdk.utils import (
     base16decode,
     base16encode,
@@ -356,6 +357,49 @@ def test_calculate_time_diff() -> None:
 
     time6 = Instant.now().subtract(seconds=22, milliseconds=600).format_iso()
     assert calculate_time_diff(time6) == "23s ago"
+
+
+@pytest.mark.parametrize(
+    ("elapsed", "expected"),
+    [
+        pytest.param({"seconds": 0}, "now", id="zero"),
+        pytest.param({"milliseconds": 400}, "now", id="rounds-down-to-now"),
+        pytest.param({"seconds": 1}, "1s ago", id="one-second"),
+        pytest.param({"minutes": 5}, "5m and 0s ago", id="minutes-zero-seconds"),
+        pytest.param({"minutes": 1, "seconds": 38}, "1m and 38s ago", id="minutes-seconds"),
+        pytest.param({"hours": 1}, "1h 0m and 0s ago", id="hours-only"),
+        pytest.param({"hours": 3, "seconds": 5}, "3h 0m and 5s ago", id="hours-zero-minutes"),
+        pytest.param({"hours": 3, "minutes": 7}, "3h 7m and 0s ago", id="hours-zero-seconds"),
+        pytest.param({"hours": 1, "minutes": 12, "seconds": 34}, "1h 12m and 34s ago", id="hours-minutes-seconds"),
+        pytest.param({"hours": 23, "minutes": 59, "seconds": 59}, "23h 59m and 59s ago", id="just-under-a-day"),
+        pytest.param({"hours": 24}, "1d and 0h ago", id="exactly-one-day"),
+        pytest.param({"hours": 24, "minutes": 30}, "1d and 0h ago", id="one-day-and-minutes"),
+        pytest.param({"hours": 77, "minutes": 12, "seconds": 34}, "3d and 5h ago", id="days-and-hours"),
+        pytest.param({"seconds": 59, "milliseconds": 600}, "1m and 0s ago", id="rounding-carries-into-minute"),
+        pytest.param(
+            {"minutes": 59, "seconds": 59, "milliseconds": 600}, "1h 0m and 0s ago", id="rounding-carries-into-hour"
+        ),
+        pytest.param(
+            {"hours": 23, "minutes": 59, "seconds": 59, "milliseconds": 600},
+            "1d and 0h ago",
+            id="rounding-carries-into-day",
+        ),
+        pytest.param({"seconds": -5}, "now", id="future-timestamp"),
+    ],
+)
+def test_calculate_time_diff_components(
+    monkeypatch: pytest.MonkeyPatch, elapsed: dict[str, int], expected: str
+) -> None:
+    """Zero lower units must not turn an old timestamp into "now"."""
+    frozen = Instant.from_utc(2026, 1, 15, 12, 0, 0)
+
+    class FrozenTimestamp(Timestamp):
+        def __init__(self, value: str | None = None) -> None:
+            super().__init__(value if value is not None else frozen.to_tz("UTC"))
+
+    monkeypatch.setattr("infrahub_sdk.utils.Timestamp", FrozenTimestamp)
+
+    assert calculate_time_diff(frozen.subtract(**elapsed).format_iso()) == expected
 
 
 def test_decode_json_success() -> None:
