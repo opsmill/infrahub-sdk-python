@@ -613,7 +613,7 @@ class NodeSchemaRead(BaseNodeSchemaRead):
     )
     migrate: list[KindMigrateEntryRead] | None = Field(
         default=None,
-        description="Previous names or namespaces of this schema; a schema load renames the matching stored schema to this one.",
+        description="Previous names or namespaces of the node or generic; a schema load renames the matching stored node or generic to this one.",
     )
 
 
@@ -637,7 +637,7 @@ class GenericSchemaRead(BaseNodeSchemaRead):
     )
     migrate: list[KindMigrateEntryRead] | None = Field(
         default=None,
-        description="Previous names or namespaces of this schema; a schema load renames the matching stored schema to this one.",
+        description="Previous names or namespaces of the node or generic; a schema load renames the matching stored node or generic to this one.",
     )
 
 
