@@ -280,7 +280,7 @@ class AttributeSchemaBaseRead(BaseModel):
     )
     migrate: list[ElementMigrateEntryRead] | None = Field(
         default=None,
-        description="Previous names of this attribute; a schema load renames the matching stored attribute to this one.",
+        description="Previous names; a schema load renames the matching stored attribute to the attribute that lists them.",
     )
 
 
@@ -483,7 +483,7 @@ class RelationshipSchemaRead(BaseModel):
     )
     migrate: list[ElementMigrateEntryRead] | None = Field(
         default=None,
-        description="Previous names of this relationship; a schema load renames the matching stored relationship to this one.",
+        description="Previous names; a schema load renames the matching stored relationship to the relationship that lists them.",
     )
 
 
@@ -613,7 +613,7 @@ class NodeSchemaRead(BaseNodeSchemaRead):
     )
     migrate: list[KindMigrateEntryRead] | None = Field(
         default=None,
-        description="Previous names or namespaces of the node or generic; a schema load renames the matching stored node or generic to this one.",
+        description="Previous names or namespaces; a schema load renames the matching stored node or generic to the one that lists them.",
     )
 
 
@@ -637,7 +637,7 @@ class GenericSchemaRead(BaseNodeSchemaRead):
     )
     migrate: list[KindMigrateEntryRead] | None = Field(
         default=None,
-        description="Previous names or namespaces of the node or generic; a schema load renames the matching stored node or generic to this one.",
+        description="Previous names or namespaces; a schema load renames the matching stored node or generic to the one that lists them.",
     )
 
 
