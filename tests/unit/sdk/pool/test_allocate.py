@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING, cast
 
 import pytest
@@ -17,6 +18,38 @@ if TYPE_CHECKING:
     from tests.unit.sdk.conftest import BothClients
 
 client_types = ["standard", "sync"]
+
+ALLOCATE_IP_ADDRESS_MUTATION = """
+mutation AllocateIPAddress ($data: IPAddressPoolGetResourceInput!) {
+    InfrahubIPAddressPoolGetResource(
+        data: $data
+    ){
+        ok
+        node {
+            id
+            kind
+            identifier
+            display_label
+        }
+    }
+}
+"""
+
+ALLOCATE_IP_PREFIX_MUTATION = """
+mutation AllocateIPPrefix ($data: IPPrefixPoolGetResourceInput!) {
+    InfrahubIPPrefixPoolGetResource(
+        data: $data
+    ){
+        ok
+        node {
+            id
+            kind
+            identifier
+            display_label
+        }
+    }
+}
+"""
 
 
 @pytest.mark.parametrize("client_type", client_types)
@@ -119,6 +152,19 @@ async def test_allocate_next_ip_address(
     assert str(cast("BuiltinIPAddressSync", ip_address).address.value) == "192.0.2.0/32"
     assert cast("BuiltinIPAddressSync", ip_address).description.value == "test"
 
+    request = httpx_mock.get_requests(match_headers={"X-Infrahub-Tracker": "allocate-ip-loopback"})[0]
+    payload = json.loads(request.content)
+    assert payload["query"] == ALLOCATE_IP_ADDRESS_MUTATION
+    assert payload["variables"] == {
+        "data": {
+            "id": "pppppppp-pppp-pppp-pppp-pppppppppppp",
+            "identifier": "test",
+            "prefix_length": 32,
+            "address_type": "IpamIPAddress",
+            "data": {"description": "test"},
+        }
+    }
+
 
 @pytest.mark.parametrize("client_type", client_types)
 async def test_allocate_next_ip_prefix(
@@ -219,3 +265,16 @@ async def test_allocate_next_ip_prefix(
     assert ip_prefix
     assert str(cast("InfrahubNodeSync", ip_prefix).prefix.value) == "192.0.2.0/31"  # type: ignore[unresolved-attribute]
     assert cast("InfrahubNodeSync", ip_prefix).description.value == "test"  # type: ignore[unresolved-attribute]
+
+    request = httpx_mock.get_requests(match_headers={"X-Infrahub-Tracker": "allocate-ip-interco"})[0]
+    payload = json.loads(request.content)
+    assert payload["query"] == ALLOCATE_IP_PREFIX_MUTATION
+    assert payload["variables"] == {
+        "data": {
+            "id": "pppppppp-pppp-pppp-pppp-pppppppppppp",
+            "identifier": "test",
+            "prefix_length": 31,
+            "prefix_type": "IpamIPPrefix",
+            "data": {"description": "test"},
+        }
+    }

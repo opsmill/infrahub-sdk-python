@@ -1,6 +1,8 @@
 from enum import Enum
 from typing import Any
 
+import pytest
+
 from infrahub_sdk.graphql.query import Mutation, Query
 
 
@@ -289,3 +291,99 @@ mutation ($name: String!, $description: String!, $number: Int!) {
 """
     assert query.render_first_line() == "mutation ($name: String!, $description: String!, $number: Int!) {"
     assert query.render() == expected_query
+
+
+def test_mutation_rendering_with_input_types() -> None:
+    input_data = {
+        "data": {"name": {"value": 'a "quoted" name'}, "status": {"value": MyStrEnum.VALUE1}, "tags": [{"id": "abc"}]},
+        "context": {"account": {"id": "def"}},
+    }
+    query = Mutation(
+        mutation="BuiltinTagCreate",
+        query={"ok": None, "object": {"id": None}},
+        input_data=input_data,
+        input_types={"data": "BuiltinTagCreateInput!", "context": "ContextInput"},
+    )
+
+    expected_query = """
+mutation ($data: BuiltinTagCreateInput!, $context: ContextInput) {
+    BuiltinTagCreate(
+        data: $data
+        context: $context
+    ){
+        ok
+        object {
+            id
+        }
+    }
+}
+"""
+    assert query.render() == expected_query
+    assert query.variable_values == {
+        "data": {"name": {"value": 'a "quoted" name'}, "status": {"value": "VALUE1"}, "tags": [{"id": "abc"}]},
+        "context": {"account": {"id": "def"}},
+    }
+
+
+def test_mutation_rendering_with_input_types_same_text_for_other_values() -> None:
+    def render(name: str) -> str:
+        return Mutation(
+            mutation="BuiltinTagCreate",
+            query={"ok": None},
+            input_data={"data": {"name": {"value": name}}},
+            input_types={"data": "BuiltinTagCreateInput!"},
+        ).render()
+
+    assert render("red") == render("blue")
+
+
+def test_mutation_rendering_with_input_types_skips_missing_argument() -> None:
+    query = Mutation(
+        mutation="BuiltinTagDelete",
+        query={"ok": None},
+        input_data={"data": {"id": "abc"}},
+        input_types={"data": "DeleteInput!", "context": "ContextInput"},
+    )
+
+    assert query.render_first_line() == "mutation ($data: DeleteInput!) {"
+    assert query.variable_values == {"data": {"id": "abc"}}
+
+
+def test_mutation_rendering_with_input_types_and_vars() -> None:
+    query = Mutation(
+        mutation="NetworkContractCreate",
+        query={"ok": None},
+        input_data={"data": {"name": {"value": "contract"}}, "file": "$file"},
+        input_types={"data": "NetworkContractCreateInput!"},
+        variables={"file": bytes},
+    )
+
+    expected_query = """
+mutation ($data: NetworkContractCreateInput!, $file: Upload!) {
+    NetworkContractCreate(
+        data: $data
+        file: $file
+    ){
+        ok
+    }
+}
+"""
+    assert query.render() == expected_query
+    assert query.variable_values == {"data": {"name": {"value": "contract"}}}
+
+
+def test_mutation_without_input_types_has_no_variable_values(input_data_01: dict[str, Any]) -> None:
+    query = Mutation(mutation="myobject_create", query={"ok": None}, input_data=input_data_01)
+
+    assert query.variable_values == {}
+
+
+def test_mutation_refuses_a_variable_declared_twice() -> None:
+    with pytest.raises(ValueError, match=r"declared by both input_types and variables: \['data'\]"):
+        Mutation(
+            mutation="BuiltinTagCreate",
+            query={"ok": None},
+            input_data={"data": {"name": {"value": "red"}}},
+            input_types={"data": "BuiltinTagCreateInput!"},
+            variables={"data": str},
+        )
