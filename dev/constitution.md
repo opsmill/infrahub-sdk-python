@@ -31,11 +31,6 @@ Templates / artifacts reviewed for consistency:
   - .specify/templates/tasks-template.md ..... ✅ no change needed (no constitution refs)
   - AGENTS.md / dev/knowledge/* .............. ✅ referenced as operational how-to; not duplicated
 
-Amendment 1.0.1 → 1.0.2 (PATCH, 2026-12-14)
-Principle IV no longer names `mypy`, which was removed from the lint pipeline: `ty` is
-the only type checker. Type-check suppressions use `# type: ignore[ty:<rule>]`. No
-migration impact.
-
 Deferred TODOs: none.
 -->
 
