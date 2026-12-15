@@ -247,9 +247,80 @@ When the generic peer defines an HFID, a reference by HFID alone is handled in t
 
 > `infrahubctl object validate` checks references against the schema only. It does not check that the referenced node exists, and it does not detect an HFID that matches more than one node. These errors are reported by `infrahubctl object load`.
 
-### Support for metadata
+### Owners and sources
 
-Metadata support is planned for future releases. Currently, the Object file does not support metadata on attributes or relationships.
+An object file sets the owners and the sources of a node under `node_metadata`, and the owners of an attribute or a relationship on that field.
+
+```yaml
+---
+apiVersion: infrahub.app/v1
+kind: Object
+spec:
+  kind: InfraDevice
+  data:
+    - name: edge01
+      node_metadata:
+        owners: [dc-emea, {kind: CoreAccount, hfid: [jdoe]}]
+        sources: [cmdb-sync]
+      description:
+        value: Spare device
+        owners: []                 # No owner for this attribute
+      interfaces:
+        owners: [network-emea]     # Owners of the relationship, no peers needed
+```
+
+An owner or a source is a name or a `{kind, hfid}` reference:
+
+- A name is an account group. The SDK sends it as `{kind: CoreAccountGroup, hfid: [<name>]}`.
+- Use `{kind, hfid}` for an account, or for a source of another kind. For an HFID with one value, `hfid` can be a string.
+
+The value of `owners` sets the owner state of the node or of the field:
+
+| Value         | Effect                                       |
+| ------------- | -------------------------------------------- |
+| Key left out  | No change                                    |
+| `null`        | The node or the field inherits its owners    |
+| `[]`          | No owner                                     |
+| A list        | Own owners                                   |
+
+For `sources`, a key left out changes nothing, and `null` or `[]` removes all the sources.
+
+The owners of a field follow these rules:
+
+- On an attribute, put `owners` next to `value`. For an attribute with `owners` and no `value`, the SDK sends only the owners.
+- On a relationship, put `owners` alone. The SDK refuses `owners` next to the peers of a relationship.
+- On a JSON attribute, put `owners` next to `value`. Without `value`, the dict is the value of the attribute.
+
+#### Owners given by profiles and object templates
+
+A profile or an object template also gives owners to its nodes:
+
+```yaml
+---
+apiVersion: infrahub.app/v1
+kind: Object
+spec:
+  kind: ProfileInfraDevice
+  data:
+    - profile_name: EMEA devices
+      node_metadata:
+        owners: [platform-team]        # Owners of the profile
+        target_owners: [device-emea]   # Owners given to the nodes of the profile
+      description:
+        owners: [network-emea]         # Owners given to this field of the nodes
+```
+
+- `target_owners` is valid only on a profile or an object template.
+- On a profile or an object template, the owners of a field are the owners that it gives to that field of its nodes.
+
+`infrahubctl object validate` refuses a file with one of these errors:
+
+- A key under `node_metadata` other than `owners`, `sources` and `target_owners`.
+- `target_owners` on a kind that is not a profile or an object template.
+- An owner or a source that is not a name or a `{kind, hfid}` reference.
+- `owners` next to the peers of a relationship.
+
+> `infrahubctl object validate` does not check that an owner exists. `infrahubctl object load` reports an owner that is not found, or that is not an account or an account group.
 
 ## Troubleshooting
 

@@ -1047,3 +1047,48 @@ async def test_both_clients_raise_the_same_catalogued_exception(
     assert exc_info.value.code == case.code
     for attribute, value in case.expected_attributes.items():
         assert getattr(exc_info.value, attribute) == value
+
+
+@dataclass
+class RelationshipInputCase:
+    name: str
+    members_type: dict[str, Any] | None
+    expected: bool
+
+
+RELATIONSHIP_INPUT_CASES = [
+    RelationshipInputCase(
+        name="list-of-peers", members_type={"kind": "LIST", "ofType": {"kind": "INPUT_OBJECT"}}, expected=False
+    ),
+    RelationshipInputCase(name="object", members_type={"kind": "INPUT_OBJECT", "ofType": None}, expected=True),
+    RelationshipInputCase(
+        name="required-object", members_type={"kind": "NON_NULL", "ofType": {"kind": "INPUT_OBJECT"}}, expected=True
+    ),
+    RelationshipInputCase(name="no-members-field", members_type=None, expected=False),
+]
+
+
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in RELATIONSHIP_INPUT_CASES])
+@pytest.mark.parametrize("client_type", client_types)
+async def test_accepts_relationship_input_object(
+    httpx_mock: HTTPXMock, clients: BothClients, client_type: str, case: RelationshipInputCase
+) -> None:
+    input_fields: list[dict[str, Any]] = [{"name": "name", "type": {"kind": "INPUT_OBJECT", "ofType": None}}]
+    if case.members_type is not None:
+        input_fields.append({"name": "members", "type": case.members_type})
+    httpx_mock.add_response(
+        method="POST",
+        json={"data": {"relationship_input": {"inputFields": input_fields}}},
+        match_headers={"X-Infrahub-Tracker": "query-relationship-input"},
+    )
+
+    if client_type == "standard":
+        first = await clients.standard._accepts_relationship_input_object()
+        second = await clients.standard._accepts_relationship_input_object()
+    else:
+        first = clients.sync._accepts_relationship_input_object()
+        second = clients.sync._accepts_relationship_input_object()
+
+    assert (first, second) == (case.expected, case.expected)
+    # The client keeps the answer, so the second call sends no query.
+    assert len(httpx_mock.get_requests()) == 1
