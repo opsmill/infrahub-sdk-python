@@ -464,7 +464,7 @@ class InfrahubSchema(InfrahubSchemaBase):
             schemas: the schema documents to load.
             branch: the branch to load them into, the default branch when not set.
             wait_until_converged: wait until every worker uses the new schema.
-            force: load the schemas although a schema change is staged on the branch.
+            force: load the schemas even when a schema change is staged on the branch.
         """
         branch = branch or self.client.default_branch
         url = self._load_url(branch=branch, force=force)
@@ -1042,7 +1042,7 @@ class InfrahubSchemaSync(InfrahubSchemaBase):
             schemas: the schema documents to load.
             branch: the branch to load them into, the default branch when not set.
             wait_until_converged: wait until every worker uses the new schema.
-            force: load the schemas although a schema change is staged on the branch.
+            force: load the schemas even when a schema change is staged on the branch.
         """
         branch = branch or self.client.default_branch
         url = self._load_url(branch=branch, force=force)

@@ -238,7 +238,7 @@ async def load(
     debug: bool = False,
     branch: str = typer.Option(None, help="Branch on which to load the schema."),
     wait: int = typer.Option(0, help="Time in seconds to wait until the schema has converged across all workers"),
-    force: bool = typer.Option(False, help="Load the schema although a schema change is staged on the branch."),
+    force: bool = typer.Option(False, help="Load the schema even when a schema change is staged on the branch."),
     _: str = CONFIG_PARAM,
 ) -> None:
     """Load one or multiple schema files into Infrahub."""
