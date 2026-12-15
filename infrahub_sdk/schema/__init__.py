@@ -132,6 +132,8 @@ class SchemaWarningType(Enum):
     DEPRECATION = "deprecation"
     IGNORED_VALUE = "ignored_value"
     KEPT_VALUE = "kept_value"
+    RENAMED = "renamed"
+    MIGRATE_NOT_FOUND = "migrate_not_found"
 
 
 class SchemaWarningKind(BaseModel):
@@ -145,7 +147,8 @@ class SchemaWarningKind(BaseModel):
 
 
 class SchemaWarning(BaseModel):
-    type: SchemaWarningType = Field(..., description="The type of warning")
+    # Left to right so a known type becomes the enum member, while a type added by a newer server stays a string.
+    type: SchemaWarningType | str = Field(..., description="The type of warning", union_mode="left_to_right")
     kinds: list[SchemaWarningKind] = Field(default_factory=list, description="The kinds impacted by the warning")
     message: str = Field(..., description="The message that describes the warning")
 

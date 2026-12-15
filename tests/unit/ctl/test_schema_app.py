@@ -184,3 +184,37 @@ nodes:
         {"name": "name", "kind": "Text"},
         {"name": "serial", "kind": "Text", "parameters": {"regex": None}},
     ]
+
+
+def test_schema_load_prints_known_and_unknown_warning_types(httpx_mock: HTTPXMock) -> None:
+    fixture_file = get_fixtures_dir() / "models" / "valid_model_01.json"
+    httpx_mock.add_response(
+        method="POST",
+        url="http://mock/api/schema/load?branch=main",
+        status_code=200,
+        json={
+            "hash": "497c17fbe915062c8c5a698be62130e4",
+            "previous_hash": "d3f7f4e7161f0ae6538a01d5a42dc661",
+            "diff": {"added": {}, "changed": {}, "removed": {}},
+            "schema_updated": True,
+            "warnings": [
+                {
+                    "type": "renamed",
+                    "kinds": [{"kind": "DcimDevice"}],
+                    "message": "Renamed from 'InfraDevice' through 'migrate'",
+                },
+                {
+                    "type": "future_type",
+                    "kinds": [{"kind": "DcimDevice", "field": "hostname"}],
+                    "message": "Something new",
+                },
+            ],
+        },
+    )
+
+    result = runner.invoke(app=app, args=["load", str(fixture_file)])
+
+    assert result.exit_code == 0
+    clean_output = remove_ansi_color(result.stdout.replace("\n", ""))
+    assert "renamed: Renamed from 'InfraDevice' through 'migrate' [DcimDevice]" in clean_output
+    assert "future_type: Something new [DcimDevice.hostname]" in clean_output

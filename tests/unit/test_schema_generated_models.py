@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+from pydantic import ValidationError
 
 from infrahub_sdk.schema import InfrahubSchemaRead, InfrahubSchemaWrite
 from infrahub_sdk.schema.generated import enums as enums_module
@@ -255,3 +256,43 @@ def test_profile_template_read_models_present_on_read_variant_only(name: str) ->
     assert not hasattr(write_module, name.replace("Read", "Write")), (
         f"profile/template models are read-only; write variant must not define {name.replace('Read', 'Write')}"
     )
+
+
+def _schema_with_migrate(attribute_migrate: list[dict[str, str]]) -> dict:
+    return {
+        "version": "1.0",
+        "generics": [
+            {
+                "name": "Endpoint",
+                "namespace": "Dcim",
+                "migrate": [{"name": "Interface", "namespace": "Infra"}],
+                "attributes": [{"name": "label", "kind": "Text"}],
+            }
+        ],
+        "nodes": [
+            {
+                "name": "Device",
+                "namespace": "Dcim",
+                "migrate": [{"namespace": "Infra"}],
+                "attributes": [{"name": "hostname", "kind": "Text", "migrate": attribute_migrate}],
+                "relationships": [
+                    {"name": "endpoints", "peer": "DcimEndpoint", "migrate": [{"name": "interfaces"}]},
+                ],
+            }
+        ],
+    }
+
+
+def test_write_models_accept_migrate_on_nodes_generics_attributes_and_relationships() -> None:
+    schema = InfrahubSchemaWrite.model_validate(_schema_with_migrate(attribute_migrate=[{"name": "name"}]))
+
+    node = schema.nodes[0]
+    assert node.migrate == [write_module.KindMigrateEntryWrite(namespace="Infra")]
+    assert schema.generics[0].migrate == [write_module.KindMigrateEntryWrite(name="Interface", namespace="Infra")]
+    assert node.attributes[0].migrate == [write_module.ElementMigrateEntryWrite(name="name")]
+    assert node.relationships[0].migrate == [write_module.ElementMigrateEntryWrite(name="interfaces")]
+
+
+def test_write_models_reject_an_attribute_migrate_entry_without_name() -> None:
+    with pytest.raises(ValidationError, match=r"migrate\.0\.name"):
+        InfrahubSchemaWrite.model_validate(_schema_with_migrate(attribute_migrate=[{}]))

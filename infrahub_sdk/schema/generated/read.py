@@ -126,6 +126,26 @@ class DropdownChoiceRead(BaseModel):
     )
 
 
+class KindMigrateEntryRead(BaseModel):
+    model_config = ConfigDict(extra="ignore", use_enum_values=True)
+    name: str | None = Field(
+        default=None,
+        description="Previous name of the node or generic; defaults to the current name when not set.",
+    )
+    namespace: str | None = Field(
+        default=None,
+        description="Previous namespace of the node or generic; defaults to the current namespace when not set.",
+    )
+
+
+class ElementMigrateEntryRead(BaseModel):
+    model_config = ConfigDict(extra="ignore", use_enum_values=True)
+    name: str = Field(
+        ...,
+        description="Previous name of the attribute or relationship.",
+    )
+
+
 class ComputedAttributeUserRead(BaseModel):
     model_config = ConfigDict(extra="ignore", use_enum_values=True)
     kind: Literal[ComputedAttributeKind.USER] = Field(
@@ -257,6 +277,10 @@ class AttributeSchemaBaseRead(BaseModel):
     display: SchemaAttributeDisplay = Field(
         default=SchemaAttributeDisplay.DEFAULT,
         description="Controls where the attribute is displayed. 'default' shows in the main view, 'extra' shows in an expanded/secondary section.",
+    )
+    migrate: list[ElementMigrateEntryRead] | None = Field(
+        default=None,
+        description="Previous names of this attribute; a schema load renames the matching stored attribute to this one.",
     )
 
 
@@ -457,6 +481,10 @@ class RelationshipSchemaRead(BaseModel):
         default=SchemaAttributeDisplay.DEFAULT,
         description="Controls where the relationship is displayed. 'default' shows in the main view, 'extra' shows in an expanded/secondary section.",
     )
+    migrate: list[ElementMigrateEntryRead] | None = Field(
+        default=None,
+        description="Previous names of this relationship; a schema load renames the matching stored relationship to this one.",
+    )
 
 
 class BaseNodeSchemaRead(BaseModel):
@@ -583,6 +611,10 @@ class NodeSchemaRead(BaseNodeSchemaRead):
         default=None,
         description="Expected Kind for the children nodes in a Hierarchy, default to the main generic defined if not defined.",
     )
+    migrate: list[KindMigrateEntryRead] | None = Field(
+        default=None,
+        description="Previous names or namespaces of this schema; a schema load renames the matching stored schema to this one.",
+    )
 
 
 class GenericSchemaRead(BaseNodeSchemaRead):
@@ -602,6 +634,10 @@ class GenericSchemaRead(BaseNodeSchemaRead):
     restricted_namespaces: list[str] | None = Field(
         default=None,
         description="Nodes inheriting from this Generic schema must belong to one of the listed namespaces",
+    )
+    migrate: list[KindMigrateEntryRead] | None = Field(
+        default=None,
+        description="Previous names or namespaces of this schema; a schema load renames the matching stored schema to this one.",
     )
 
 

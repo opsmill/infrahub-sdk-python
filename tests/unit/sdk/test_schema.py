@@ -20,6 +20,7 @@ from infrahub_sdk.schema import (
     InfrahubSchemaSync,
     NodeSchemaAPI,
     SchemaLoadResponse,
+    SchemaWarning,
     SchemaWarningType,
     validate_schema,
 )
@@ -615,3 +616,40 @@ def test_schema_load_response_parses_ignored_and_kept_value_warnings() -> None:
         SchemaWarningType.KEPT_VALUE,
     ]
     assert [warning.kinds[0].display for warning in response.warnings] == ["InfraDevice.name", "InfraDevice.name"]
+
+
+RENAME_AND_UNKNOWN_WARNINGS = [
+    {
+        "type": "renamed",
+        "kinds": [{"kind": "DcimDevice"}],
+        "message": "Renamed from 'InfraDevice' through 'migrate'",
+    },
+    {
+        "type": "migrate_not_found",
+        "kinds": [{"kind": "DcimDevice"}, {"kind": "DcimDevice", "field": "hostname"}],
+        "message": "No stored schema matches a 'migrate' entry",
+    },
+    {"type": "future_type", "kinds": [], "message": "A warning type this client does not know"},
+]
+
+
+def test_schema_load_response_parses_rename_warnings_and_keeps_an_unknown_type_as_text() -> None:
+    response = SchemaLoadResponse(hash="new", previous_hash="old", warnings=RENAME_AND_UNKNOWN_WARNINGS)
+
+    assert [warning.type for warning in response.warnings] == [
+        SchemaWarningType.RENAMED,
+        SchemaWarningType.MIGRATE_NOT_FOUND,
+        "future_type",
+    ]
+    assert not isinstance(response.warnings[2].type, SchemaWarningType)
+
+
+def test_schema_check_warnings_parse_rename_warnings_and_keep_an_unknown_type_as_text() -> None:
+    warnings = [SchemaWarning.model_validate(warning) for warning in RENAME_AND_UNKNOWN_WARNINGS]
+
+    assert [warning.type for warning in warnings] == [
+        SchemaWarningType.RENAMED,
+        SchemaWarningType.MIGRATE_NOT_FOUND,
+        "future_type",
+    ]
+    assert not isinstance(warnings[2].type, SchemaWarningType)
