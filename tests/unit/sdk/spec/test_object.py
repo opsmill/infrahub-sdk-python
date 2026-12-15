@@ -1044,3 +1044,293 @@ def test_validate_content_invalid_spec(root_location: dict) -> None:
         obj.validate_content()
 
     assert exc.value.messages == ["kind | Field required (missing)"]
+
+
+@pytest.fixture
+def client_with_owner_schema(client: InfrahubClient) -> InfrahubClient:
+    description = {**_attr("description"), "optional": True}
+    schema = {
+        "main": "owners",
+        "nodes": [
+            {
+                "name": "Server",
+                "namespace": "Testing",
+                "human_friendly_id": ["name__value"],
+                "attributes": [_attr("name"), description, {**_attr("config", "JSON"), "optional": True}],
+                "relationships": [_rel("rack", "TestingRack"), _rel("ip_addresses", "TestingIP", "many")],
+            },
+            {
+                "name": "Rack",
+                "namespace": "Testing",
+                "human_friendly_id": ["name__value"],
+                "attributes": [_attr("name")],
+            },
+            {
+                "name": "IP",
+                "namespace": "Testing",
+                "human_friendly_id": ["address__value"],
+                "attributes": [_attr("address")],
+            },
+        ],
+        "profiles": [
+            {
+                "name": "TestingServer",
+                "namespace": "Profile",
+                "human_friendly_id": ["profile_name__value"],
+                "attributes": [_attr("profile_name"), description],
+                "relationships": [],
+            }
+        ],
+        "templates": [
+            {
+                "name": "TestingServer",
+                "namespace": "Template",
+                "human_friendly_id": ["template_name__value"],
+                "attributes": [_attr("template_name"), description],
+                "relationships": [],
+            }
+        ],
+    }
+    client.schema.set_cache(schema=schema, branch="main")
+    return client
+
+
+@dataclass
+class OwnerValidationCase:
+    name: str
+    kind: str
+    data: dict[str, Any]
+    expected_errors: list[str]
+
+
+OWNER_VALIDATION_CASES = [
+    OwnerValidationCase(
+        name="valid-node-and-field-owners",
+        kind="TestingServer",
+        data={
+            "name": "srv-fra-01",
+            "node_metadata": {
+                "owners": ["dc-emea", {"kind": "CoreAccount", "hfid": ["jdoe"]}],
+                "sources": ["cmdb-sync"],
+            },
+            "description": {"value": "Spare server", "owners": []},
+            "ip_addresses": {"owners": ["network-emea"]},
+            "rack": {"owners": None},
+        },
+        expected_errors=[],
+    ),
+    OwnerValidationCase(
+        name="valid-null-and-empty",
+        kind="TestingServer",
+        data={"name": "srv", "node_metadata": {"owners": None, "sources": []}},
+        expected_errors=[],
+    ),
+    OwnerValidationCase(
+        name="valid-target-owners-on-profile",
+        kind="ProfileTestingServer",
+        data={"profile_name": "EMEA servers", "node_metadata": {"owners": ["platform"], "target_owners": ["emea"]}},
+        expected_errors=[],
+    ),
+    OwnerValidationCase(
+        name="valid-target-owners-on-template",
+        kind="TemplateTestingServer",
+        data={"template_name": "EMEA servers", "node_metadata": {"target_owners": None}},
+        expected_errors=[],
+    ),
+    OwnerValidationCase(
+        name="node-metadata-not-a-dict",
+        kind="TestingServer",
+        data={"name": "srv", "node_metadata": ["dc-emea"]},
+        expected_errors=["1.node_metadata: node_metadata must be a dict"],
+    ),
+    OwnerValidationCase(
+        name="unknown-node-metadata-key",
+        kind="TestingServer",
+        data={"name": "srv", "node_metadata": {"field_owners": []}},
+        expected_errors=[
+            (
+                "1.node_metadata.field_owners: field_owners is not a valid key of node_metadata, "
+                "use owners, sources or target_owners"
+            )
+        ],
+    ),
+    OwnerValidationCase(
+        name="target-owners-on-node",
+        kind="TestingServer",
+        data={"name": "srv", "node_metadata": {"target_owners": ["emea"]}},
+        expected_errors=[
+            "1.node_metadata.target_owners: target_owners is valid only on a profile or an object template"
+        ],
+    ),
+    OwnerValidationCase(
+        name="owners-not-a-list",
+        kind="TestingServer",
+        data={"name": "srv", "node_metadata": {"owners": "dc-emea"}},
+        expected_errors=["1.node_metadata.owners: owners must be a list or null"],
+    ),
+    OwnerValidationCase(
+        name="owner-with-name-key",
+        kind="TestingServer",
+        data={"name": "srv", "node_metadata": {"sources": ["cmdb", {"kind": "CoreAccount", "name": "jdoe"}]}},
+        expected_errors=[
+            "1.node_metadata.sources.2: an owner or a source must be a name or a dict with only kind and hfid"
+        ],
+    ),
+    OwnerValidationCase(
+        name="owner-with-hfid-of-wrong-type",
+        kind="TestingServer",
+        data={"name": "srv", "description": {"owners": [{"kind": "CoreAccount", "hfid": 12}]}},
+        expected_errors=[
+            "1.description.owners.1: an owner or a source must be a name or a dict with only kind and hfid"
+        ],
+    ),
+    OwnerValidationCase(
+        name="owners-next-to-new-peer",
+        kind="TestingServer",
+        data={"name": "srv", "rack": {"data": {"name": "fra1-r12"}, "owners": ["facilities"]}},
+        expected_errors=["1.rack: owners cannot be next to the peers of a relationship"],
+    ),
+    OwnerValidationCase(
+        name="owners-next-to-peer-reference",
+        kind="TestingServer",
+        data={"name": "srv", "rack": {"kind": "TestingRack", "hfid": "fra1-r12", "owners": ["facilities"]}},
+        expected_errors=["1.rack: owners cannot be next to the peers of a relationship"],
+    ),
+]
+
+
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in OWNER_VALIDATION_CASES])
+async def test_validate_object_owners(client_with_owner_schema: InfrahubClient, case: OwnerValidationCase) -> None:
+    schema = await client_with_owner_schema.schema.get(kind=case.kind)
+
+    errors = await InfrahubObjectFileData.validate_object(
+        client=client_with_owner_schema, position=[1], schema=schema, data=case.data
+    )
+
+    assert [str(error) for error in errors] == case.expected_errors
+
+
+@dataclass
+class OwnerLoadCase:
+    name: str
+    kind: str
+    data: dict[str, Any]
+    expected_input: dict[str, Any]
+    # The input for a server that takes each relationship as an object, when it is not `expected_input`.
+    expected_object_input: dict[str, Any] | None = None
+
+
+OWNER_LOAD_CASES = [
+    OwnerLoadCase(
+        name="no-owners",
+        kind="TestingServer",
+        data={"name": "srv", "description": {"value": "Spare"}},
+        expected_input={"name": {"value": "srv"}, "description": {"value": "Spare"}},
+    ),
+    OwnerLoadCase(
+        name="node-owners-and-sources",
+        kind="TestingServer",
+        data={
+            "name": "srv",
+            "node_metadata": {
+                "owners": ["dc-emea", {"kind": "CoreAccount", "hfid": "jdoe"}],
+                "sources": ["cmdb-sync"],
+            },
+        },
+        expected_input={
+            "name": {"value": "srv"},
+            "node_metadata": {
+                "owners": [
+                    {"kind": "CoreAccountGroup", "hfid": ["dc-emea"]},
+                    {"kind": "CoreAccount", "hfid": ["jdoe"]},
+                ],
+                "sources": [{"kind": "CoreAccountGroup", "hfid": ["cmdb-sync"]}],
+            },
+        },
+    ),
+    OwnerLoadCase(
+        name="inherit-and-no-sources",
+        kind="TestingServer",
+        data={"name": "srv", "node_metadata": {"owners": None, "sources": []}},
+        expected_input={"name": {"value": "srv"}, "node_metadata": {"owners": None, "sources": []}},
+    ),
+    OwnerLoadCase(
+        name="field-owners",
+        kind="TestingServer",
+        data={
+            "name": "srv",
+            "description": {"value": "Spare server", "owners": []},
+            "config": {"owners": ["platform"]},
+            "ip_addresses": {"owners": ["network-emea"]},
+            "rack": {"owners": None},
+        },
+        expected_input={
+            "name": {"value": "srv"},
+            "description": {"value": "Spare server", "owners": []},
+            # A JSON attribute without `value` holds its value, so `owners` there is data.
+            "config": {"value": {"owners": ["platform"]}},
+            "node_metadata": {
+                "field_owners": [
+                    {"field": "ip_addresses", "owners": [{"kind": "CoreAccountGroup", "hfid": ["network-emea"]}]},
+                    {"field": "rack", "owners": None},
+                ]
+            },
+        },
+        expected_object_input={
+            "name": {"value": "srv"},
+            "description": {"value": "Spare server", "owners": []},
+            "config": {"value": {"owners": ["platform"]}},
+            "ip_addresses": {"owners": [{"kind": "CoreAccountGroup", "hfid": ["network-emea"]}]},
+            "rack": {"owners": None},
+        },
+    ),
+    OwnerLoadCase(
+        name="profile-target-owners",
+        kind="ProfileTestingServer",
+        data={
+            "profile_name": "EMEA servers",
+            "node_metadata": {"owners": ["platform-team"], "target_owners": ["server-emea"]},
+            "description": {"owners": ["network-emea"]},
+        },
+        expected_input={
+            "profile_name": {"value": "EMEA servers"},
+            "node_metadata": {
+                "owners": [{"kind": "CoreAccountGroup", "hfid": ["platform-team"]}],
+                "target_owners": [{"kind": "CoreAccountGroup", "hfid": ["server-emea"]}],
+                "target_field_owners": [
+                    {"field": "description", "owners": [{"kind": "CoreAccountGroup", "hfid": ["network-emea"]}]}
+                ],
+            },
+        },
+    ),
+]
+
+
+@pytest.mark.parametrize("relationship_input_object", [False, True], ids=["peer-lists", "relationship-objects"])
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in OWNER_LOAD_CASES])
+async def test_owners_in_object_loading(
+    client_with_owner_schema: InfrahubClient,
+    case: OwnerLoadCase,
+    relationship_input_object: bool,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = client_with_owner_schema
+    # The answer of the server to the question of its relationship input, so that no query goes out.
+    client._relationship_input_object = relationship_input_object
+    content = {"apiVersion": "infrahub.app/v1", "kind": "Object", "spec": {"kind": case.kind, "data": [case.data]}}
+    obj = ObjectFile(location="some/path", content=content)
+    await obj.validate_format(client=client)
+
+    mutation_inputs: list[dict[str, Any]] = []
+
+    async def capture_save(self: InfrahubNode, *args: Any, **kwargs: Any) -> None:  # noqa: ANN401
+        mutation_inputs.append((await self._generate_mutation_input(exclude_hfid=True))["data"]["data"])
+
+    monkeypatch.setattr("infrahub_sdk.node.InfrahubNode.save", capture_save)
+
+    await obj.process(client=client)
+
+    expected = case.expected_input
+    if relationship_input_object and case.expected_object_input is not None:
+        expected = case.expected_object_input
+    assert mutation_inputs == [expected]

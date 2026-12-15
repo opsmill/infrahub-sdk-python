@@ -49,7 +49,7 @@ from .node import InfrahubNode, InfrahubNodeSync
 from .node._only import check_only_conflict, only_peer_relationships, only_query_fields
 from .object_store import ObjectStore, ObjectStoreSync
 from .protocols_base import CoreNode, CoreNodeSync
-from .queries import QUERY_USER, get_commit_update_mutation
+from .queries import QUERY_RELATIONSHIP_INPUT, QUERY_USER, get_commit_update_mutation, relationship_input_is_object
 from .query_groups import InfrahubGroupContext, InfrahubGroupContextSync
 from .rate_limit import RateLimitRetryHandler
 from .retry import CONNECTION_LOST_EXCEPTIONS, RetryState, TransientRetryHandler
@@ -347,6 +347,7 @@ class BaseClient:
         self.group_context: InfrahubGroupContext | InfrahubGroupContextSync
         self._initialize()
         self._request_context: RequestContext | None = None
+        self._relationship_input_object: bool | None = None
         _ = self.config.tls_context  # Early load of the TLS context to catch errors
 
     @property
@@ -588,6 +589,13 @@ class InfrahubClient(BaseClient):
         )
         info = response.get("InfrahubInfo", {})
         return ServerInfo(version=info.get("version", ""), deployment_id=info.get("deployment_id", ""))
+
+    async def _accepts_relationship_input_object(self) -> bool:
+        """Tell if the server takes each relationship input as an object with its peers, owners and sources."""
+        if self._relationship_input_object is None:
+            response = await self.execute_graphql(query=QUERY_RELATIONSHIP_INPUT, tracker="query-relationship-input")
+            self._relationship_input_object = relationship_input_is_object(response)
+        return self._relationship_input_object
 
     async def get_user(self) -> dict:
         """Return user information."""
@@ -2616,6 +2624,13 @@ class InfrahubClientSync(BaseClient):
         )
         info = response.get("InfrahubInfo", {})
         return ServerInfo(version=info.get("version", ""), deployment_id=info.get("deployment_id", ""))
+
+    def _accepts_relationship_input_object(self) -> bool:
+        """Tell if the server takes each relationship input as an object with its peers, owners and sources."""
+        if self._relationship_input_object is None:
+            response = self.execute_graphql(query=QUERY_RELATIONSHIP_INPUT, tracker="query-relationship-input")
+            self._relationship_input_object = relationship_input_is_object(response)
+        return self._relationship_input_object
 
     def get_user(self) -> dict:
         """Return user information."""

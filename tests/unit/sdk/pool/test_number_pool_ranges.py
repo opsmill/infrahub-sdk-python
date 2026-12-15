@@ -70,6 +70,16 @@ async def _save(node: InfrahubNode | InfrahubNodeSync, allow_upsert: bool = Fals
         node.save(allow_upsert=allow_upsert)
 
 
+def _mock_relationship_input(httpx_mock: HTTPXMock, takes_objects: bool = False) -> None:
+    """Give the answer of the server to the question of its relationship input."""
+    members_kind = "INPUT_OBJECT" if takes_objects else "LIST"
+    httpx_mock.add_response(
+        method="POST",
+        json={"data": {"relationship_input": {"inputFields": [{"name": "members", "type": {"kind": members_kind}}]}}},
+        match_headers={"X-Infrahub-Tracker": "query-relationship-input"},
+    )
+
+
 @pytest.mark.parametrize("client_type", client_types)
 async def test_create_sends_declared_ranges(
     clients: BothClients, number_pool_schema: NodeSchemaAPI, client_type: str
@@ -82,10 +92,37 @@ async def test_create_sends_declared_ranges(
     assert input_data["ranges"] == ranges
 
 
+@dataclass
+class RenderedRangesCase:
+    name: str
+    server_takes_objects: bool
+    expected_ranges: str
+
+
+RENDERED_RANGES_CASES = [
+    RenderedRangesCase(
+        name="list-of-peers",
+        server_takes_objects=False,
+        expected_ranges="ranges: [ { start: 64512 end: 65000 allocation_weight: 10 }, { start: 65001 }, ]",
+    ),
+    RenderedRangesCase(
+        name="relationship-object",
+        server_takes_objects=True,
+        expected_ranges="ranges: { peers: [ { start: 64512 end: 65000 allocation_weight: 10 }, { start: 65001 }, ] }",
+    ),
+]
+
+
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in RENDERED_RANGES_CASES])
 @pytest.mark.parametrize("client_type", client_types)
 async def test_upsert_renders_declared_ranges(
-    clients: BothClients, number_pool_schema: NodeSchemaAPI, httpx_mock: HTTPXMock, client_type: str
+    clients: BothClients,
+    number_pool_schema: NodeSchemaAPI,
+    httpx_mock: HTTPXMock,
+    client_type: str,
+    case: RenderedRangesCase,
 ) -> None:
+    _mock_relationship_input(httpx_mock, takes_objects=case.server_takes_objects)
     httpx_mock.add_response(
         method="POST",
         json={"data": {"CoreNumberPoolUpsert": {"ok": True, "object": {"id": POOL_ID}}}},
@@ -103,7 +140,7 @@ async def test_upsert_renders_declared_ranges(
     request = httpx_mock.get_request(match_headers={"X-Infrahub-Tracker": "mutation-corenumberpool-upsert"})
     assert request is not None
     query = " ".join(json.loads(request.content)["query"].split())
-    assert "ranges: [ { start: 64512 end: 65000 allocation_weight: 10 }, { start: 65001 }, ]" in query
+    assert case.expected_ranges in query
 
 
 @pytest.mark.parametrize("client_type", client_types)
@@ -154,6 +191,7 @@ async def test_range_given_by_id_is_sent_as_reference(
 async def test_declared_ranges_are_not_resent_after_save(
     clients: BothClients, number_pool_schema: NodeSchemaAPI, httpx_mock: HTTPXMock, client_type: str
 ) -> None:
+    _mock_relationship_input(httpx_mock)
     httpx_mock.add_response(
         method="POST",
         json={"data": {"CoreNumberPoolCreate": {"ok": True, "object": {"id": POOL_ID}}}},
@@ -316,6 +354,7 @@ async def test_object_file_sends_the_declared_ranges_with_the_pool(
     client.schema.set_cache(
         schema={"nodes": [number_pool_schema.model_dump(), number_pool_range_schema.model_dump()]}, branch="main"
     )
+    _mock_relationship_input(httpx_mock)
     httpx_mock.add_response(
         method="POST",
         json={"data": {"CoreNumberPoolUpsert": {"ok": True, "object": {"id": POOL_ID}}}},
@@ -352,6 +391,7 @@ async def test_object_file_points_the_pool_at_a_range_it_names(
     client.schema.set_cache(
         schema={"nodes": [number_pool_schema.model_dump(), number_pool_range_schema.model_dump()]}, branch="main"
     )
+    _mock_relationship_input(httpx_mock)
     httpx_mock.add_response(
         method="POST",
         json={"data": {"CoreNumberPoolUpsert": {"ok": True, "object": {"id": POOL_ID}}}},

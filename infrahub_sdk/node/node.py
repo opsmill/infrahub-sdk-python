@@ -144,6 +144,10 @@ class InfrahubNodeBase:
         self._existing: bool = True
         self._attribute_data: dict[str, Attribute] = {}
         self._metadata: NodeMetadata | None = None
+        # The `node_metadata` input (owners and sources) that the next mutation sends.
+        self._node_metadata_input: dict[str, Any] | None = None
+        # The owners of each attribute and relationship, by name, that the next mutation sends.
+        self._field_owners_input: dict[str, list[dict[str, Any]] | None] = {}
         self._only_marker: OnlyMarker | None = None
         # Set only on a node from `only` whose response contained `hfid`, so default nodes keep calculating theirs.
         self._server_hfid: list[Any] | None = None
@@ -654,6 +658,8 @@ class InfrahubNodeBase:
 
         mutation_variables = {key: type(value) for key, value in variables.items()}
 
+        self._add_owners_input(data=data)
+
         if self.id is not None:
             data["id"] = self.id
         elif self.hfid is not None and not exclude_hfid:
@@ -674,6 +680,34 @@ class InfrahubNodeBase:
             "variables": variables,
             "mutation_variables": mutation_variables,
         }
+
+    def _add_owners_input(self, data: dict[str, Any]) -> None:
+        node_metadata = dict(self._node_metadata_input or {})
+        for name, owners in self._field_owners_input.items():
+            if name in self._attributes:
+                data.setdefault(name, {})["owners"] = owners
+            else:
+                # A server that takes each relationship as a list of peers reads the relationship owners here.
+                node_metadata.setdefault("field_owners", []).append({"field": name, "owners": owners})
+        if node_metadata:
+            data["node_metadata"] = node_metadata
+
+    def _sends_relationship_input(self, data: dict[str, Any]) -> bool:
+        return "field_owners" in data.get("node_metadata", {}) or any(name in data for name in self._relationships)
+
+    def _use_relationship_input_objects(self, data: dict[str, Any]) -> None:
+        """Change each relationship input to the object that holds the peers and the owners of the relationship."""
+        for name in self._relationships:
+            if name in data:
+                rel_schema = self._schema.get_relationship(name=name)
+                key = "peers" if rel_schema.cardinality == RelationshipCardinality.MANY else "peer"
+                data[name] = {key: data[name]}
+
+        node_metadata = data.get("node_metadata", {})
+        for entry in node_metadata.pop("field_owners", []):
+            data.setdefault(entry["field"], {})["owners"] = entry["owners"]
+        if "node_metadata" in data and not node_metadata:
+            data.pop("node_metadata")
 
     @staticmethod
     def _keeps_unmodified_key(data_item: dict, item_key: str) -> bool:
@@ -2057,6 +2091,21 @@ class InfrahubNode(InfrahubNodeBase):
             return None
         return _save_result_from_payload(response[mutation_name])
 
+    async def _generate_mutation_input(
+        self,
+        exclude_unmodified: bool = False,
+        exclude_hfid: bool = False,
+        request_context: RequestContext | None = None,
+    ) -> dict[str, dict]:
+        input_data = self._generate_input_data(
+            exclude_unmodified=exclude_unmodified, exclude_hfid=exclude_hfid, request_context=request_context
+        )
+        data = input_data["data"]["data"]
+        # Ask the server only when its answer can change the input.
+        if self._sends_relationship_input(data=data) and await self._client._accepts_relationship_input_object():
+            self._use_relationship_input_objects(data=data)
+        return input_data
+
     @overload
     async def create(
         self,
@@ -2144,11 +2193,11 @@ class InfrahubNode(InfrahubNodeBase):
         # Upserting means we may want to create, meaning payload contains all mandatory fields required for a creation,
         # so hfid is just redondant information. Currently, upsert mutation has performance overhead if `hfid` is filled.
         if allow_upsert:
-            input_data = self._generate_input_data(exclude_hfid=True, request_context=request_context)
+            input_data = await self._generate_mutation_input(exclude_hfid=True, request_context=request_context)
             mutation_name = f"{self._schema.kind}Upsert"
             tracker = f"mutation-{str(self._schema.kind).lower()}-upsert"
         else:
-            input_data = self._generate_input_data(exclude_hfid=True, request_context=request_context)
+            input_data = await self._generate_mutation_input(exclude_hfid=True, request_context=request_context)
             mutation_name = f"{self._schema.kind}Create"
             tracker = f"mutation-{str(self._schema.kind).lower()}-create"
 
@@ -2269,7 +2318,9 @@ class InfrahubNode(InfrahubNodeBase):
                 such as values allocated from a resource pool.
 
         """
-        input_data = self._generate_input_data(exclude_unmodified=not do_full_update, request_context=request_context)
+        input_data = await self._generate_mutation_input(
+            exclude_unmodified=not do_full_update, request_context=request_context
+        )
         mutation_query = self._generate_mutation_query(report_changes=report_changes)
         mutation_name = f"{self._schema.kind}Update"
         tracker = f"mutation-{str(self._schema.kind).lower()}-update"
@@ -3625,6 +3676,21 @@ class InfrahubNodeSync(InfrahubNodeBase):
             return None
         return _save_result_from_payload(response[mutation_name])
 
+    def _generate_mutation_input(
+        self,
+        exclude_unmodified: bool = False,
+        exclude_hfid: bool = False,
+        request_context: RequestContext | None = None,
+    ) -> dict[str, dict]:
+        input_data = self._generate_input_data(
+            exclude_unmodified=exclude_unmodified, exclude_hfid=exclude_hfid, request_context=request_context
+        )
+        data = input_data["data"]["data"]
+        # Ask the server only when its answer can change the input.
+        if self._sends_relationship_input(data=data) and self._client._accepts_relationship_input_object():
+            self._use_relationship_input_objects(data=data)
+        return input_data
+
     @overload
     def create(
         self,
@@ -3712,11 +3778,11 @@ class InfrahubNodeSync(InfrahubNodeBase):
         # Upserting means we may want to create, meaning payload contains all mandatory fields required for a creation,
         # so hfid is just redundant information. Currently, upsert mutation has performance overhead if `hfid` is filled.
         if allow_upsert:
-            input_data = self._generate_input_data(exclude_hfid=True, request_context=request_context)
+            input_data = self._generate_mutation_input(exclude_hfid=True, request_context=request_context)
             mutation_name = f"{self._schema.kind}Upsert"
             tracker = f"mutation-{str(self._schema.kind).lower()}-upsert"
         else:
-            input_data = self._generate_input_data(exclude_hfid=True, request_context=request_context)
+            input_data = self._generate_mutation_input(exclude_hfid=True, request_context=request_context)
             mutation_name = f"{self._schema.kind}Create"
             tracker = f"mutation-{str(self._schema.kind).lower()}-create"
 
@@ -3837,7 +3903,9 @@ class InfrahubNodeSync(InfrahubNodeBase):
                 such as values allocated from a resource pool.
 
         """
-        input_data = self._generate_input_data(exclude_unmodified=not do_full_update, request_context=request_context)
+        input_data = self._generate_mutation_input(
+            exclude_unmodified=not do_full_update, request_context=request_context
+        )
         mutation_query = self._generate_mutation_query(report_changes=report_changes)
         mutation_name = f"{self._schema.kind}Update"
         tracker = f"mutation-{str(self._schema.kind).lower()}-update"
