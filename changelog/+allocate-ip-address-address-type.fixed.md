@@ -1,0 +1,1 @@
+Fixed `allocate_next_ip_address()` failing when `address_type` is given. The SDK sent the kind of IP address under `prefix_type`, a field that the input of the mutation does not have, so Infrahub refused the request. The SDK now sends it under `address_type`.

@@ -29,6 +29,21 @@ GENERATOR_GROUP_SCHEMA = {
 }
 
 
+CREATE_LOCATION_WITH_CONTEXT_MUTATION = """
+mutation ($data: BuiltinLocationCreateInput!, $context: ContextInput) {
+    BuiltinLocationCreate(
+        data: $data
+        context: $context
+    ){
+        ok
+        object {
+            id
+        }
+    }
+}
+"""
+
+
 class LocationGenerator(InfrahubGenerator):
     location_schema: NodeSchemaAPI
 
@@ -69,5 +84,10 @@ async def test_generator_writes_carry_the_client_request_context(
     await generator.run(identifier="location-generator")
 
     mutation = json.loads(httpx_mock.get_requests(url="http://mock/graphql/main")[0].content)
-    assert "BuiltinLocationCreate" in mutation["query"]
-    assert mutation["variables"]["context"] == {"account": {"id": "account-1"}}
+    assert mutation == {
+        "query": CREATE_LOCATION_WITH_CONTEXT_MUTATION,
+        "variables": {
+            "data": {"name": {"value": "JFK1"}, "type": {"value": "SITE"}},
+            "context": {"account": {"id": "account-1"}},
+        },
+    }

@@ -19,6 +19,38 @@ if TYPE_CHECKING:
 
 client_types = ["standard", "sync"]
 
+ALLOCATE_IP_ADDRESS_MUTATION = """
+mutation AllocateIPAddress ($data: IPAddressPoolGetResourceInput!) {
+    InfrahubIPAddressPoolGetResource(
+        data: $data
+    ){
+        ok
+        node {
+            id
+            kind
+            identifier
+            display_label
+        }
+    }
+}
+"""
+
+ALLOCATE_IP_PREFIX_MUTATION = """
+mutation AllocateIPPrefix ($data: IPPrefixPoolGetResourceInput!) {
+    InfrahubIPPrefixPoolGetResource(
+        data: $data
+    ){
+        ok
+        node {
+            id
+            kind
+            identifier
+            display_label
+        }
+    }
+}
+"""
+
 
 @pytest.mark.parametrize("client_type", client_types)
 async def test_allocate_next_ip_address(
@@ -122,14 +154,13 @@ async def test_allocate_next_ip_address(
 
     request = httpx_mock.get_requests(match_headers={"X-Infrahub-Tracker": "allocate-ip-loopback"})[0]
     payload = json.loads(request.content)
-    assert payload["query"].startswith("\nmutation AllocateIPAddress ($data: IPAddressPoolGetResourceInput!) {\n")
-    assert "data: $data" in payload["query"]
+    assert payload["query"] == ALLOCATE_IP_ADDRESS_MUTATION
     assert payload["variables"] == {
         "data": {
             "id": "pppppppp-pppp-pppp-pppp-pppppppppppp",
             "identifier": "test",
             "prefix_length": 32,
-            "prefix_type": "IpamIPAddress",
+            "address_type": "IpamIPAddress",
             "data": {"description": "test"},
         }
     }
@@ -237,8 +268,7 @@ async def test_allocate_next_ip_prefix(
 
     request = httpx_mock.get_requests(match_headers={"X-Infrahub-Tracker": "allocate-ip-interco"})[0]
     payload = json.loads(request.content)
-    assert payload["query"].startswith("\nmutation AllocateIPPrefix ($data: IPPrefixPoolGetResourceInput!) {\n")
-    assert "data: $data" in payload["query"]
+    assert payload["query"] == ALLOCATE_IP_PREFIX_MUTATION
     assert payload["variables"] == {
         "data": {
             "id": "pppppppp-pppp-pppp-pppp-pppppppppppp",

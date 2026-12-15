@@ -520,7 +520,7 @@ class BaseClient:
         if prefix_length:
             input_data["prefix_length"] = prefix_length
         if address_type:
-            input_data["prefix_type"] = address_type
+            input_data["address_type"] = address_type
         if data:
             input_data["data"] = data
 

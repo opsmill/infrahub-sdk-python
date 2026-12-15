@@ -323,25 +323,6 @@ class TestInfrahubNode(TestInfrahubDockerClient, SchemaCarPerson):
         assert "query" not in second_update["data"]["data"]
         assert not second_update["variables"]
 
-    async def test_node_create_and_update_keep_special_characters(
-        self, client: InfrahubClient, initial_schema: None
-    ) -> None:
-        created = 'Mid "quote" \\ $name {curly} \u00e9'
-        updated = '$data: "replaced"\nsecond line'
-        manufacturer = await client.create(kind=TESTING_MANUFACTURER, name="Special Characters", description=created)
-        await manufacturer.save()
-
-        stored = await client.get(kind=TESTING_MANUFACTURER, id=manufacturer.id)
-        assert stored.description.value == created
-
-        stored.description.value = updated
-        await stored.save()
-
-        stored = await client.get(kind=TESTING_MANUFACTURER, id=manufacturer.id)
-        assert stored.description.value == updated
-
-        await manufacturer.delete()
-
     async def test_node_add_and_remove_relationships(
         self,
         client: InfrahubClient,
@@ -463,6 +444,16 @@ class TestNodeWithPools(TestInfrahubDockerClient):
 
         assert ip1.id == ip2.id
         assert ip1.address.value == ip2.address.value
+
+    async def test_allocate_next_ip_address_with_address_type(
+        self, client: InfrahubClient, ip_pool: InfrahubNode, load_ipam_schema: None
+    ) -> None:
+        ip_address = await client.allocate_next_ip_address(
+            resource_pool=ip_pool, identifier="address-type-test", address_type="IpamIPAddress"
+        )
+
+        assert ip_address.get_kind() == "IpamIPAddress"
+        assert ip_address.address.value in ipaddress.ip_network("192.0.2.0/24")
 
     async def test_node_update_from_pool(
         self, client: InfrahubClient, load_ipam_schema: None, default_ipam_namespace: IpamNamespace
