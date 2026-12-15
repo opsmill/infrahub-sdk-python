@@ -1,0 +1,44 @@
+---
+title: mutation_result
+sidebarTitle: mutation_result
+---
+
+# `infrahub_sdk.node.mutation_result`
+
+## Classes
+
+### `NodeMutationAction`
+
+What a mutation did to a node.
+
+### `AffectedNode`
+
+A node that a mutation created, updated or deleted.
+
+**Attributes:**
+
+- `id`: The ID of the node.
+- `kind`: The kind of the node.
+- `action`: What the mutation did to the node.
+- `display_label`: The display label of the node.
+- `hfid`: The human-friendly ID of the node, when its schema defines one.
+
+### `MutationResult`
+
+The nodes that a mutation changed.
+
+**Attributes:**
+
+- `affected_nodes`: Every node that the mutation created, updated or deleted.
+
+### `SaveResult`
+
+What a create, update or upsert changed.
+
+**Attributes:**
+
+- `outcome`: CREATED, UPDATED or UNCHANGED, for the node that was saved.
+
+### `DeleteResult`
+
+What a delete changed.
