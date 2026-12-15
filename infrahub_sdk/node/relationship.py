@@ -312,18 +312,12 @@ class RelationshipManager(RelationshipManagerBase[PeerT]):
         if isinstance(data, list):
             for item in data:
                 self._peers.append(
-                    cast(
-                        "RelatedNode[PeerT]",
-                        RelatedNode(name=name, client=self.client, branch=self.branch, schema=schema, data=item),
-                    )
+                    RelatedNode(name=name, client=self.client, branch=self.branch, schema=schema, data=item)
                 )
         elif isinstance(data, dict) and "edges" in data:
             for item in data["edges"]:
                 self._peers.append(
-                    cast(
-                        "RelatedNode[PeerT]",
-                        RelatedNode(name=name, client=self.client, branch=self.branch, schema=schema, data=item),
-                    )
+                    RelatedNode(name=name, client=self.client, branch=self.branch, schema=schema, data=item)
                 )
         else:
             raise ValueError(
@@ -542,18 +536,12 @@ class RelationshipManagerSync(RelationshipManagerBase[PeerTSync]):
         if isinstance(data, list):
             for item in data:
                 self._peers.append(
-                    cast(
-                        "RelatedNodeSync[PeerTSync]",
-                        RelatedNodeSync(name=name, client=self.client, branch=self.branch, schema=schema, data=item),
-                    )
+                    RelatedNodeSync(name=name, client=self.client, branch=self.branch, schema=schema, data=item)
                 )
         elif isinstance(data, dict) and "edges" in data:
             for item in data["edges"]:
                 self._peers.append(
-                    cast(
-                        "RelatedNodeSync[PeerTSync]",
-                        RelatedNodeSync(name=name, client=self.client, branch=self.branch, schema=schema, data=item),
-                    )
+                    RelatedNodeSync(name=name, client=self.client, branch=self.branch, schema=schema, data=item)
                 )
         else:
             raise ValueError(

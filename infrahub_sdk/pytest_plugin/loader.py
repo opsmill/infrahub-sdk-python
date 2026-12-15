@@ -59,7 +59,7 @@ class InfrahubYamlFile(pytest.File):
 
         resource_config = None
         if resource_config_function is not None:
-            func = getattr(self.session.infrahub_repo_config, resource_config_function)  # type:ignore[attr-defined]
+            func = getattr(self.session.infrahub_repo_config, resource_config_function)
             with contextlib.suppress(KeyError):
                 resource_config = func(group.resource_name)
 

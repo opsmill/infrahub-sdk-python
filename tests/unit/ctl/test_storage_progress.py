@@ -30,7 +30,7 @@ def view(**overrides: float | None) -> ProgressView:
         "retries": 1,
     }
     values.update(overrides)
-    return ProgressView(**values)  # type: ignore[arg-type]
+    return ProgressView(**values)
 
 
 @dataclass

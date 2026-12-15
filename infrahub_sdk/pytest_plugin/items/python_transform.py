@@ -35,12 +35,10 @@ class InfrahubPythonTransformItem(InfrahubItem):
 
     def instantiate_transform(self) -> None:
         relative_path = (
-            str(self.resource_config.file_path.parent) if self.resource_config.file_path.parent != Path() else None  # type: ignore[attr-defined]
+            str(self.resource_config.file_path.parent) if self.resource_config.file_path.parent != Path() else None
         )
-        transform_class = self.resource_config.load_class(  # type: ignore[attr-defined]
-            import_root=self.repository_base, relative_path=relative_path
-        )
-        client = self.session.infrahub_client  # type: ignore[attr-defined]
+        transform_class = self.resource_config.load_class(import_root=self.repository_base, relative_path=relative_path)
+        client = self.session.infrahub_client
         # TODO: Look into seeing how a transform class may use the branch, but set as a empty string for the time being to keep current behaviour
         self.transform_instance = transform_class(branch="", client=client, infrahub_node=InfrahubNode)
 
@@ -79,7 +77,7 @@ class InfrahubPythonTransformSmokeItem(InfrahubPythonTransformItem):
 
 class InfrahubPythonTransformUnitProcessItem(InfrahubPythonTransformItem):
     def runtest(self) -> None:
-        input_data = self.test.spec.get_input_data()  # type: ignore[union-attr]
+        input_data = self.test.spec.get_input_data()
         computed = self.run_transform(input_data)
         differences = self.get_result_differences(computed)
 
@@ -90,9 +88,9 @@ class InfrahubPythonTransformUnitProcessItem(InfrahubPythonTransformItem):
 class InfrahubPythonTransformIntegrationItem(InfrahubPythonTransformItem):
     def runtest(self) -> None:
         self.instantiate_transform()
-        input_data = self.session.infrahub_client.query_gql_query(  # type: ignore[attr-defined]
+        input_data = self.session.infrahub_client.query_gql_query(
             self.transform_instance.query,
-            variables=self.test.spec.get_variables_data(),  # type: ignore[union-attr]
+            variables=self.test.spec.get_variables_data(),
         )
         computed = self.run_transform(input_data)
         differences = self.get_result_differences(computed)

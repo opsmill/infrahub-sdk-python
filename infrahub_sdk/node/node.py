@@ -441,7 +441,7 @@ class InfrahubNodeBase:
 
         """
         builtin_ipprefix_kind = "BuiltinIPPrefix"
-        return self.get_kind() == builtin_ipprefix_kind or builtin_ipprefix_kind in self._schema.inherit_from  # type: ignore[union-attr]
+        return self.get_kind() == builtin_ipprefix_kind or builtin_ipprefix_kind in self._schema.inherit_from
 
     def is_ip_address(self) -> bool:
         """Return whether this node represents an IP address.
@@ -451,7 +451,7 @@ class InfrahubNodeBase:
 
         """
         builtin_ipaddress_kind = "BuiltinIPAddress"
-        return self.get_kind() == builtin_ipaddress_kind or builtin_ipaddress_kind in self._schema.inherit_from  # type: ignore[union-attr]
+        return self.get_kind() == builtin_ipaddress_kind or builtin_ipaddress_kind in self._schema.inherit_from
 
     def is_resource_pool(self) -> bool:
         """Return whether this node is a resource pool.

@@ -26,7 +26,7 @@ class InfrahubItem(pytest.Item):
         test: InfrahubTest,
         **kwargs: dict[str, Any],
     ) -> None:
-        super().__init__(*args, **kwargs)  # type: ignore[arg-type]
+        super().__init__(*args, **kwargs)
         self.resource_name: str = resource_name
         self.resource_config: InfrahubRepositoryConfigElement = resource_config
         self.test: InfrahubTest = test
