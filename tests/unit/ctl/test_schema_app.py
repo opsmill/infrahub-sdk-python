@@ -84,6 +84,31 @@ def test_schema_load_multiple(httpx_mock: HTTPXMock) -> None:
     assert content_json == {"schemas": [fixture_file1_content, fixture_file2_content]}
 
 
+def test_schema_load_with_force_sends_force(httpx_mock: HTTPXMock) -> None:
+    fixture_file = get_fixtures_dir() / "models" / "valid_model_01.json"
+    httpx_mock.add_response(
+        method="POST",
+        url="http://mock/api/schema/load?branch=main&force=true",
+        status_code=200,
+        json={
+            "hash": "497c17fbe915062c8c5a698be62130e4",
+            "previous_hash": "d3f7f4e7161f0ae6538a01d5a42dc661",
+            "diff": {
+                "added": {"InfraDevice": {"added": {}, "changed": {}, "removed": {}}},
+                "changed": {},
+                "removed": {},
+            },
+            "schema_updated": True,
+        },
+    )
+
+    result = runner.invoke(app=app, args=["load", "--force", str(fixture_file)])
+
+    assert result.exit_code == 0
+    assert f"schema '{fixture_file}' loaded successfully" in remove_ansi_color(result.stdout.replace("\n", ""))
+    assert str(httpx_mock.get_requests()[0].url) == "http://mock/api/schema/load?branch=main&force=true"
+
+
 def test_schema_load_notvalid_namespace() -> None:
     """An invalid namespace is now rejected client-side by the write contract.
 
