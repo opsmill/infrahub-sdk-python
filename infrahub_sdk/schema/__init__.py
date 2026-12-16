@@ -132,6 +132,8 @@ class SchemaWarningType(Enum):
     DEPRECATION = "deprecation"
     IGNORED_VALUE = "ignored_value"
     KEPT_VALUE = "kept_value"
+    RENAMED = "renamed"
+    MIGRATE_NOT_FOUND = "migrate_not_found"
 
 
 class SchemaWarningKind(BaseModel):
@@ -145,7 +147,8 @@ class SchemaWarningKind(BaseModel):
 
 
 class SchemaWarning(BaseModel):
-    type: SchemaWarningType = Field(..., description="The type of warning")
+    # Left to right so a known type becomes the enum member, while a type added by a newer server stays a string.
+    type: SchemaWarningType | str = Field(..., description="The type of warning", union_mode="left_to_right")
     kinds: list[SchemaWarningKind] = Field(default_factory=list, description="The kinds impacted by the warning")
     message: str = Field(..., description="The message that describes the warning")
 
@@ -157,6 +160,12 @@ class InfrahubSchemaBase:
     def __init__(self, client: InfrahubClient | InfrahubClientSync) -> None:
         self.client = client
         self.cache = {}
+
+    def _load_url(self, branch: str, force: bool) -> str:
+        url_parts = [("branch", branch)]
+        if force:
+            url_parts.append(("force", "true"))
+        return f"{self.client.address}/api/schema/load?{urlencode(url_parts)}"
 
     def _export_url(self, branch: str, namespaces: list[str] | None, mode: SchemaExportMode) -> str:
         url_parts = [("branch", branch)]
@@ -446,10 +455,22 @@ class InfrahubSchema(InfrahubSchemaBase):
         return self.cache[branch].nodes
 
     async def load(
-        self, schemas: list[dict], branch: str | None = None, wait_until_converged: bool = False
+        self,
+        schemas: list[dict],
+        branch: str | None = None,
+        wait_until_converged: bool = False,
+        force: bool = False,
     ) -> SchemaLoadResponse:
+        """Load schemas into a branch.
+
+        Args:
+            schemas: the schema documents to load.
+            branch: the branch to load them into, the default branch when not set.
+            wait_until_converged: wait until every worker uses the new schema.
+            force: load the schemas even when a schema change is staged on the branch.
+        """
         branch = branch or self.client.default_branch
-        url = f"{self.client.address}/api/schema/load?branch={branch}"
+        url = self._load_url(branch=branch, force=force)
         response = await self.client._post(
             url=url,
             timeout=max(120, self.client.default_timeout),
@@ -1012,10 +1033,22 @@ class InfrahubSchemaSync(InfrahubSchemaBase):
         return BranchSchema.from_api_response(data=data)
 
     def load(
-        self, schemas: list[dict], branch: str | None = None, wait_until_converged: bool = False
+        self,
+        schemas: list[dict],
+        branch: str | None = None,
+        wait_until_converged: bool = False,
+        force: bool = False,
     ) -> SchemaLoadResponse:
+        """Load schemas into a branch.
+
+        Args:
+            schemas: the schema documents to load.
+            branch: the branch to load them into, the default branch when not set.
+            wait_until_converged: wait until every worker uses the new schema.
+            force: load the schemas even when a schema change is staged on the branch.
+        """
         branch = branch or self.client.default_branch
-        url = f"{self.client.address}/api/schema/load?branch={branch}"
+        url = self._load_url(branch=branch, force=force)
         response = self.client._post(
             url=url,
             timeout=max(120, self.client.default_timeout),

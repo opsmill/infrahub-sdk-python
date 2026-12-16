@@ -411,7 +411,7 @@ def test_output_dir_permission_error(httpx_mock: HTTPXMock, tmp_path: Path, monk
     def raising_mkdir(self: Path, *args: object, **kwargs: object) -> None:
         if str(self).endswith("/unwritable"):
             raise PermissionError(f"[Errno 13] Permission denied: {self}")
-        original_mkdir(self, *args, **kwargs)  # type: ignore[arg-type]
+        original_mkdir(self, *args, **kwargs)
 
     monkeypatch.setattr(Path, "mkdir", raising_mkdir)
 

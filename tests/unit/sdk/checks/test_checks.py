@@ -17,14 +17,21 @@ pytestmark = pytest.mark.httpx_mock(can_send_already_matched_responses=True)
 
 async def test_class_init(tmp_path: Path) -> None:
     class IFCheckNoQuery(InfrahubCheck):
-        pass
+        def validate(self, data: dict) -> None:
+            pass
 
     class IFCheckWithName(InfrahubCheck):
         name = "my_check"
         query = "my_query"
 
+        def validate(self, data: dict) -> None:
+            pass
+
     class IFCheckNoName(InfrahubCheck):
         query = "my_query"
+
+        def validate(self, data: dict) -> None:
+            pass
 
     with pytest.raises(ValueError, match="A query must be provided"):
         check = IFCheckNoQuery()

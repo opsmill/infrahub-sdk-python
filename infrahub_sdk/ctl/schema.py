@@ -32,6 +32,7 @@ from ..schema import (
     NodeSchemaAPI,
     SchemaExportMode,
     SchemaWarning,
+    SchemaWarningType,
     split_by_namespace,
     validate_schema,
 )
@@ -238,6 +239,7 @@ async def load(
     debug: bool = False,
     branch: str = typer.Option(None, help="Branch on which to load the schema."),
     wait: int = typer.Option(0, help="Time in seconds to wait until the schema has converged across all workers"),
+    force: bool = typer.Option(False, help="Load the schema even when a schema change is staged on the branch."),
     _: str = CONFIG_PARAM,
 ) -> None:
     """Load one or multiple schema files into Infrahub."""
@@ -249,7 +251,7 @@ async def load(
     validate_schema_content_and_exit(schemas=schemas_data)
 
     start_time = time.time()
-    response = await client.schema.load(schemas=[item.payload for item in schemas_data], branch=branch)
+    response = await client.schema.load(schemas=[item.payload for item in schemas_data], branch=branch, force=force)
     loading_time = time.time() - start_time
 
     if response.errors:
@@ -320,7 +322,8 @@ def _display_schema_warnings(console: Console, warnings: list[SchemaWarning]) ->
     for warning in warnings:
         # A warning about a top-level key has no kind to attribute it to.
         kinds = f" [{', '.join(kind.display for kind in warning.kinds)}]" if warning.kinds else ""
-        console.print(f"[yellow] {warning.type.value}: {escape(warning.message)}{escape(kinds)}")
+        warning_type = warning.type.value if isinstance(warning.type, SchemaWarningType) else warning.type
+        console.print(f"[yellow] {escape(warning_type)}: {escape(warning.message)}{escape(kinds)}")
 
 
 def _default_export_directory() -> Path:

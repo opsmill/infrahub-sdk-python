@@ -358,7 +358,7 @@ class TestSha1OfSource:
 
     def test_rejects_none(self) -> None:
         with pytest.raises(TypeError):
-            sha1_of_source(None)  # type: ignore[arg-type]
+            sha1_of_source(None)
 
     def test_binaryio_resets_to_original_position_not_start(self) -> None:
         stream = BytesIO(b"prefixhello")

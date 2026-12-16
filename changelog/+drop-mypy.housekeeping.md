@@ -1,0 +1,1 @@
+Removed mypy from the lint tasks and from the CI pipeline, and upgraded ty from 0.0.74 to 1.3.0. ty is now the only type checker, which matches the Infrahub repository. The rules that ty 1.3.0 renamed or split are updated in the `[[tool.ty.overrides]]` blocks, and the coded `# type: ignore[...]` comments that only mypy read are removed.

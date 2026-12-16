@@ -5,7 +5,7 @@ import copy
 import logging
 import shutil
 import tempfile
-from collections.abc import AsyncIterator, Callable, Coroutine, Iterable, Iterator, Mapping, MutableMapping
+from collections.abc import AsyncGenerator, Callable, Coroutine, Generator, Iterable, Mapping, MutableMapping
 from contextlib import AsyncExitStack, ExitStack, asynccontextmanager, contextmanager, suppress
 from datetime import datetime
 from enum import Enum
@@ -106,7 +106,7 @@ def _is_rewindable(file_content: BinaryIO) -> bool:
 
 
 @contextmanager
-def _seekable_upload(file_content: BinaryIO | None) -> Iterator[BinaryIO | None]:
+def _seekable_upload(file_content: BinaryIO | None) -> Generator[BinaryIO | None, None, None]:
     """Yield ``file_content`` when it can be rewound, otherwise a seekable copy that is closed afterwards.
 
     A retried upload re-sends the file from the start, which a pipe, a socket or another non-seekable
@@ -125,7 +125,7 @@ def _seekable_upload(file_content: BinaryIO | None) -> Iterator[BinaryIO | None]
 
 
 @asynccontextmanager
-async def _aseekable_upload(file_content: BinaryIO | None) -> AsyncIterator[BinaryIO | None]:
+async def _aseekable_upload(file_content: BinaryIO | None) -> AsyncGenerator[BinaryIO | None, None]:
     """Async counterpart of :func:`_seekable_upload`.
 
     The copy runs in a worker thread, so draining a slow or large stream does not block the event loop
@@ -1939,7 +1939,7 @@ class InfrahubClient(BaseClient):
         headers: dict | None = None,
         timeout: int | None = None,
         retry_state: RetryState | None = None,
-    ) -> AsyncIterator[httpx.Response]:
+    ) -> AsyncGenerator[httpx.Response, None]:
         """Execute a streaming HTTP GET with HTTPX.
 
         Returns an async context manager that yields the streaming response.
@@ -4323,7 +4323,7 @@ class InfrahubClientSync(BaseClient):
         headers: dict | None = None,
         timeout: int | None = None,
         retry_state: RetryState | None = None,
-    ) -> Iterator[httpx.Response]:
+    ) -> Generator[httpx.Response, None, None]:
         """Execute a streaming HTTP GET with HTTPX.
 
         Returns a context manager that yields the streaming response.

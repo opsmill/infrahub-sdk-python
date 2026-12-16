@@ -20,9 +20,9 @@ class InfrahubGraphQLQueryItem(InfrahubItem):
         return
 
     def execute_query(self) -> Any:
-        return self.session.infrahub_client.query_gql_query(  # type: ignore[attr-defined]
-            self.test.spec.query,  # type: ignore[union-attr]
-            variables=self.test.spec.get_variables_data(),  # type: ignore[union-attr]
+        return self.session.infrahub_client.query_gql_query(
+            self.test.spec.query,
+            variables=self.test.spec.get_variables_data(),
         )
 
     def repr_failure(self, excinfo: pytest.ExceptionInfo, style: str | None = None) -> str:
@@ -47,7 +47,7 @@ class InfrahubGraphQLQueryItem(InfrahubItem):
 
 class InfrahubGraphQLQuerySmokeItem(InfrahubGraphQLQueryItem):
     def runtest(self) -> None:
-        query = (self.session.infrahub_config_path.parent / self.test.spec.path).read_text()  # type: ignore[attr-defined,union-attr]
+        query = (self.session.infrahub_config_path.parent / self.test.spec.path).read_text()
         GraphQLQueryAnalyzer(query)
 
 
@@ -56,5 +56,5 @@ class InfrahubGraphQLQueryIntegrationItem(InfrahubGraphQLQueryItem):
         computed = self.execute_query()
         differences = self.get_result_differences(computed)
 
-        if self.test.spec.output and differences and self.test.expect == InfrahubTestExpectedResult.PASS:  # type: ignore[union-attr]
+        if self.test.spec.output and differences and self.test.expect == InfrahubTestExpectedResult.PASS:
             raise OutputMatchError(name=self.name, differences=differences)
