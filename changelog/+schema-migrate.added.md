@@ -1,0 +1,1 @@
+Schema files can rename a node, generic, attribute or relationship by listing its previous names in a `migrate` block. `infrahubctl schema load` and `infrahubctl schema check` accept the block, and print the `renamed` and `migrate_not_found` messages that Infrahub returns. This needs an Infrahub server that supports `migrate`.
