@@ -131,10 +131,12 @@ class KindMigrateEntryWrite(BaseModel):
     name: str | None = Field(
         default=None,
         description="Previous name of the node or generic; defaults to the current name when not set.",
+        pattern=r"^[A-Z][a-zA-Z0-9]+$",
     )
     namespace: str | None = Field(
         default=None,
         description="Previous namespace of the node or generic; defaults to the current namespace when not set.",
+        pattern=r"^[A-Z][a-z0-9]+$",
     )
 
 
@@ -143,6 +145,7 @@ class ElementMigrateEntryWrite(BaseModel):
     name: str = Field(
         ...,
         description="Previous name of the attribute or relationship.",
+        pattern=r"^[a-z0-9\_]+$",
     )
 
 

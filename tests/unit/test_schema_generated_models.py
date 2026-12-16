@@ -296,3 +296,18 @@ def test_write_models_accept_migrate_on_nodes_generics_attributes_and_relationsh
 def test_write_models_reject_an_attribute_migrate_entry_without_name() -> None:
     with pytest.raises(ValidationError, match=r"migrate\.0\.name"):
         InfrahubSchemaWrite.model_validate(_schema_with_migrate(attribute_migrate=[{}]))
+
+
+@pytest.mark.parametrize(
+    ("model", "entry", "field"),
+    [
+        pytest.param(write_module.KindMigrateEntryWrite, {"name": "device"}, "name", id="kind_name"),
+        pytest.param(write_module.KindMigrateEntryWrite, {"namespace": "infra"}, "namespace", id="kind_namespace"),
+        pytest.param(write_module.ElementMigrateEntryWrite, {"name": "Host-Name"}, "name", id="element_name"),
+    ],
+)
+def test_write_models_reject_a_migrate_entry_that_is_not_a_valid_name(
+    model: type[BaseModel], entry: dict[str, str], field: str
+) -> None:
+    with pytest.raises(ValidationError, match=field):
+        model.model_validate(entry)

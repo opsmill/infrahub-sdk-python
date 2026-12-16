@@ -322,7 +322,7 @@ def _display_schema_warnings(console: Console, warnings: list[SchemaWarning]) ->
         # A warning about a top-level key has no kind to attribute it to.
         kinds = f" [{', '.join(kind.display for kind in warning.kinds)}]" if warning.kinds else ""
         warning_type = warning.type.value if isinstance(warning.type, SchemaWarningType) else warning.type
-        console.print(f"[yellow] {warning_type}: {escape(warning.message)}{escape(kinds)}")
+        console.print(f"[yellow] {escape(warning_type)}: {escape(warning.message)}{escape(kinds)}")
 
 
 def _default_export_directory() -> Path:
