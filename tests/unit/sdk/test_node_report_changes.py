@@ -74,6 +74,23 @@ mutation {
 }
 """
 
+UPSERT_DOCUMENT = """
+mutation {
+    BuiltinTagUpsert(
+        data: {
+            name: {
+                value: "red"
+            }
+        }
+    ){
+        ok
+        object {
+            id
+        }
+    }
+}
+"""
+
 UPDATE_DOCUMENT = f"""
 mutation {{
     BuiltinTagUpdate(
@@ -365,6 +382,21 @@ async def test_save_with_report_changes_updates_group_context_and_store(
     assert result == create_case.expected_result
     assert client.group_context.related_node_ids == [TAG_ID]
     assert client.store.get(key=TAG_ID, kind="BuiltinTag") is node
+
+
+@pytest.mark.parametrize("client_type", CLIENT_TYPES)
+async def test_upsert_without_report_changes_sends_unchanged_document(
+    httpx_mock: HTTPXMock, clients: BothClients, tag_schema: NodeSchemaAPI, client_type: str
+) -> None:
+    httpx_mock.add_response(
+        method="POST", url=GRAPHQL_URL, json={"data": {"BuiltinTagUpsert": {"ok": True, "object": {"id": TAG_ID}}}}
+    )
+    node = _build_node(clients=clients, client_type=client_type, schema=tag_schema, existing=False)
+
+    result = await _call(node, "save", allow_upsert=True)
+
+    assert result is None
+    assert _sent_documents(httpx_mock) == [UPSERT_DOCUMENT]
 
 
 @pytest.mark.parametrize("client_type", CLIENT_TYPES)

@@ -13,9 +13,10 @@ if TYPE_CHECKING:
     from infrahub_sdk import InfrahubClient
     from infrahub_sdk.node import InfrahubNode
 
-# The latest release whose mutation payloads have no `action` or `affected_nodes` field.
+# A release whose mutation payloads have no `action` or `affected_nodes` field.
 OLDER_INFRAHUB_VERSION = "1.12.6"
 TAG_KIND = "BuiltinTag"
+NEW_TAG_NAME = "report-changes-new"
 
 
 class TestReportChangesOnOlderServer(TestInfrahubDockerClient):
@@ -31,7 +32,7 @@ class TestReportChangesOnOlderServer(TestInfrahubDockerClient):
         await tag.delete()
 
     async def test_save_new_node_with_report_changes_raises_and_writes_nothing(self, client: InfrahubClient) -> None:
-        tag = await client.create(kind=TAG_KIND, name="report-changes-new")
+        tag = await client.create(kind=TAG_KIND, name=NEW_TAG_NAME)
 
         with pytest.raises(UndefinedError, match=r"Cannot query field") as exc_info:
             await tag.save(report_changes=True)
@@ -40,7 +41,7 @@ class TestReportChangesOnOlderServer(TestInfrahubDockerClient):
             "Cannot query field 'action' on type 'BuiltinTagCreate'.",
             "Cannot query field 'affected_nodes' on type 'BuiltinTagCreate'.",
         ]
-        assert await client.all(kind=TAG_KIND) == []
+        assert await client.filters(kind=TAG_KIND, name__value=NEW_TAG_NAME) == []
 
     async def test_delete_with_report_changes_raises_and_keeps_node(
         self, client: InfrahubClient, existing_tag: InfrahubNode
