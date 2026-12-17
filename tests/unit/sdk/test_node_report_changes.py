@@ -422,8 +422,7 @@ async def test_save_with_invalid_report_raises_invalid_response_error(
 
     with pytest.raises(
         InvalidResponseError,
-        match=r"^The mutation was applied on the server, but the report of what it changed is not valid, "
-        r"so the node was not added to the client store: ",
+        match=r"^The mutation was applied on the server, but the report of what it changed is not valid: ",
     ):
         await _call(node, "save", update_group_context=True, report_changes=True)
 

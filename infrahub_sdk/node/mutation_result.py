@@ -86,8 +86,7 @@ def _parse_report(model: type[_ReportT], data: dict[str, Any]) -> _ReportT:
         return model.model_validate(data)
     except ValidationError as exc:
         raise InvalidResponseError(
-            "The mutation was applied on the server, but the report of what it changed is not valid, "
-            f"so the node was not added to the client store: {exc}"
+            f"The mutation was applied on the server, but the report of what it changed is not valid: {exc}"
         ) from exc
 
 
