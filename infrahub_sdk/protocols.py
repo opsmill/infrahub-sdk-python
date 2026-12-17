@@ -937,34 +937,6 @@ class CoreRepositoryValidator(CoreValidator):
     subscriber_of_groups: RelationshipManager[CoreGroup]
 
 
-class CoreSchemaCheck(CoreCheck):
-    conclusion: String
-    conflicts: JSONAttribute
-    created_at: DateTimeOptional
-    enriched_conflict_id: StringOptional
-    kind: String
-    label: StringOptional
-    message: StringOptional
-    name: StringOptional
-    origin: String
-    severity: String
-    member_of_groups: RelationshipManager[CoreGroup]
-    subscriber_of_groups: RelationshipManager[CoreGroup]
-    validator: RelationshipAttribute[CoreValidator]
-
-
-class CoreSchemaValidator(CoreValidator):
-    completed_at: DateTimeOptional
-    conclusion: String
-    label: StringOptional
-    started_at: DateTimeOptional
-    state: String
-    checks: RelationshipManager[CoreCheck]
-    member_of_groups: RelationshipManager[CoreGroup]
-    proposed_change: RelationshipAttribute[CoreProposedChange]
-    subscriber_of_groups: RelationshipManager[CoreGroup]
-
-
 class CoreStandardCheck(CoreCheck):
     conclusion: String
     created_at: DateTimeOptional
@@ -2080,34 +2052,6 @@ class CoreRepositoryValidatorSync(CoreValidatorSync):
     member_of_groups: RelationshipManagerSync[CoreGroupSync]
     proposed_change: RelationshipAttributeSync[CoreProposedChangeSync]
     repository: RelationshipAttributeSync[CoreGenericRepositorySync]
-    subscriber_of_groups: RelationshipManagerSync[CoreGroupSync]
-
-
-class CoreSchemaCheckSync(CoreCheckSync):
-    conclusion: String
-    conflicts: JSONAttribute
-    created_at: DateTimeOptional
-    enriched_conflict_id: StringOptional
-    kind: String
-    label: StringOptional
-    message: StringOptional
-    name: StringOptional
-    origin: String
-    severity: String
-    member_of_groups: RelationshipManagerSync[CoreGroupSync]
-    subscriber_of_groups: RelationshipManagerSync[CoreGroupSync]
-    validator: RelationshipAttributeSync[CoreValidatorSync]
-
-
-class CoreSchemaValidatorSync(CoreValidatorSync):
-    completed_at: DateTimeOptional
-    conclusion: String
-    label: StringOptional
-    started_at: DateTimeOptional
-    state: String
-    checks: RelationshipManagerSync[CoreCheckSync]
-    member_of_groups: RelationshipManagerSync[CoreGroupSync]
-    proposed_change: RelationshipAttributeSync[CoreProposedChangeSync]
     subscriber_of_groups: RelationshipManagerSync[CoreGroupSync]
 
 
