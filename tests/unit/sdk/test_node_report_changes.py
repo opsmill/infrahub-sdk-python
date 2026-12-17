@@ -417,10 +417,19 @@ async def test_save_with_invalid_report_raises_invalid_response_error(
             }
         },
     )
+    client = clients.standard if client_type == "standard" else clients.sync
     node = _build_node(clients=clients, client_type=client_type, schema=tag_schema, existing=False)
 
-    with pytest.raises(InvalidResponseError, match=r"invalid report"):
-        await _call(node, "save", report_changes=True)
+    with pytest.raises(
+        InvalidResponseError,
+        match=r"^The mutation was applied on the server, but the report of what it changed is not valid, "
+        r"so the node was not added to the client store: ",
+    ):
+        await _call(node, "save", update_group_context=True, report_changes=True)
+
+    assert node.id == TAG_ID
+    assert client.group_context.related_node_ids == []
+    assert client.store.get(key=TAG_ID, kind="BuiltinTag", raise_when_missing=False) is None
 
 
 def _validation_error(field: str, mutation_name: str, column: int) -> dict[str, Any]:

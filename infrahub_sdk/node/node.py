@@ -1481,6 +1481,10 @@ class InfrahubNode(InfrahubNodeBase):
             DeleteResult | None: The nodes that the delete changed when ``report_changes`` is
                 ``True``, otherwise ``None``.
 
+        Raises:
+            InvalidResponseError: If ``report_changes`` is ``True`` and the report in the
+                response is not valid. The server already deleted the node.
+
         """
         input_data = {"data": {"id": self.id}}
         if context_data := self._get_request_context(request_context=request_context):
@@ -1573,6 +1577,11 @@ class InfrahubNode(InfrahubNodeBase):
         Returns:
             SaveResult | None: The outcome and the nodes that the mutation changed when
                 ``report_changes`` is ``True``, otherwise ``None``.
+
+        Raises:
+            InvalidResponseError: If ``report_changes`` is ``True`` and the report in the
+                response is not valid. The server already applied the mutation, but the node
+                is not added to the client store or to the group context.
 
         """
         if self._existing is False or allow_upsert is True:
@@ -2107,6 +2116,9 @@ class InfrahubNode(InfrahubNodeBase):
 
         Raises:
             ValueError: If this is a file-object node and no file content has been set.
+            InvalidResponseError: If ``report_changes`` is ``True`` and the report in the
+                response is not valid. The server already applied the mutation, and the node
+                already holds the ID and the values from the response.
 
         """
         self._validate_upsert(allow_upsert=allow_upsert)
@@ -3031,6 +3043,10 @@ class InfrahubNodeSync(InfrahubNodeBase):
             DeleteResult | None: The nodes that the delete changed when ``report_changes`` is
                 ``True``, otherwise ``None``.
 
+        Raises:
+            InvalidResponseError: If ``report_changes`` is ``True`` and the report in the
+                response is not valid. The server already deleted the node.
+
         """
         input_data = {"data": {"id": self.id}}
         if context_data := self._get_request_context(request_context=request_context):
@@ -3123,6 +3139,11 @@ class InfrahubNodeSync(InfrahubNodeBase):
         Returns:
             SaveResult | None: The outcome and the nodes that the mutation changed when
                 ``report_changes`` is ``True``, otherwise ``None``.
+
+        Raises:
+            InvalidResponseError: If ``report_changes`` is ``True`` and the report in the
+                response is not valid. The server already applied the mutation, but the node
+                is not added to the client store or to the group context.
 
         """
         if self._existing is False or allow_upsert is True:
@@ -3654,6 +3675,9 @@ class InfrahubNodeSync(InfrahubNodeBase):
 
         Raises:
             ValueError: If this is a file-object node and no file content has been set.
+            InvalidResponseError: If ``report_changes`` is ``True`` and the report in the
+                response is not valid. The server already applied the mutation, and the node
+                already holds the ID and the values from the response.
 
         """
         self._validate_upsert(allow_upsert=allow_upsert)
