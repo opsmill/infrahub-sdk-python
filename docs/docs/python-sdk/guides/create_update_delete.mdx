@@ -318,7 +318,7 @@ When you pass `report_changes=True` to `save`, `create`, `update` or `delete`, t
 `save`, `create` and `update` return a `SaveResult` with two fields:
 
 - `outcome`: what the mutation did to the node you saved, as a `NodeMutationAction`: `CREATED`, `UPDATED` or `UNCHANGED`.
-- `affected_nodes`: a list of `AffectedNode` entries, one for each node that the mutation created, updated or deleted, including the node you saved.
+- `affected_nodes`: a list of `AffectedNode` entries, one for each node that the mutation created, updated or deleted. It usually includes the node you saved; some mutations leave out nodes they changed, as described in [Known limitations](#known-limitations).
 
 Each `AffectedNode` holds:
 
@@ -405,7 +405,7 @@ The SDK does not remove the deleted nodes from the client store.
 ### Size, order and timing of the report
 
 - The `affected_nodes` list has no size limit. A large cascade delete returns a long list, without pagination.
-- The order of the entries in `affected_nodes` is not guaranteed. Compare lists as sets.
+- The order of the entries in `affected_nodes` is not guaranteed. Compare them as sets of keys, for example `{(node.id, node.action) for node in result.affected_nodes}`: an `AffectedNode` cannot be put in a set itself.
 - The report holds only the changes that the mutation itself makes. Changes that Infrahub makes later, in background tasks, are not reported. Examples are computed attributes, display labels and human-friendly IDs that Infrahub recalculates on related nodes, and the values that a Profile refresh applies to other nodes.
 - A save of a node with no local changes still sends the node to the server. So the report shows which nodes a synchronization script changed, but it does not make the script faster.
 - A node listed only because its group membership changed has `display_label` and `hfid` set to `None`.
