@@ -46,7 +46,6 @@ from .mutation_result import (
     _delete_result_from_payload,
     _save_report_query,
     _save_result_from_payload,
-    _unreported_mutation_error,
 )
 from .related_node import RelatedNode, RelatedNodeBase, RelatedNodeSync
 from .relationship import RelationshipManager, RelationshipManagerBase, RelationshipManagerSync
@@ -417,21 +416,11 @@ class InfrahubNodeBase:
             query.update(_delete_report_query())
         return query
 
-    def _build_delete_result(
-        self, mutation_name: str, response: dict[str, Any], report_changes: bool
-    ) -> DeleteResult | None:
+    @staticmethod
+    def _build_delete_result(mutation_name: str, response: dict[str, Any], report_changes: bool) -> DeleteResult | None:
         if not report_changes:
             return None
-        result = _delete_result_from_payload(response[mutation_name])
-        if result is None:
-            raise _unreported_mutation_error(kind=self._schema.kind, node_id=self.id)
-        return result
-
-    def _check_save_result(self, result: SaveResult | None, report_changes: bool) -> SaveResult | None:
-        # A null report must not read as "nothing changed": the mutation was applied all the same.
-        if report_changes and result is None:
-            raise _unreported_mutation_error(kind=self._schema.kind, node_id=self.id)
-        return result
+        return _delete_result_from_payload(response[mutation_name])
 
     def _init_relationships(self, data: dict | None = None) -> None:
         pass
@@ -1492,10 +1481,6 @@ class InfrahubNode(InfrahubNodeBase):
             DeleteResult | None: The nodes that the delete changed when ``report_changes`` is
                 ``True``, otherwise ``None``.
 
-        Raises:
-            InvalidResponseError: If ``report_changes`` is ``True`` and the server applied the
-                delete but returned no ``affected_nodes``.
-
         """
         input_data = {"data": {"id": self.id}}
         if context_data := self._get_request_context(request_context=request_context):
@@ -1589,14 +1574,9 @@ class InfrahubNode(InfrahubNodeBase):
             SaveResult | None: The outcome and the nodes that the mutation changed when
                 ``report_changes`` is ``True``, otherwise ``None``.
 
-        Raises:
-            InvalidResponseError: If ``report_changes`` is ``True`` and the server applied the
-                mutation but returned no ``affected_nodes``. The node, the client store and the
-                group context are updated before the error is raised.
-
         """
         if self._existing is False or allow_upsert is True:
-            result = await self._create(
+            result = await self.create(
                 allow_upsert=allow_upsert,
                 timeout=timeout,
                 request_context=request_context,
@@ -1604,7 +1584,7 @@ class InfrahubNode(InfrahubNodeBase):
                 report_changes=report_changes,
             )
         else:
-            result = await self._update(
+            result = await self.update(
                 timeout=timeout, request_context=request_context, priority=priority, report_changes=report_changes
             )
 
@@ -1625,7 +1605,7 @@ class InfrahubNode(InfrahubNodeBase):
 
         self._client.store.set(node=self)
 
-        return self._check_save_result(result=result, report_changes=report_changes)
+        return result
 
     async def _process_hierarchical_fields(
         self,
@@ -2127,28 +2107,8 @@ class InfrahubNode(InfrahubNodeBase):
 
         Raises:
             ValueError: If this is a file-object node and no file content has been set.
-            InvalidResponseError: If ``report_changes`` is ``True`` and the server applied the
-                mutation but returned no ``affected_nodes``. The node's ID is set before the
-                error is raised.
 
         """
-        result = await self._create(
-            allow_upsert=allow_upsert,
-            timeout=timeout,
-            request_context=request_context,
-            priority=priority,
-            report_changes=report_changes,
-        )
-        return self._check_save_result(result=result, report_changes=report_changes)
-
-    async def _create(
-        self,
-        allow_upsert: bool,
-        timeout: int | None,
-        request_context: RequestContext | None,
-        priority: Priority | None,
-        report_changes: bool,
-    ) -> SaveResult | None:
         self._validate_upsert(allow_upsert=allow_upsert)
 
         if self._file_object_support and self._file_content is None:
@@ -2280,27 +2240,13 @@ class InfrahubNode(InfrahubNodeBase):
                 ``report_changes`` is ``True``, otherwise ``None``.
 
         Raises:
-            InvalidResponseError: If ``report_changes`` is ``True`` and the server applied the
-                mutation but returned no ``affected_nodes``.
+            GraphQLError: If the server rejects the mutation. The node is left as it was
+                before the call.
+            InvalidResponseError: If ``report_changes`` is ``True`` and the report in the
+                response is not valid. The node already holds the values from the response,
+                such as values allocated from a resource pool.
 
         """
-        result = await self._update(
-            do_full_update=do_full_update,
-            timeout=timeout,
-            request_context=request_context,
-            priority=priority,
-            report_changes=report_changes,
-        )
-        return self._check_save_result(result=result, report_changes=report_changes)
-
-    async def _update(
-        self,
-        timeout: int | None,
-        request_context: RequestContext | None,
-        priority: Priority | None,
-        report_changes: bool,
-        do_full_update: bool = False,
-    ) -> SaveResult | None:
         input_data = self._generate_input_data(exclude_unmodified=not do_full_update, request_context=request_context)
         mutation_query = self._generate_mutation_query(report_changes=report_changes)
         mutation_name = f"{self._schema.kind}Update"
@@ -3085,10 +3031,6 @@ class InfrahubNodeSync(InfrahubNodeBase):
             DeleteResult | None: The nodes that the delete changed when ``report_changes`` is
                 ``True``, otherwise ``None``.
 
-        Raises:
-            InvalidResponseError: If ``report_changes`` is ``True`` and the server applied the
-                delete but returned no ``affected_nodes``.
-
         """
         input_data = {"data": {"id": self.id}}
         if context_data := self._get_request_context(request_context=request_context):
@@ -3182,14 +3124,9 @@ class InfrahubNodeSync(InfrahubNodeBase):
             SaveResult | None: The outcome and the nodes that the mutation changed when
                 ``report_changes`` is ``True``, otherwise ``None``.
 
-        Raises:
-            InvalidResponseError: If ``report_changes`` is ``True`` and the server applied the
-                mutation but returned no ``affected_nodes``. The node, the client store and the
-                group context are updated before the error is raised.
-
         """
         if self._existing is False or allow_upsert is True:
-            result = self._create(
+            result = self.create(
                 allow_upsert=allow_upsert,
                 timeout=timeout,
                 request_context=request_context,
@@ -3197,7 +3134,7 @@ class InfrahubNodeSync(InfrahubNodeBase):
                 report_changes=report_changes,
             )
         else:
-            result = self._update(
+            result = self.update(
                 timeout=timeout, request_context=request_context, priority=priority, report_changes=report_changes
             )
 
@@ -3214,7 +3151,7 @@ class InfrahubNodeSync(InfrahubNodeBase):
 
         self._client.store.set(node=self)
 
-        return self._check_save_result(result=result, report_changes=report_changes)
+        return result
 
     def _process_hierarchical_fields(
         self,
@@ -3717,28 +3654,8 @@ class InfrahubNodeSync(InfrahubNodeBase):
 
         Raises:
             ValueError: If this is a file-object node and no file content has been set.
-            InvalidResponseError: If ``report_changes`` is ``True`` and the server applied the
-                mutation but returned no ``affected_nodes``. The node's ID is set before the
-                error is raised.
 
         """
-        result = self._create(
-            allow_upsert=allow_upsert,
-            timeout=timeout,
-            request_context=request_context,
-            priority=priority,
-            report_changes=report_changes,
-        )
-        return self._check_save_result(result=result, report_changes=report_changes)
-
-    def _create(
-        self,
-        allow_upsert: bool,
-        timeout: int | None,
-        request_context: RequestContext | None,
-        priority: Priority | None,
-        report_changes: bool,
-    ) -> SaveResult | None:
         self._validate_upsert(allow_upsert=allow_upsert)
 
         if self._file_object_support and self._file_content is None:
@@ -3870,27 +3787,13 @@ class InfrahubNodeSync(InfrahubNodeBase):
                 ``report_changes`` is ``True``, otherwise ``None``.
 
         Raises:
-            InvalidResponseError: If ``report_changes`` is ``True`` and the server applied the
-                mutation but returned no ``affected_nodes``.
+            GraphQLError: If the server rejects the mutation. The node is left as it was
+                before the call.
+            InvalidResponseError: If ``report_changes`` is ``True`` and the report in the
+                response is not valid. The node already holds the values from the response,
+                such as values allocated from a resource pool.
 
         """
-        result = self._update(
-            do_full_update=do_full_update,
-            timeout=timeout,
-            request_context=request_context,
-            priority=priority,
-            report_changes=report_changes,
-        )
-        return self._check_save_result(result=result, report_changes=report_changes)
-
-    def _update(
-        self,
-        timeout: int | None,
-        request_context: RequestContext | None,
-        priority: Priority | None,
-        report_changes: bool,
-        do_full_update: bool = False,
-    ) -> SaveResult | None:
         input_data = self._generate_input_data(exclude_unmodified=not do_full_update, request_context=request_context)
         mutation_query = self._generate_mutation_query(report_changes=report_changes)
         mutation_name = f"{self._schema.kind}Update"

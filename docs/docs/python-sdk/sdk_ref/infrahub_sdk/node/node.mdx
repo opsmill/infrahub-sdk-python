@@ -303,11 +303,6 @@ changed and return them. Defaults to ``False``.
 - DeleteResult | None: The nodes that the delete changed when ``report_changes`` is
 ``True``, otherwise ``None``.
 
-**Raises:**
-
-- `InvalidResponseError`: If ``report_changes`` is ``True`` and the server applied the
-delete but returned no ``affected_nodes``.
-
 </details>
 
 #### `save`
@@ -364,12 +359,6 @@ and which nodes it changed, and return them. Defaults to ``False``.
 
 - SaveResult | None: The outcome and the nodes that the mutation changed when
 ``report_changes`` is ``True``, otherwise ``None``.
-
-**Raises:**
-
-- `InvalidResponseError`: If ``report_changes`` is ``True`` and the server applied the
-mutation but returned no ``affected_nodes``. The node, the client store and the
-group context are updated before the error is raised.
 
 </details>
 
@@ -523,9 +512,6 @@ and which nodes it changed, and return them. Defaults to ``False``.
 **Raises:**
 
 - `ValueError`: If this is a file-object node and no file content has been set.
-- `InvalidResponseError`: If ``report_changes`` is ``True`` and the server applied the
-mutation but returned no ``affected_nodes``. The node's ID is set before the
-error is raised.
 
 </details>
 
@@ -585,8 +571,11 @@ and which nodes it changed, and return them. Defaults to ``False``.
 
 **Raises:**
 
-- `InvalidResponseError`: If ``report_changes`` is ``True`` and the server applied the
-mutation but returned no ``affected_nodes``.
+- `GraphQLError`: If the server rejects the mutation. The node is left as it was
+before the call.
+- `InvalidResponseError`: If ``report_changes`` is ``True`` and the report in the
+response is not valid. The node already holds the values from the response,
+such as values allocated from a resource pool.
 
 </details>
 
@@ -1001,11 +990,6 @@ changed and return them. Defaults to ``False``.
 - DeleteResult | None: The nodes that the delete changed when ``report_changes`` is
 ``True``, otherwise ``None``.
 
-**Raises:**
-
-- `InvalidResponseError`: If ``report_changes`` is ``True`` and the server applied the
-delete but returned no ``affected_nodes``.
-
 </details>
 
 #### `save`
@@ -1062,12 +1046,6 @@ and which nodes it changed, and return them. Defaults to ``False``.
 
 - SaveResult | None: The outcome and the nodes that the mutation changed when
 ``report_changes`` is ``True``, otherwise ``None``.
-
-**Raises:**
-
-- `InvalidResponseError`: If ``report_changes`` is ``True`` and the server applied the
-mutation but returned no ``affected_nodes``. The node, the client store and the
-group context are updated before the error is raised.
 
 </details>
 
@@ -1221,9 +1199,6 @@ and which nodes it changed, and return them. Defaults to ``False``.
 **Raises:**
 
 - `ValueError`: If this is a file-object node and no file content has been set.
-- `InvalidResponseError`: If ``report_changes`` is ``True`` and the server applied the
-mutation but returned no ``affected_nodes``. The node's ID is set before the
-error is raised.
 
 </details>
 
@@ -1283,8 +1258,11 @@ and which nodes it changed, and return them. Defaults to ``False``.
 
 **Raises:**
 
-- `InvalidResponseError`: If ``report_changes`` is ``True`` and the server applied the
-mutation but returned no ``affected_nodes``.
+- `GraphQLError`: If the server rejects the mutation. The node is left as it was
+before the call.
+- `InvalidResponseError`: If ``report_changes`` is ``True`` and the report in the
+response is not valid. The node already holds the values from the response,
+such as values allocated from a resource pool.
 
 </details>
 

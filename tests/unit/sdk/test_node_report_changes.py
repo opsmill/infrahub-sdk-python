@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 import ujson
 
-from infrahub_sdk.exceptions import Error, UndefinedError
+from infrahub_sdk.exceptions import InvalidResponseError, UndefinedError
 from infrahub_sdk.exceptions.base import graphql_default_message
 from infrahub_sdk.node import (
     AffectedNode,
@@ -368,7 +368,7 @@ async def test_save_with_report_changes_updates_group_context_and_store(
 
 
 @pytest.mark.parametrize("client_type", CLIENT_TYPES)
-async def test_save_with_null_affected_nodes_raises_after_applying_response(
+async def test_save_with_invalid_report_raises_invalid_response_error(
     httpx_mock: HTTPXMock, clients: BothClients, tag_schema: NodeSchemaAPI, client_type: str
 ) -> None:
     httpx_mock.add_response(
@@ -376,34 +376,19 @@ async def test_save_with_null_affected_nodes_raises_after_applying_response(
         url=GRAPHQL_URL,
         json={
             "data": {
-                "BuiltinTagCreate": {"ok": True, "object": {"id": TAG_ID}, "action": "CREATED", "affected_nodes": None}
+                "BuiltinTagCreate": {
+                    "ok": True,
+                    "object": {"id": TAG_ID},
+                    "action": "CREATED",
+                    "affected_nodes": [_affected_tag(action="RENAMED", display_label="red")],
+                }
             }
         },
     )
-    httpx_mock.add_response(
-        method="POST",
-        url=GRAPHQL_URL,
-        json={
-            "data": {
-                "BuiltinTagUpdate": {"ok": True, "object": {"id": TAG_ID}, "action": "UNCHANGED", "affected_nodes": []}
-            }
-        },
-    )
-    client = clients.standard if client_type == "standard" else clients.sync
     node = _build_node(clients=clients, client_type=client_type, schema=tag_schema, existing=False)
 
-    with pytest.raises(Error, match=r"mutation was applied"):
+    with pytest.raises(InvalidResponseError, match=r"invalid report"):
         await _call(node, "save", report_changes=True)
-
-    assert node.id == TAG_ID
-    assert client.store.get(key=TAG_ID, kind="BuiltinTag") is node
-
-    await _call(node, "save", report_changes=True)
-
-    sent_documents = _sent_documents(httpx_mock)
-    assert len(sent_documents) == 2
-    assert "BuiltinTagCreate(" in sent_documents[0]
-    assert "BuiltinTagUpdate(" in sent_documents[1]
 
 
 def _validation_error(field: str, mutation_name: str, column: int) -> dict[str, Any]:

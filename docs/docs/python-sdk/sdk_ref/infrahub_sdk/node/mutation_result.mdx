@@ -20,8 +20,12 @@ A node that a mutation created, updated or deleted.
 - `id`: The ID of the node.
 - `kind`: The kind of the node.
 - `action`: What the mutation did to the node.
-- `display_label`: The display label of the node.
-- `hfid`: The human-friendly ID of the node, when its schema defines one.
+- `display_label`: The display label of the node. ``None`` when the server
+recorded the placeholder ``n/a`` as the label, or when only a group membership
+change names the node and it is not the node that the mutation saved or deleted.
+- `hfid`: The human-friendly ID of the node. ``None`` when the server
+recorded no human-friendly ID for the node, or when only a group membership change
+names the node and it is not the node that the mutation saved or deleted.
 
 ### `MutationResult`
 

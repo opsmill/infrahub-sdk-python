@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 from enum import Enum
-from typing import Any
+from typing import Any, TypeVar
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from ..exceptions import InvalidResponseError
 
@@ -26,8 +26,12 @@ class AffectedNode(BaseModel):
         id (str): The ID of the node.
         kind (str): The kind of the node.
         action (NodeMutationAction): What the mutation did to the node.
-        display_label (str | None): The display label of the node.
-        hfid (list[str] | None): The human-friendly ID of the node, when its schema defines one.
+        display_label (str | None): The display label of the node. ``None`` when the server
+            recorded the placeholder ``n/a`` as the label, or when only a group membership
+            change names the node and it is not the node that the mutation saved or deleted.
+        hfid (list[str] | None): The human-friendly ID of the node. ``None`` when the server
+            recorded no human-friendly ID for the node, or when only a group membership change
+            names the node and it is not the node that the mutation saved or deleted.
 
     """
 
@@ -64,6 +68,9 @@ class DeleteResult(MutationResult):
     """What a delete changed."""
 
 
+_ReportT = TypeVar("_ReportT", SaveResult, DeleteResult)
+
+
 def _save_report_query() -> dict[str, Any]:
     return {"action": None, "affected_nodes": dict.fromkeys(AFFECTED_NODE_FIELDS)}
 
@@ -72,22 +79,20 @@ def _delete_report_query() -> dict[str, Any]:
     return {"affected_nodes": dict.fromkeys(AFFECTED_NODE_FIELDS)}
 
 
-def _save_result_from_payload(payload: dict[str, Any]) -> SaveResult | None:
-    """Return None when the payload holds no affected_nodes."""
-    if payload.get("affected_nodes") is None:
-        return None
-    return SaveResult(outcome=payload["action"], affected_nodes=payload["affected_nodes"])
+def _parse_report(model: type[_ReportT], data: dict[str, Any]) -> _ReportT:
+    try:
+        return model.model_validate(data)
+    except ValidationError as exc:
+        raise InvalidResponseError(
+            f"The server returned an invalid report of what the mutation changed: {exc}"
+        ) from exc
 
 
-def _delete_result_from_payload(payload: dict[str, Any]) -> DeleteResult | None:
-    """Return None when the payload holds no affected_nodes."""
-    if payload.get("affected_nodes") is None:
-        return None
-    return DeleteResult(affected_nodes=payload["affected_nodes"])
-
-
-def _unreported_mutation_error(kind: str, node_id: str | None) -> InvalidResponseError:
-    return InvalidResponseError(
-        f"The mutation was applied to {kind} {node_id}, but the server returned no affected_nodes,"
-        " so the SDK cannot report what the mutation changed."
+def _save_result_from_payload(payload: dict[str, Any]) -> SaveResult:
+    return _parse_report(
+        SaveResult, {"outcome": payload.get("action"), "affected_nodes": payload.get("affected_nodes")}
     )
+
+
+def _delete_result_from_payload(payload: dict[str, Any]) -> DeleteResult:
+    return _parse_report(DeleteResult, {"affected_nodes": payload.get("affected_nodes")})
