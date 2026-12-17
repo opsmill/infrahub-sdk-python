@@ -409,8 +409,7 @@ The SDK does not remove the deleted nodes from the client store.
 
 ### Errors
 
-- An Infrahub server older than 1.13.0 rejects a request with `report_changes=True` before it changes any data. The SDK does not check the server version: it raises the GraphQL validation error that the server returns, which names the `action` or `affected_nodes` field that the server does not know.
-- When the server applies the mutation but returns no `affected_nodes` list, the SDK raises `InvalidResponseError`, whose message says that the mutation was applied. Before it raises the error, `save` updates the node, its ID, the client store and the group context as it does without `report_changes`. So if you call `save` again on the same node, the SDK updates the node instead of creating it a second time.
+An Infrahub server older than 1.13.0 rejects a request with `report_changes=True` before it changes any data. The SDK does not check the server version: it raises the GraphQL validation error that the server returns, which names the `action` or `affected_nodes` field that the server does not know.
 
 ### Known limitations
 
