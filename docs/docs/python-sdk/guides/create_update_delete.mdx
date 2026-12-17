@@ -309,9 +309,9 @@ We first have to create the node in memory, then use the `save` method on the no
 
 ## Reporting what a mutation changed
 
-When you pass `report_changes=True` to `save`, `create`, `update` or `delete`, the method returns the nodes that the mutation changed in Infrahub. You can use this report, for example, to log what a sync run created, updated or deleted, or to detect that a run changed nothing.
+When you pass `report_changes=True` to `save`, `create`, `update` or `delete`, the method returns the nodes that the mutation changed in Infrahub. You can use this report, for example, to log what a synchronization script created, updated or deleted, or to detect that a run of the script changed nothing.
 
-`report_changes` requires Infrahub 1.13.0 or later. It is a keyword-only argument and defaults to `False`. With `report_changes=False`, the SDK sends the same request as before and the method returns `None`.
+`report_changes` requires Infrahub 1.13.0 or later. It is a keyword-only argument and defaults to `False`. Without `report_changes`, the SDK does not request the new fields and the method returns `None`.
 
 ### Reading the result of a save
 
@@ -325,7 +325,10 @@ Each `AffectedNode` holds:
 - `id` and `kind` of the node;
 - `action`: `CREATED`, `UPDATED` or `DELETED`;
 - `display_label`: the display label of the node, or `None`;
-- `hfid`: the human-friendly ID of the node, or `None` when its schema defines none.
+- `hfid`: the human-friendly ID of the node, or `None` in these cases:
+  - the schema of the node defines no human-friendly ID;
+  - the node is listed only because its group membership changed;
+  - Infrahub could not load the labels of the node, for example for a node that a cascade delete removed.
 
 <Tabs groupId="async-sync">
   <TabItem value="Async" default>
@@ -399,17 +402,19 @@ A peer is listed only when its schema declares the relationship back to the dele
 
 The SDK does not remove the deleted nodes from the client store.
 
-### How the report behaves
+### Size, order and timing of the report
 
 - The `affected_nodes` list has no size limit. A large cascade delete returns a long list, without pagination.
 - The order of the entries in `affected_nodes` is not guaranteed. Compare lists as sets.
-- The report holds only the changes that the mutation itself makes. Changes that Infrahub makes later, in asynchronous work, are not reported. Examples are computed attributes, display labels and human-friendly IDs that Infrahub recalculates on related nodes, and the values that a profile refresh applies to other nodes.
-- A save of a node with no local changes still sends the node to the server. So the report shows which nodes a sync run changed, but it does not make the run faster.
+- The report holds only the changes that the mutation itself makes. Changes that Infrahub makes later, in background tasks, are not reported. Examples are computed attributes, display labels and human-friendly IDs that Infrahub recalculates on related nodes, and the values that a Profile refresh applies to other nodes.
+- A save of a node with no local changes still sends the node to the server. So the report shows which nodes a synchronization script changed, but it does not make the script faster.
 - A node listed only because its group membership changed has `display_label` and `hfid` set to `None`.
 
 ### Errors
 
-An Infrahub server older than 1.13.0 rejects a request with `report_changes=True` before it changes any data. The SDK does not check the server version: it raises the GraphQL validation error that the server returns, which names the `action` or `affected_nodes` field that the server does not know.
+An Infrahub server older than 1.13.0 rejects a request with `report_changes=True` before it changes any data. The SDK does not check the server version: it raises a `GraphQLError`, specifically an `UndefinedError`, whose message names the `action` or `affected_nodes` field that the server does not know.
+
+When the report in a response is not valid, the method raises an `InvalidResponseError`. Infrahub has already applied the mutation at that point, and `save` does not add the node to the client store.
 
 ### Known limitations
 

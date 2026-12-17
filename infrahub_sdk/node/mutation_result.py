@@ -29,9 +29,11 @@ class AffectedNode(BaseModel):
         display_label (str | None): The display label of the node. ``None`` when the server
             recorded the placeholder ``n/a`` as the label, or when only a group membership
             change names the node and it is not the node that the mutation saved or deleted.
-        hfid (list[str] | None): The human-friendly ID of the node. ``None`` when the server
-            recorded no human-friendly ID for the node, or when only a group membership change
-            names the node and it is not the node that the mutation saved or deleted.
+        hfid (list[str] | None): The human-friendly ID of the node. ``None`` when the schema of
+            the node defines no human-friendly ID, when only a group membership change names the
+            node and it is not the node that the mutation saved or deleted, or when the server
+            could not load the labels of the node, for example for a node that a cascade delete
+            removed.
 
     """
 

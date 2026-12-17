@@ -146,7 +146,7 @@ if __name__ == "__main__":
 
 ## Reporting what each save changed
 
-To find out what each save in a batch changed, pass `report_changes=True` to `batch.add`. The batch passes the argument to each `save`, and `execute()` returns the node with the `SaveResult` of its save. This requires Infrahub 1.13.0 or later.
+To find out what each save in a batch changed, pass `report_changes=True` to `batch.add`. The batch passes the argument to each `save`, and `execute()` yields a `(node, result)` pair for each save, where `result` is the `SaveResult` of that save. This requires Infrahub 1.13.0 or later.
 
 ```python
 import asyncio
