@@ -63,6 +63,39 @@ More information about Python Protocols can be found [here](https://typing.pytho
 
 :::
 
+### Reading an optional attribute
+
+An artifact check records which object Infrahub tried to generate a file for.
+The target ID is available even if generation failed before the file existed.
+Checks from before the upgrade can have an empty `target_id`, so both protocols type its value as `str | None`.
+
+<Tabs groupId="client">
+  <TabItem value="async" label="Async">
+
+```python
+from infrahub_sdk.protocols import CoreArtifactCheck
+
+check = await client.get(kind=CoreArtifactCheck, id=check_id)
+target_id: str | None = check.target_id.value
+```
+
+  </TabItem>
+  <TabItem value="sync" label="Sync">
+
+```python
+from infrahub_sdk.protocols import CoreArtifactCheckSync
+
+check = client.get(kind=CoreArtifactCheckSync, id=check_id)
+target_id: str | None = check.target_id.value
+```
+
+  </TabItem>
+</Tabs>
+
+For an older check, use `check.artifact_id.value` to look up the artifact's object if the artifact still exists.
+If a failed or unfinished check has neither ID, run the artifact checks for its definition again before retrying.
+Two objects can share the same display name.
+
 ## Generating custom protocols based on your schema
 
 You can generate Python Protocols for your own models using the `infrahubctl protocols` command. This supports both synchronous and asynchronous Python code.

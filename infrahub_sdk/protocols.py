@@ -396,6 +396,7 @@ class CoreArtifactCheck(CoreCheck):
     origin: String
     severity: String
     storage_id: StringOptional
+    target_id: StringOptional
     member_of_groups: RelationshipManager[CoreGroup]
     subscriber_of_groups: RelationshipManager[CoreGroup]
     validator: RelationshipAttribute[CoreValidator]
@@ -1543,6 +1544,7 @@ class CoreArtifactCheckSync(CoreCheckSync):
     origin: String
     severity: String
     storage_id: StringOptional
+    target_id: StringOptional
     member_of_groups: RelationshipManagerSync[CoreGroupSync]
     subscriber_of_groups: RelationshipManagerSync[CoreGroupSync]
     validator: RelationshipAttributeSync[CoreValidatorSync]
