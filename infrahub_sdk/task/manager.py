@@ -280,19 +280,20 @@ class InfrahubTaskManager(InfraHubTaskManagerBase):
             await asyncio.sleep(interval)
         raise TaskNotCompletedError(id=id, message=f"Task {id} did not complete in {timeout} seconds")
 
-    async def retry(self, id: str) -> str:
-        """Retry a settled task by replaying it as a new, independent task.
+    async def retry(self, id: str) -> str | None:
+        """Request a retry of a task that offers the retry action.
 
         Args:
             id: The id of the task to retry.
 
         Returns:
-            The id of the new task created by the retry.
+            The new task ID, or None if the server accepted the retry without returning a task.
 
         """
         query = Mutation(mutation="InfrahubTaskRetry", input_data={"data": {"id": id}}, query=MUTATION_TASK_QUERY)
         response = await self.client.execute_graphql(query=query.render(), tracker="mutation-task-retry")
-        return response["InfrahubTaskRetry"]["task"]["id"]
+        task = response["InfrahubTaskRetry"]["task"]
+        return task["id"] if task is not None else None
 
     async def cancel(self, id: str) -> bool:
         """Cancel an in-flight task, stopping any remaining retries.
@@ -591,19 +592,20 @@ class InfrahubTaskManagerSync(InfraHubTaskManagerBase):
             time.sleep(interval)
         raise TaskNotCompletedError(id=id, message=f"Task {id} did not complete in {timeout} seconds")
 
-    def retry(self, id: str) -> str:
-        """Retry a settled task by replaying it as a new, independent task.
+    def retry(self, id: str) -> str | None:
+        """Request a retry of a task that offers the retry action.
 
         Args:
             id: The id of the task to retry.
 
         Returns:
-            The id of the new task created by the retry.
+            The new task ID, or None if the server accepted the retry without returning a task.
 
         """
         query = Mutation(mutation="InfrahubTaskRetry", input_data={"data": {"id": id}}, query=MUTATION_TASK_QUERY)
         response = self.client.execute_graphql(query=query.render(), tracker="mutation-task-retry")
-        return response["InfrahubTaskRetry"]["task"]["id"]
+        task = response["InfrahubTaskRetry"]["task"]
+        return task["id"] if task is not None else None
 
     def cancel(self, id: str) -> bool:
         """Cancel an in-flight task, stopping any remaining retries.
