@@ -2418,7 +2418,7 @@ async def test_node_extract_related_node(
     mock_schema_query_01: HTTPXMock,
     clients: BothClients,
     location_schema: NodeSchemaAPI,
-    location_data01: dict[str, Any],
+    location_data01: dict[str, dict[str, object]],
     client_type: str,
 ) -> None:
     httpx_mock.add_response(
