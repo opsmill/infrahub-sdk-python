@@ -806,6 +806,7 @@ class CoreNumberPoolRange(CoreWeightedPoolResource):
 
 class CoreObjectPermission(CoreBasePermission):
     action: String
+    applies_to: String
     decision: Integer
     description: StringOptional
     identifier: StringOptional
@@ -1952,6 +1953,7 @@ class CoreNumberPoolRangeSync(CoreWeightedPoolResourceSync):
 
 class CoreObjectPermissionSync(CoreBasePermissionSync):
     action: String
+    applies_to: String
     decision: Integer
     description: StringOptional
     identifier: StringOptional
