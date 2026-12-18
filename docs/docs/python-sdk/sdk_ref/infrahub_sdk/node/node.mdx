@@ -524,6 +524,7 @@ and which nodes it changed, and return them. Defaults to ``False``.
 **Raises:**
 
 - `ValueError`: If this is a file-object node and no file content has been set.
+- `GraphQLError`: If the server refuses the mutation.
 - `InvalidResponseError`: If ``report_changes`` is ``True`` and the report in the
 response is not valid. The server already applied the mutation, and the node
 already holds the ID and the values from the response.
@@ -591,6 +592,10 @@ before the call.
 - `InvalidResponseError`: If ``report_changes`` is ``True`` and the report in the
 response is not valid. The node already holds the values from the response,
 such as values allocated from a resource pool.
+
+**Raises:**
+
+- `GraphQLError`: If the server refuses the mutation.
 
 </details>
 
@@ -1226,6 +1231,7 @@ and which nodes it changed, and return them. Defaults to ``False``.
 **Raises:**
 
 - `ValueError`: If this is a file-object node and no file content has been set.
+- `GraphQLError`: If the server refuses the mutation.
 - `InvalidResponseError`: If ``report_changes`` is ``True`` and the report in the
 response is not valid. The server already applied the mutation, and the node
 already holds the ID and the values from the response.
@@ -1293,6 +1299,10 @@ before the call.
 - `InvalidResponseError`: If ``report_changes`` is ``True`` and the report in the
 response is not valid. The node already holds the values from the response,
 such as values allocated from a resource pool.
+
+**Raises:**
+
+- `GraphQLError`: If the server refuses the mutation.
 
 </details>
 
