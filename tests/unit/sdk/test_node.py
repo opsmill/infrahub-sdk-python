@@ -2413,6 +2413,31 @@ async def test_node_extract(
 
 
 @pytest.mark.parametrize("client_type", client_types)
+async def test_node_extract_related_node(
+    httpx_mock: HTTPXMock,
+    mock_schema_query_01: HTTPXMock,
+    clients: BothClients,
+    location_schema: NodeSchemaAPI,
+    location_data01: dict[str, Any],
+    client_type: str,
+) -> None:
+    httpx_mock.add_response(
+        method="POST",
+        json={"data": {"BuiltinTag": {"count": 1, "edges": [location_data01["node"]["primary_tag"]]}}},
+        match_headers={"X-Infrahub-Tracker": "query-builtintag-page1"},
+        is_reusable=True,
+    )
+    params = {"name": "name__value", "tag": "primary_tag__display_label"}
+
+    if client_type == "standard":
+        node = InfrahubNode(client=clients.standard, schema=location_schema, data=location_data01)
+        assert await node.extract(params=params) == {"name": "DFW", "tag": "red"}
+    else:
+        node_sync = InfrahubNodeSync(client=clients.sync, schema=location_schema, data=location_data01)
+        assert node_sync.extract(params=params) == {"name": "DFW", "tag": "red"}
+
+
+@pytest.mark.parametrize("client_type", client_types)
 async def test_read_only_attr(
     client: InfrahubClient,
     address_schema: NodeSchemaAPI,
