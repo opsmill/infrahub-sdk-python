@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from infrahub_sdk.exceptions import GraphQLError
 from infrahub_sdk.node import InfrahubNode, InfrahubNodeSync
 
 if TYPE_CHECKING:
@@ -128,7 +129,6 @@ async def test_cleared_peer_becomes_null_peer(
 class SaveCase:
     name: str
     data: dict[str, Any]
-    server_takes_objects: bool | None
     expected_in_query: str
     expected_not_in_query: str
 
@@ -137,41 +137,23 @@ SAVE_CASES = [
     SaveCase(
         name="attributes-only",
         data=LOCATION,
-        server_takes_objects=None,
         expected_in_query='value: "JFK1"',
         expected_not_in_query="peer",
     ),
     SaveCase(
         name="peer-to-a-server-that-takes-lists",
         data={**LOCATION, "primary_tag": {"id": "p1"}},
-        server_takes_objects=False,
         expected_in_query='primary_tag: {\n                id: "p1"',
         expected_not_in_query="peer",
-    ),
-    SaveCase(
-        name="peer-to-a-server-that-takes-objects",
-        data={**LOCATION, "primary_tag": {"id": "p1"}},
-        server_takes_objects=True,
-        expected_in_query='primary_tag: {\n                peer: {\n                    id: "p1"',
-        expected_not_in_query="field_owners",
     ),
 ]
 
 
 @pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in SAVE_CASES])
 @pytest.mark.parametrize("client_type", client_types)
-async def test_save_asks_the_server_only_for_relationships(
+async def test_save_sends_the_current_input_first(
     httpx_mock: HTTPXMock, clients: BothClients, location_schema: NodeSchemaAPI, client_type: str, case: SaveCase
 ) -> None:
-    if case.server_takes_objects is not None:
-        members_kind = "INPUT_OBJECT" if case.server_takes_objects else "LIST"
-        httpx_mock.add_response(
-            method="POST",
-            json={
-                "data": {"relationship_input": {"inputFields": [{"name": "members", "type": {"kind": members_kind}}]}}
-            },
-            match_headers={"X-Infrahub-Tracker": "query-relationship-input"},
-        )
     httpx_mock.add_response(
         method="POST",
         json={"data": {"BuiltinLocationCreate": {"ok": True, "object": {"id": "llllllll"}}}},
@@ -185,7 +167,122 @@ async def test_save_asks_the_server_only_for_relationships(
         node.save()
 
     requests = httpx_mock.get_requests()
-    assert len(requests) == (1 if case.server_takes_objects is None else 2)
-    mutation = json.loads(requests[-1].content)["query"]
+    assert len(requests) == 1
+    mutation = json.loads(requests[0].content)["query"]
     assert case.expected_in_query in mutation
     assert case.expected_not_in_query not in mutation
+
+
+CREATE_TRACKER = {"X-Infrahub-Tracker": "mutation-builtinlocation-create"}
+QUESTION_TRACKER = {"X-Infrahub-Tracker": "query-relationship-input"}
+CREATED = {"data": {"BuiltinLocationCreate": {"ok": True, "object": {"id": "llllllll"}}}}
+# A server refuses a document when it validates it, before it runs it, so these errors have no path.
+DOCUMENT_REFUSED = {"errors": [{"message": "Field 'id' is not defined by type 'RelationshipOneInput'."}]}
+
+
+def _server_answer(takes_objects: bool) -> dict[str, Any]:
+    members_kind = "INPUT_OBJECT" if takes_objects else "LIST"
+    return {"data": {"relationship_input": {"inputFields": [{"name": "members", "type": {"kind": members_kind}}]}}}
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_save_sends_objects_after_the_server_refuses_lists(
+    httpx_mock: HTTPXMock, clients: BothClients, location_schema: NodeSchemaAPI, client_type: str
+) -> None:
+    httpx_mock.add_response(method="POST", json=DOCUMENT_REFUSED, match_headers=CREATE_TRACKER)
+    httpx_mock.add_response(method="POST", json=_server_answer(takes_objects=True), match_headers=QUESTION_TRACKER)
+    httpx_mock.add_response(method="POST", json=CREATED, match_headers=CREATE_TRACKER)
+    httpx_mock.add_response(method="POST", json=CREATED, match_headers=CREATE_TRACKER)
+
+    for _ in range(2):
+        node = _build_location(clients, client_type, location_schema, {**LOCATION, "primary_tag": {"id": "p1"}})
+        if isinstance(node, InfrahubNode):
+            await node.save()
+        else:
+            node.save()
+
+    requests = httpx_mock.get_requests()
+    # The client keeps the answer, so the second node sends the object form at once.
+    assert [request.headers["X-Infrahub-Tracker"] for request in requests] == [
+        "mutation-builtinlocation-create",
+        "query-relationship-input",
+        "mutation-builtinlocation-create",
+        "mutation-builtinlocation-create",
+    ]
+    queries = [json.loads(request.content)["query"] for request in requests]
+    assert 'primary_tag: {\n                id: "p1"' in queries[0]
+    for query in queries[2:]:
+        assert 'primary_tag: {\n                peer: {\n                    id: "p1"' in query
+
+
+@dataclass
+class RefusedSaveCase:
+    name: str
+    error: dict[str, Any]
+    server_answer: dict[str, Any] | None
+    expected_trackers: list[str]
+
+
+REFUSED_SAVE_CASES = [
+    RefusedSaveCase(
+        name="error-while-the-mutation-runs",
+        error={"errors": [{"message": "An object already exist with this value", "path": ["BuiltinLocationCreate"]}]},
+        server_answer=None,
+        expected_trackers=["mutation-builtinlocation-create"],
+    ),
+    RefusedSaveCase(
+        name="document-refused-by-a-server-that-takes-lists",
+        error=DOCUMENT_REFUSED,
+        server_answer=_server_answer(takes_objects=False),
+        expected_trackers=["mutation-builtinlocation-create", "query-relationship-input"],
+    ),
+    RefusedSaveCase(
+        name="document-refused-and-the-question-refused",
+        error=DOCUMENT_REFUSED,
+        server_answer={"errors": [{"message": "Introspection is not allowed"}]},
+        expected_trackers=["mutation-builtinlocation-create", "query-relationship-input"],
+    ),
+]
+
+
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in REFUSED_SAVE_CASES])
+@pytest.mark.parametrize("client_type", client_types)
+async def test_save_raises_an_unrelated_graphql_error(
+    httpx_mock: HTTPXMock,
+    clients: BothClients,
+    location_schema: NodeSchemaAPI,
+    client_type: str,
+    case: RefusedSaveCase,
+) -> None:
+    httpx_mock.add_response(method="POST", json=case.error, match_headers=CREATE_TRACKER)
+    if case.server_answer is not None:
+        httpx_mock.add_response(method="POST", json=case.server_answer, match_headers=QUESTION_TRACKER)
+
+    node = _build_location(clients, client_type, location_schema, {**LOCATION, "primary_tag": {"id": "p1"}})
+    with pytest.raises(GraphQLError) as exc_info:
+        if isinstance(node, InfrahubNode):
+            await node.save()
+        else:
+            node.save()
+
+    assert exc_info.value.errors == case.error["errors"]
+    assert [request.headers["X-Infrahub-Tracker"] for request in httpx_mock.get_requests()] == case.expected_trackers
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_save_without_owners_sends_only_the_mutation(
+    httpx_mock: HTTPXMock, clients: BothClients, location_schema: NodeSchemaAPI, client_type: str
+) -> None:
+    httpx_mock.add_response(
+        method="POST",
+        json={"data": {"BuiltinLocationCreate": {"ok": True, "object": {"id": "llllllll"}}}},
+        match_headers={"X-Infrahub-Tracker": "mutation-builtinlocation-create"},
+    )
+
+    node = _build_location(clients, client_type, location_schema, {**LOCATION, "primary_tag": {"id": "p1"}})
+    if isinstance(node, InfrahubNode):
+        await node.save()
+    else:
+        node.save()
+
+    assert len(httpx_mock.get_requests()) == 1
