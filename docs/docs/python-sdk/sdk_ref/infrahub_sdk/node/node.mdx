@@ -264,6 +264,27 @@ from ``source.name`` when ``name`` is omitted.
 delete(self, timeout: int | None = None, request_context: RequestContext | None = None, priority: Priority | None = None) -> None
 ```
 
+<details>
+<summary>Show 3 other overloads</summary>
+
+#### `delete`
+
+```python
+delete(self, timeout: int | None = None, request_context: RequestContext | None = None, priority: Priority | None = None) -> DeleteResult
+```
+
+#### `delete`
+
+```python
+delete(self, timeout: int | None = None, request_context: RequestContext | None = None, priority: Priority | None = None) -> DeleteResult | None
+```
+
+#### `delete`
+
+```python
+delete(self, timeout: int | None = None, request_context: RequestContext | None = None, priority: Priority | None = None) -> DeleteResult | None
+```
+
 Delete this node on the backend.
 
 **Args:**
@@ -274,11 +295,46 @@ GraphQL API. Specified in seconds.
 to the mutation. When omitted, the client's request context is used.
 - `priority`: Per-request priority emitted as the X-Priority header,
 overriding the client default for this request only.
+- `report_changes`: When ``True``, ask the server which nodes the delete
+changed and return them. Defaults to ``False``.
+
+**Returns:**
+
+- DeleteResult | None: The nodes that the delete changed when ``report_changes`` is
+``True``, otherwise ``None``.
+
+**Raises:**
+
+- `InvalidResponseError`: If ``report_changes`` is ``True`` and the report in the
+response is not valid. The server already deleted the node.
+
+</details>
 
 #### `save`
 
 ```python
 save(self, allow_upsert: bool = False, update_group_context: bool | None = None, timeout: int | None = None, request_context: RequestContext | None = None, priority: Priority | None = None) -> None
+```
+
+<details>
+<summary>Show 3 other overloads</summary>
+
+#### `save`
+
+```python
+save(self, allow_upsert: bool = False, update_group_context: bool | None = None, timeout: int | None = None, request_context: RequestContext | None = None, priority: Priority | None = None) -> SaveResult
+```
+
+#### `save`
+
+```python
+save(self, allow_upsert: bool = False, update_group_context: bool | None = None, timeout: int | None = None, request_context: RequestContext | None = None, priority: Priority | None = None) -> SaveResult | None
+```
+
+#### `save`
+
+```python
+save(self, allow_upsert: bool = False, update_group_context: bool | None = None, timeout: int | None = None, request_context: RequestContext | None = None, priority: Priority | None = None) -> SaveResult | None
 ```
 
 Persist this node to the backend, creating or updating it as appropriate.
@@ -301,6 +357,21 @@ GraphQL API. Specified in seconds.
 to the mutation. When omitted, the client's request context is used.
 - `priority`: Per-request priority emitted as the X-Priority header,
 overriding the client default for this request only.
+- `report_changes`: When ``True``, ask the server what the mutation did
+and which nodes it changed, and return them. Defaults to ``False``.
+
+**Returns:**
+
+- SaveResult | None: The outcome and the nodes that the mutation changed when
+``report_changes`` is ``True``, otherwise ``None``.
+
+**Raises:**
+
+- `InvalidResponseError`: If ``report_changes`` is ``True`` and the report in the
+response is not valid. The server already applied the mutation, but the node
+is not added to the client store or to the group context.
+
+</details>
 
 #### `generate_query_data`
 
@@ -401,6 +472,27 @@ the listed peers, leaving every other field untouched.
 create(self, allow_upsert: bool = False, timeout: int | None = None, request_context: RequestContext | None = None, priority: Priority | None = None) -> None
 ```
 
+<details>
+<summary>Show 3 other overloads</summary>
+
+#### `create`
+
+```python
+create(self, allow_upsert: bool = False, timeout: int | None = None, request_context: RequestContext | None = None, priority: Priority | None = None) -> SaveResult
+```
+
+#### `create`
+
+```python
+create(self, allow_upsert: bool = False, timeout: int | None = None, request_context: RequestContext | None = None, priority: Priority | None = None) -> SaveResult | None
+```
+
+#### `create`
+
+```python
+create(self, allow_upsert: bool = False, timeout: int | None = None, request_context: RequestContext | None = None, priority: Priority | None = None) -> SaveResult | None
+```
+
 Create this node on the backend.
 
 For nodes inheriting from ``CoreFileObject``, the file content set with
@@ -420,15 +512,48 @@ GraphQL API. Specified in seconds.
 to the mutation. When omitted, the client's request context is used.
 - `priority`: Per-request priority emitted as the X-Priority header,
 overriding the client default for this request only.
+- `report_changes`: When ``True``, ask the server what the mutation did
+and which nodes it changed, and return them. Defaults to ``False``.
+
+**Returns:**
+
+- SaveResult | None: The outcome and the nodes that the mutation changed when
+``report_changes`` is ``True``, otherwise ``None``.
 
 **Raises:**
 
 - `ValueError`: If this is a file-object node and no file content has been set.
+- `InvalidResponseError`: If ``report_changes`` is ``True`` and the report in the
+response is not valid. The server already applied the mutation, and the node
+already holds the ID and the values from the response.
+
+</details>
 
 #### `update`
 
 ```python
 update(self, do_full_update: bool = False, timeout: int | None = None, request_context: RequestContext | None = None, priority: Priority | None = None) -> None
+```
+
+<details>
+<summary>Show 3 other overloads</summary>
+
+#### `update`
+
+```python
+update(self, do_full_update: bool = False, timeout: int | None = None, request_context: RequestContext | None = None, priority: Priority | None = None) -> SaveResult
+```
+
+#### `update`
+
+```python
+update(self, do_full_update: bool = False, timeout: int | None = None, request_context: RequestContext | None = None, priority: Priority | None = None) -> SaveResult | None
+```
+
+#### `update`
+
+```python
+update(self, do_full_update: bool = False, timeout: int | None = None, request_context: RequestContext | None = None, priority: Priority | None = None) -> SaveResult | None
 ```
 
 Update this node on the backend.
@@ -450,6 +575,23 @@ GraphQL API. Specified in seconds.
 to the mutation. When omitted, the client's request context is used.
 - `priority`: Per-request priority emitted as the X-Priority header,
 overriding the client default for this request only.
+- `report_changes`: When ``True``, ask the server what the mutation did
+and which nodes it changed, and return them. Defaults to ``False``.
+
+**Returns:**
+
+- SaveResult | None: The outcome and the nodes that the mutation changed when
+``report_changes`` is ``True``, otherwise ``None``.
+
+**Raises:**
+
+- `GraphQLError`: If the server rejects the mutation. The node is left as it was
+before the call.
+- `InvalidResponseError`: If ``report_changes`` is ``True`` and the report in the
+response is not valid. The node already holds the values from the response,
+such as values allocated from a resource pool.
+
+</details>
 
 #### `get_pool_allocated_resources`
 
@@ -823,6 +965,27 @@ from ``source.name`` when ``name`` is omitted.
 delete(self, timeout: int | None = None, request_context: RequestContext | None = None, priority: Priority | None = None) -> None
 ```
 
+<details>
+<summary>Show 3 other overloads</summary>
+
+#### `delete`
+
+```python
+delete(self, timeout: int | None = None, request_context: RequestContext | None = None, priority: Priority | None = None) -> DeleteResult
+```
+
+#### `delete`
+
+```python
+delete(self, timeout: int | None = None, request_context: RequestContext | None = None, priority: Priority | None = None) -> DeleteResult | None
+```
+
+#### `delete`
+
+```python
+delete(self, timeout: int | None = None, request_context: RequestContext | None = None, priority: Priority | None = None) -> DeleteResult | None
+```
+
 Delete this node on the backend.
 
 **Args:**
@@ -833,11 +996,46 @@ GraphQL API. Specified in seconds.
 to the mutation. When omitted, the client's request context is used.
 - `priority`: Per-request priority emitted as the X-Priority header,
 overriding the client default for this request only.
+- `report_changes`: When ``True``, ask the server which nodes the delete
+changed and return them. Defaults to ``False``.
+
+**Returns:**
+
+- DeleteResult | None: The nodes that the delete changed when ``report_changes`` is
+``True``, otherwise ``None``.
+
+**Raises:**
+
+- `InvalidResponseError`: If ``report_changes`` is ``True`` and the report in the
+response is not valid. The server already deleted the node.
+
+</details>
 
 #### `save`
 
 ```python
 save(self, allow_upsert: bool = False, update_group_context: bool | None = None, timeout: int | None = None, request_context: RequestContext | None = None, priority: Priority | None = None) -> None
+```
+
+<details>
+<summary>Show 3 other overloads</summary>
+
+#### `save`
+
+```python
+save(self, allow_upsert: bool = False, update_group_context: bool | None = None, timeout: int | None = None, request_context: RequestContext | None = None, priority: Priority | None = None) -> SaveResult
+```
+
+#### `save`
+
+```python
+save(self, allow_upsert: bool = False, update_group_context: bool | None = None, timeout: int | None = None, request_context: RequestContext | None = None, priority: Priority | None = None) -> SaveResult | None
+```
+
+#### `save`
+
+```python
+save(self, allow_upsert: bool = False, update_group_context: bool | None = None, timeout: int | None = None, request_context: RequestContext | None = None, priority: Priority | None = None) -> SaveResult | None
 ```
 
 Persist this node to the backend, creating or updating it as appropriate.
@@ -860,6 +1058,21 @@ GraphQL API. Specified in seconds.
 to the mutation. When omitted, the client's request context is used.
 - `priority`: Per-request priority emitted as the X-Priority header,
 overriding the client default for this request only.
+- `report_changes`: When ``True``, ask the server what the mutation did
+and which nodes it changed, and return them. Defaults to ``False``.
+
+**Returns:**
+
+- SaveResult | None: The outcome and the nodes that the mutation changed when
+``report_changes`` is ``True``, otherwise ``None``.
+
+**Raises:**
+
+- `InvalidResponseError`: If ``report_changes`` is ``True`` and the report in the
+response is not valid. The server already applied the mutation, but the node
+is not added to the client store or to the group context.
+
+</details>
 
 #### `generate_query_data`
 
@@ -960,6 +1173,27 @@ the listed peers, leaving every other field untouched.
 create(self, allow_upsert: bool = False, timeout: int | None = None, request_context: RequestContext | None = None, priority: Priority | None = None) -> None
 ```
 
+<details>
+<summary>Show 3 other overloads</summary>
+
+#### `create`
+
+```python
+create(self, allow_upsert: bool = False, timeout: int | None = None, request_context: RequestContext | None = None, priority: Priority | None = None) -> SaveResult
+```
+
+#### `create`
+
+```python
+create(self, allow_upsert: bool = False, timeout: int | None = None, request_context: RequestContext | None = None, priority: Priority | None = None) -> SaveResult | None
+```
+
+#### `create`
+
+```python
+create(self, allow_upsert: bool = False, timeout: int | None = None, request_context: RequestContext | None = None, priority: Priority | None = None) -> SaveResult | None
+```
+
 Create this node on the backend.
 
 For nodes inheriting from ``CoreFileObject``, the file content set with
@@ -979,15 +1213,48 @@ GraphQL API. Specified in seconds.
 to the mutation. When omitted, the client's request context is used.
 - `priority`: Per-request priority emitted as the X-Priority header,
 overriding the client default for this request only.
+- `report_changes`: When ``True``, ask the server what the mutation did
+and which nodes it changed, and return them. Defaults to ``False``.
+
+**Returns:**
+
+- SaveResult | None: The outcome and the nodes that the mutation changed when
+``report_changes`` is ``True``, otherwise ``None``.
 
 **Raises:**
 
 - `ValueError`: If this is a file-object node and no file content has been set.
+- `InvalidResponseError`: If ``report_changes`` is ``True`` and the report in the
+response is not valid. The server already applied the mutation, and the node
+already holds the ID and the values from the response.
+
+</details>
 
 #### `update`
 
 ```python
 update(self, do_full_update: bool = False, timeout: int | None = None, request_context: RequestContext | None = None, priority: Priority | None = None) -> None
+```
+
+<details>
+<summary>Show 3 other overloads</summary>
+
+#### `update`
+
+```python
+update(self, do_full_update: bool = False, timeout: int | None = None, request_context: RequestContext | None = None, priority: Priority | None = None) -> SaveResult
+```
+
+#### `update`
+
+```python
+update(self, do_full_update: bool = False, timeout: int | None = None, request_context: RequestContext | None = None, priority: Priority | None = None) -> SaveResult | None
+```
+
+#### `update`
+
+```python
+update(self, do_full_update: bool = False, timeout: int | None = None, request_context: RequestContext | None = None, priority: Priority | None = None) -> SaveResult | None
 ```
 
 Update this node on the backend.
@@ -1009,6 +1276,23 @@ GraphQL API. Specified in seconds.
 to the mutation. When omitted, the client's request context is used.
 - `priority`: Per-request priority emitted as the X-Priority header,
 overriding the client default for this request only.
+- `report_changes`: When ``True``, ask the server what the mutation did
+and which nodes it changed, and return them. Defaults to ``False``.
+
+**Returns:**
+
+- SaveResult | None: The outcome and the nodes that the mutation changed when
+``report_changes`` is ``True``, otherwise ``None``.
+
+**Raises:**
+
+- `GraphQLError`: If the server rejects the mutation. The node is left as it was
+before the call.
+- `InvalidResponseError`: If ``report_changes`` is ``True`` and the report in the
+response is not valid. The node already holds the values from the response,
+such as values allocated from a resource pool.
+
+</details>
 
 #### `get_pool_allocated_resources`
 
