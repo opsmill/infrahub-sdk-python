@@ -675,6 +675,11 @@ class InfrahubNodeBase:
     def _sends_relationship_input(self, data: dict[str, Any]) -> bool:
         return "field_owners" in data.get("node_metadata", {}) or any(name in data for name in self._relationships)
 
+    def _sends_relationship_input_with_stream(self, data: dict[str, Any]) -> bool:
+        # The client cannot send a stream a second time, so it cannot send the mutation again after a refusal.
+        stream = self._file_content is not None and not isinstance(self._file_content, bytes | Path)
+        return stream and self._sends_relationship_input(data=data)
+
     def _may_refuse_relationship_lists(self, error: GraphQLError, data: dict[str, Any]) -> bool:
         # A server that takes only relationship objects refuses the document before it runs it, so no error has a path.
         return self._sends_relationship_input(data=data) and not any(item.get("path") for item in error.errors)
@@ -1978,9 +1983,12 @@ class InfrahubNode(InfrahubNodeBase):
         input_data = self._generate_input_data(
             exclude_unmodified=exclude_unmodified, exclude_hfid=exclude_hfid, request_context=request_context
         )
-        # The client knows that the server takes relationship objects only after the server refused the lists.
+        data = input_data["data"]["data"]
+        if self._sends_relationship_input_with_stream(data=data):
+            await self._client._accepts_relationship_input_object()
+        # Without a stream, the client knows the form only after the server refused the lists.
         if self._client._relationship_input_object:
-            self._use_relationship_input_objects(data=input_data["data"]["data"])
+            self._use_relationship_input_objects(data=data)
         return input_data
 
     async def create(
@@ -3376,9 +3384,12 @@ class InfrahubNodeSync(InfrahubNodeBase):
         input_data = self._generate_input_data(
             exclude_unmodified=exclude_unmodified, exclude_hfid=exclude_hfid, request_context=request_context
         )
-        # The client knows that the server takes relationship objects only after the server refused the lists.
+        data = input_data["data"]["data"]
+        if self._sends_relationship_input_with_stream(data=data):
+            self._client._accepts_relationship_input_object()
+        # Without a stream, the client knows the form only after the server refused the lists.
         if self._client._relationship_input_object:
-            self._use_relationship_input_objects(data=input_data["data"]["data"])
+            self._use_relationship_input_objects(data=data)
         return input_data
 
     def create(

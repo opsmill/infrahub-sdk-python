@@ -3,12 +3,14 @@ from __future__ import annotations
 import json
 from copy import deepcopy
 from dataclasses import dataclass, field
+from io import BytesIO
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from infrahub_sdk.exceptions import GraphQLError
 from infrahub_sdk.node import InfrahubNode, InfrahubNodeSync
+from infrahub_sdk.schema import NodeSchema
 
 if TYPE_CHECKING:
     from pytest_httpx import HTTPXMock
@@ -286,3 +288,52 @@ async def test_save_without_owners_sends_only_the_mutation(
         node.save()
 
     assert len(httpx_mock.get_requests()) == 1
+
+
+class _Pipe(BytesIO):
+    """A stream that cannot go back to its start, like a pipe."""
+
+    def seekable(self) -> bool:
+        return False
+
+
+FILE_CONTENT = b"Test file content"
+FILE_SCHEMA: dict[str, Any] = {
+    "name": "CircuitContract",
+    "namespace": "Network",
+    "inherit_from": ["CoreFileObject"],
+    "attributes": [{"name": "file_name", "kind": "Text", "read_only": True, "optional": False}],
+    "relationships": [{"name": "primary_tag", "peer": "BuiltinTag", "optional": True, "cardinality": "one"}],
+}
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_save_of_a_stream_asks_the_server_first(
+    httpx_mock: HTTPXMock, clients: BothClients, client_type: str
+) -> None:
+    httpx_mock.add_response(method="POST", json=_server_answer(takes_objects=True), match_headers=QUESTION_TRACKER)
+    httpx_mock.add_response(
+        method="POST",
+        json={"data": {"NetworkCircuitContractCreate": {"ok": True, "object": {"id": "ffffffff"}}}},
+        match_headers={"X-Infrahub-Tracker": "mutation-networkcircuitcontract-create"},
+    )
+    schema = NodeSchema(**FILE_SCHEMA).convert_api()
+    data = {"primary_tag": {"id": "p1"}}
+
+    if client_type == "standard":
+        node = InfrahubNode(client=clients.standard, schema=schema, branch="main", data=data)
+        node.upload_from_bytes(content=_Pipe(FILE_CONTENT), name="contract.pdf")
+        await node.save()
+    else:
+        node_sync = InfrahubNodeSync(client=clients.sync, schema=schema, branch="main", data=data)
+        node_sync.upload_from_bytes(content=_Pipe(FILE_CONTENT), name="contract.pdf")
+        node_sync.save()
+
+    requests = httpx_mock.get_requests()
+    # The client cannot send the stream twice, so it asks before the mutation and sends the mutation once.
+    assert [request.headers["X-Infrahub-Tracker"] for request in requests] == [
+        "query-relationship-input",
+        "mutation-networkcircuitcontract-create",
+    ]
+    assert b"peer: {" in requests[1].content
+    assert FILE_CONTENT in requests[1].content
