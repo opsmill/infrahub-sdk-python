@@ -123,10 +123,9 @@ async def add(
             "description": {"value": description},
         },
     }
-    if read_only:
-        input_data["data"]["ref"] = {"value": ref}
-    else:
-        input_data["data"]["default_branch"] = {"value": ref}
+    if ref:
+        reference_attribute = "ref" if read_only else "default_branch"
+        input_data["data"][reference_attribute] = {"value": ref}
 
     client = initialize_client()
 
