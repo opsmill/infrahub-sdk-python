@@ -291,9 +291,9 @@ The owners of a field follow these rules:
 - On a relationship, put `owners` alone. The SDK refuses `owners` next to the peers of a relationship.
 - On a JSON attribute, put `owners` next to `value`. Without `value`, the dict is the value of the attribute.
 
-#### Owners given by profiles and object templates
+#### Owners and sources given by profiles and object templates
 
-A profile or an object template also gives owners to its nodes:
+A profile or an object template also gives owners and sources to its nodes:
 
 ```yaml
 ---
@@ -306,19 +306,25 @@ spec:
       node_metadata:
         owners: [platform-team]        # Owners of the profile
         target_owners: [device-emea]   # Owners given to the nodes of the profile
+        target_sources: [{kind: CoreRepository, hfid: [cmdb-sync]}]   # Sources given to the nodes
       description:
+        value: Managed by EMEA
         owners: [network-emea]         # Owners given to this field of the nodes
+        sources: [{kind: CoreRepository, hfid: [cmdb-sync]}]          # Sources given with this value
 ```
 
-- `target_owners` is valid only on a profile or an object template.
+- `target_owners` and `target_sources` are valid only on a profile or an object template.
 - On a profile or an object template, the owners of a field are the owners that it gives to that field of its nodes.
+- On a profile or an object template, the `sources` of a field are the sources that it gives with the value or the peers of that field. The SDK sends them as `target_field_sources`.
+- On a relationship of a profile or an object template, put `owners` and `sources` alone, without peers.
+- Infrahub refuses a profile as a given source.
 
 `infrahubctl object validate` refuses a file with one of these errors:
 
-- A key under `node_metadata` other than `owners`, `sources` and `target_owners`.
-- `target_owners` on a kind that is not a profile or an object template.
+- A key under `node_metadata` other than `owners`, `sources`, `target_owners` and `target_sources`.
+- `target_owners` or `target_sources` on a kind that is not a profile or an object template.
 - An owner or a source that is not a name or a `{kind, hfid}` reference.
-- `owners` next to the peers of a relationship.
+- `owners` next to the peers of a relationship, and on a profile or an object template, `sources` next to the peers of a relationship.
 
 > `infrahubctl object validate` does not check that an owner exists. `infrahubctl object load` reports an owner that is not found, or that is not an account or an account group.
 

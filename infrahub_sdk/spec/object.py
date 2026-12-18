@@ -77,8 +77,10 @@ def normalize_kind_hfid_reference(value: dict[str, Any]) -> dict[str, Any]:
 
 
 NODE_METADATA_KEY = "node_metadata"
-NODE_METADATA_KEYS = ("owners", "sources", "target_owners")
+NODE_METADATA_KEYS = ("owners", "sources", "target_owners", "target_sources")
+TARGET_METADATA_KEYS = ("target_owners", "target_sources")
 OWNERS_KEY = "owners"
+SOURCES_KEY = "sources"
 PLAIN_NAME_KIND = "CoreAccountGroup"
 
 
@@ -122,32 +124,46 @@ def gives_owners_to_nodes(schema: MainSchemaTypesAPI) -> bool:
     return isinstance(schema, (ProfileSchemaAPI, TemplateSchemaAPI))
 
 
-def has_field_owners(schema: MainSchemaTypesAPI, name: str, value: Any) -> bool:
-    """Return whether the value of an attribute or a relationship gives the owners of that field."""
-    if not isinstance(value, dict) or OWNERS_KEY not in value:
+def field_metadata_keys(schema: MainSchemaTypesAPI) -> set[str]:
+    """Return the keys of a field that give its owners, and on a profile or an object template, its sources."""
+    return {OWNERS_KEY, SOURCES_KEY} if gives_owners_to_nodes(schema) else {OWNERS_KEY}
+
+
+def has_field_metadata(schema: MainSchemaTypesAPI, name: str, value: Any) -> bool:
+    """Return whether the value of an attribute or a relationship gives the owners or the sources of that field."""
+    keys = field_metadata_keys(schema)
+    if not isinstance(value, dict) or not keys & set(value):
         return False
     if name in schema.relationship_names:
         return True
     # Without `value`, a dict is the value of a JSON attribute, not its owners.
     return name in schema.attribute_names and (
-        "value" in value or (set(value) == {OWNERS_KEY} and schema.get_attribute(name).kind != "JSON")
+        "value" in value or (set(value) <= keys and schema.get_attribute(name).kind != "JSON")
     )
 
 
-def split_field_owners(
+def split_field_metadata(
     schema: MainSchemaTypesAPI, data: dict[str, Any]
-) -> tuple[dict[str, Any], dict[str, list[dict[str, Any]] | None]]:
-    """Separate the owners of the fields from the data. A field that gives only owners has no value left."""
+) -> tuple[dict[str, Any], dict[str, list[dict[str, Any]] | None], dict[str, list[dict[str, Any]] | None]]:
+    """Separate the owners and the sources of the fields from the data.
+
+    A field that gives only owners or sources has no value left.
+    """
+    keys = field_metadata_keys(schema)
     fields: dict[str, Any] = {}
     field_owners: dict[str, list[dict[str, Any]] | None] = {}
+    field_sources: dict[str, list[dict[str, Any]] | None] = {}
     for key, value in data.items():
-        if not has_field_owners(schema=schema, name=key, value=value):
+        if not has_field_metadata(schema=schema, name=key, value=value):
             fields[key] = value
             continue
-        field_owners[key] = normalize_metadata_nodes(value[OWNERS_KEY])
-        if rest := {k: v for k, v in value.items() if k != OWNERS_KEY}:
+        if OWNERS_KEY in value:
+            field_owners[key] = normalize_metadata_nodes(value[OWNERS_KEY])
+        if SOURCES_KEY in keys and SOURCES_KEY in value:
+            field_sources[key] = normalize_metadata_nodes(value[SOURCES_KEY])
+        if rest := {k: v for k, v in value.items() if k not in keys}:
             fields[key] = rest
-    return fields, field_owners
+    return fields, field_owners, field_sources
 
 
 def validate_node_metadata(
@@ -159,10 +175,12 @@ def validate_node_metadata(
     errors: list[ObjectValidationError] = []
     for key, nodes in value.items():
         if key not in NODE_METADATA_KEYS:
-            message = f"{key} is not a valid key of {NODE_METADATA_KEY}, use owners, sources or target_owners"
+            message = (
+                f"{key} is not a valid key of {NODE_METADATA_KEY}, use owners, sources, target_owners or target_sources"
+            )
             errors.append(ObjectValidationError(position=[*position, key], message=message))
-        elif key == "target_owners" and not gives_owners_to_nodes(schema):
-            message = "target_owners is valid only on a profile or an object template"
+        elif key in TARGET_METADATA_KEYS and not gives_owners_to_nodes(schema):
+            message = f"{key} is valid only on a profile or an object template"
             errors.append(ObjectValidationError(position=[*position, key], message=message))
         else:
             errors.extend(validate_metadata_nodes(nodes, position=[*position, key], key=key))
@@ -174,16 +192,22 @@ def set_owners_input(
     schema: MainSchemaTypesAPI,
     value: dict[str, Any] | None,
     field_owners: dict[str, list[dict[str, Any]] | None],
+    field_sources: dict[str, list[dict[str, Any]] | None],
 ) -> None:
     """Give the node the owners and the sources of the file, which its next mutation sends."""
     node_metadata: dict[str, Any] = {key: normalize_metadata_nodes(nodes) for key, nodes in (value or {}).items()}
     if not gives_owners_to_nodes(schema):
         node._field_owners_input = field_owners
-    elif field_owners:
-        # On a profile or an object template, the owners of a field are the ones it gives to that field of its nodes.
-        node_metadata["target_field_owners"] = [
-            {"field": name, "owners": owners} for name, owners in field_owners.items()
-        ]
+    else:
+        # On a profile or an object template, the owners and the sources of a field go to that field of its nodes.
+        if field_owners:
+            node_metadata["target_field_owners"] = [
+                {"field": name, "owners": owners} for name, owners in field_owners.items()
+            ]
+        if field_sources:
+            node_metadata["target_field_sources"] = [
+                {"field": name, "sources": sources} for name, sources in field_sources.items()
+            ]
     node._node_metadata_input = node_metadata
 
 
@@ -448,13 +472,15 @@ class InfrahubObjectFileData(BaseModel):
             if key == NODE_METADATA_KEY:
                 continue
 
-            if has_field_owners(schema=schema, name=key, value=value):
-                errors.extend(
-                    validate_metadata_nodes(value[OWNERS_KEY], position=[*position, key, OWNERS_KEY], key=OWNERS_KEY)
-                )
+            if has_field_metadata(schema=schema, name=key, value=value):
+                given = sorted(field_metadata_keys(schema) & set(value))
+                for given_key in given:
+                    errors.extend(
+                        validate_metadata_nodes(value[given_key], position=[*position, key, given_key], key=given_key)
+                    )
                 if key in schema.relationship_names:
-                    if set(value) != {OWNERS_KEY}:
-                        message = "owners cannot be next to the peers of a relationship"
+                    if set(value) != set(given):
+                        message = f"{' and '.join(given)} cannot be next to the peers of a relationship"
                         errors.append(ObjectValidationError(position=[*position, key], message=message))
                     continue
 
@@ -757,7 +783,7 @@ class InfrahubObjectFileData(BaseModel):
             raise ObjectValidationError(position=position, message="Object is not valid - " + ", ".join(messages))
 
         clean_data: dict[str, Any] = {}
-        fields, field_owners = split_field_owners(schema=schema, data=data)
+        fields, field_owners, field_sources = split_field_metadata(schema=schema, data=data)
 
         # List of relationships that need to be processed after the current object has been created
         remaining_rels = []
@@ -842,7 +868,13 @@ class InfrahubObjectFileData(BaseModel):
         clean_data = cls.enrich_node(data=clean_data, context=context or {})
 
         node = await client.create(kind=schema.kind, branch=branch, data=clean_data)
-        set_owners_input(node=node, schema=schema, value=data.get(NODE_METADATA_KEY), field_owners=field_owners)
+        set_owners_input(
+            node=node,
+            schema=schema,
+            value=data.get(NODE_METADATA_KEY),
+            field_owners=field_owners,
+            field_sources=field_sources,
+        )
         await node.save(allow_upsert=True)
 
         display_label = node.get_human_friendly_id_as_string() or f"{node.get_kind()} : {node.id}"

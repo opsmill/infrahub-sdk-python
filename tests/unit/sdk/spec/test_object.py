@@ -1087,7 +1087,7 @@ def client_with_owner_schema(client: InfrahubClient) -> InfrahubClient:
                 "namespace": "Template",
                 "human_friendly_id": ["template_name__value"],
                 "attributes": [_attr("template_name"), description],
-                "relationships": [],
+                "relationships": [_rel("ip_addresses", "TestingIP", "many")],
             }
         ],
     }
@@ -1150,7 +1150,7 @@ OWNER_VALIDATION_CASES = [
         expected_errors=[
             (
                 "1.node_metadata.field_owners: field_owners is not a valid key of node_metadata, "
-                "use owners, sources or target_owners"
+                "use owners, sources, target_owners or target_sources"
             )
         ],
     ),
@@ -1161,6 +1161,49 @@ OWNER_VALIDATION_CASES = [
         expected_errors=[
             "1.node_metadata.target_owners: target_owners is valid only on a profile or an object template"
         ],
+    ),
+    OwnerValidationCase(
+        name="valid-given-sources-on-profile",
+        kind="ProfileTestingServer",
+        data={
+            "profile_name": "EMEA servers",
+            "node_metadata": {"target_sources": [{"kind": "CoreRepository", "hfid": "cmdb-sync"}]},
+            "description": {"value": "Managed by EMEA", "owners": [], "sources": ["sync-team"]},
+        },
+        expected_errors=[],
+    ),
+    OwnerValidationCase(
+        name="valid-given-sources-of-a-relationship-on-template",
+        kind="TemplateTestingServer",
+        data={
+            "template_name": "EMEA servers",
+            "node_metadata": {"target_sources": []},
+            "ip_addresses": {"sources": None},
+        },
+        expected_errors=[],
+    ),
+    OwnerValidationCase(
+        name="target-sources-on-node",
+        kind="TestingServer",
+        data={"name": "srv", "node_metadata": {"target_sources": ["cmdb-sync"]}},
+        expected_errors=[
+            "1.node_metadata.target_sources: target_sources is valid only on a profile or an object template"
+        ],
+    ),
+    OwnerValidationCase(
+        name="given-sources-not-a-list",
+        kind="ProfileTestingServer",
+        data={"profile_name": "EMEA servers", "description": {"value": "Managed", "sources": "cmdb-sync"}},
+        expected_errors=["1.description.sources: sources must be a list or null"],
+    ),
+    OwnerValidationCase(
+        name="given-sources-next-to-peers",
+        kind="TemplateTestingServer",
+        data={
+            "template_name": "EMEA servers",
+            "ip_addresses": {"data": [{"address": "10.0.0.1"}], "owners": [], "sources": ["cmdb-sync"]},
+        },
+        expected_errors=["1.ip_addresses: owners and sources cannot be next to the peers of a relationship"],
     ),
     OwnerValidationCase(
         name="owners-not-a-list",
@@ -1300,6 +1343,44 @@ OWNER_LOAD_CASES = [
                 "target_field_owners": [
                     {"field": "description", "owners": [{"kind": "CoreAccountGroup", "hfid": ["network-emea"]}]}
                 ],
+            },
+        },
+    ),
+    OwnerLoadCase(
+        name="profile-given-sources",
+        kind="ProfileTestingServer",
+        data={
+            "profile_name": "EMEA servers",
+            "node_metadata": {"target_sources": [{"kind": "CoreRepository", "hfid": "cmdb-sync"}]},
+            "description": {"value": "Managed by EMEA", "owners": ["network-emea"], "sources": ["sync-team"]},
+        },
+        expected_input={
+            "profile_name": {"value": "EMEA servers"},
+            "description": {"value": "Managed by EMEA"},
+            "node_metadata": {
+                "target_sources": [{"kind": "CoreRepository", "hfid": ["cmdb-sync"]}],
+                "target_field_owners": [
+                    {"field": "description", "owners": [{"kind": "CoreAccountGroup", "hfid": ["network-emea"]}]}
+                ],
+                "target_field_sources": [
+                    {"field": "description", "sources": [{"kind": "CoreAccountGroup", "hfid": ["sync-team"]}]}
+                ],
+            },
+        },
+    ),
+    OwnerLoadCase(
+        name="template-given-sources-of-a-relationship",
+        kind="TemplateTestingServer",
+        data={
+            "template_name": "EMEA servers",
+            "node_metadata": {"target_sources": None},
+            "ip_addresses": {"sources": []},
+        },
+        expected_input={
+            "template_name": {"value": "EMEA servers"},
+            "node_metadata": {
+                "target_sources": None,
+                "target_field_sources": [{"field": "ip_addresses", "sources": []}],
             },
         },
     ),
