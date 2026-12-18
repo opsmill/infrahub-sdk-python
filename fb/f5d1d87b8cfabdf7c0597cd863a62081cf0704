@@ -1,0 +1,19 @@
+changelog/+schema-load-force.added.md
+  s_175f2a944dde1b::t_6226b4b3126b04 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fbf5d1d87b8cfabdf7c0597cd863a62081cf0704",
+  "prompts": {},
+  "sessions": {
+    "s_175f2a944dde1b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cfd7227e-12cf-4f14-80ed-818545506690",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Aaron McCarty <19253956+ajtmccarty@users.noreply.github.com>"
+    }
+  }
+}

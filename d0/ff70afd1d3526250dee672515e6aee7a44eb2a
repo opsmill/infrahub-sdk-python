@@ -1,0 +1,31 @@
+dev/specs/003-clone-request-context/tasks.md
+  s_7195054de26de3::t_e7fad7d697844a 113
+  s_7195054de26de3::t_95a2f88ab5b0b8 109
+  s_7195054de26de3::t_4d93aba6adf19b 112
+  s_7195054de26de3::t_61d7b7bf445a58 110
+  s_7195054de26de3::t_5e8e018b26c703 108
+  s_7195054de26de3::t_64a6402c5fa897 111
+changelog/+clone-request-context.fixed.md
+  s_7195054de26de3::t_7e1aa0c4611e15 1
+docs/docs/python-sdk/sdk_ref/infrahub_sdk/client.mdx
+  s_7195054de26de3::t_a50b415a2d6f25 399-402,772-774
+  s_7195054de26de3::t_28e64277bfcef0 775
+dev/specs/003-clone-request-context/opsmill-implement-ledger.md
+  s_7195054de26de3::t_ab0c078cede04e 121-154
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d0ff70afd1d3526250dee672515e6aee7a44eb2a",
+  "prompts": {},
+  "sessions": {
+    "s_7195054de26de3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f870b1a8-2392-487b-9169-b88dfb0fa6ca",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    }
+  }
+}

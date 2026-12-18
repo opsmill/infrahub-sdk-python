@@ -1,0 +1,22 @@
+dev/specs/003-clone-request-context/checklists/requirements.md
+  s_966a95aade614b::t_9bcd96e138672a 1
+  s_966a95aade614b::t_f3ca16bd7d5757 37
+dev/specs/003-clone-request-context/spec.md
+  s_966a95aade614b::t_7001d996b5ffd3 1,9-11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6e6ae419caea49c4e34b9cba5465beb1a7dac973",
+  "prompts": {},
+  "sessions": {
+    "s_966a95aade614b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "65f37b6f-ba13-4a5c-8fe8-b245d060f56f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    }
+  }
+}

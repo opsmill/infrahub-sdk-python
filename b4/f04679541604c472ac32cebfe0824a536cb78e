@@ -1,0 +1,19 @@
+dev/specs/003-clone-request-context/critiques/critique-20261123-144402.md
+  s_e99bb4f38975e9::t_6b0ee13d7ec4e0 1-142
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b4f04679541604c472ac32cebfe0824a536cb78e",
+  "prompts": {},
+  "sessions": {
+    "s_e99bb4f38975e9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05d92b40-a101-4030-997e-00e109f636f2",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    }
+  }
+}
