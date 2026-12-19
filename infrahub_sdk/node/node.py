@@ -8,7 +8,9 @@ from typing import TYPE_CHECKING, Any, BinaryIO, overload
 
 from ..constants import InfrahubClientMode, PoolAllocationProvenance, Priority
 from ..exceptions import (
+    Error,
     FeatureNotSupportedError,
+    GraphQLError,
     NodeNotFoundError,
     ResourceNotDefinedError,
     SchemaNotFoundError,
@@ -135,6 +137,10 @@ class InfrahubNodeBase:
         self._existing: bool = True
         self._attribute_data: dict[str, Attribute] = {}
         self._metadata: NodeMetadata | None = None
+        # The `node_metadata` input (owners and sources) that the next mutation sends.
+        self._node_metadata_input: dict[str, Any] | None = None
+        # The owners of each attribute and relationship, by name, that the next mutation sends.
+        self._field_owners_input: dict[str, list[dict[str, Any]] | None] = {}
         self._only_marker: OnlyMarker | None = None
         # Set only on a node from `only` whose response contained `hfid`, so default nodes keep calculating theirs.
         self._server_hfid: list[Any] | None = None
@@ -632,6 +638,8 @@ class InfrahubNodeBase:
 
         mutation_variables = {key: type(value) for key, value in variables.items()}
 
+        self._add_owners_input(data=data)
+
         if self.id is not None:
             data["id"] = self.id
         elif self.hfid is not None and not exclude_hfid:
@@ -652,6 +660,46 @@ class InfrahubNodeBase:
             "variables": variables,
             "mutation_variables": mutation_variables,
         }
+
+    def _add_owners_input(self, data: dict[str, Any]) -> None:
+        node_metadata = dict(self._node_metadata_input or {})
+        for name, owners in self._field_owners_input.items():
+            if name in self._attributes:
+                data.setdefault(name, {})["owners"] = owners
+            else:
+                # A server that takes each relationship as a list of peers reads the relationship owners here.
+                node_metadata.setdefault("field_owners", []).append({"field": name, "owners": owners})
+        if node_metadata:
+            data["node_metadata"] = node_metadata
+
+    def _sends_relationship_input(self, data: dict[str, Any]) -> bool:
+        return "field_owners" in data.get("node_metadata", {}) or any(name in data for name in self._relationships)
+
+    def _must_know_relationship_input_form(self, data: dict[str, Any]) -> bool:
+        # A server that takes relationship objects accepts a null relationship in the document and refuses it only later.
+        if any(name in data and data[name] is None for name in self._relationships):
+            return True
+        # The client cannot send a stream a second time, so it cannot send the mutation again after a refusal.
+        stream = self._file_content is not None and not isinstance(self._file_content, bytes | Path)
+        return stream and self._sends_relationship_input(data=data)
+
+    def _may_refuse_relationship_lists(self, error: GraphQLError, data: dict[str, Any]) -> bool:
+        # A server that takes only relationship objects refuses the document before it runs it, so no error has a path.
+        return self._sends_relationship_input(data=data) and not any(item.get("path") for item in error.errors)
+
+    def _use_relationship_input_objects(self, data: dict[str, Any]) -> None:
+        """Change each relationship input to the object that holds the peers and the owners of the relationship."""
+        for name in self._relationships:
+            if name in data:
+                rel_schema = self._schema.get_relationship(name=name)
+                key = "peers" if rel_schema.cardinality == RelationshipCardinality.MANY else "peer"
+                data[name] = {key: data[name]}
+
+        node_metadata = data.get("node_metadata", {})
+        for entry in node_metadata.pop("field_owners", []):
+            data.setdefault(entry["field"], {})["owners"] = entry["owners"]
+        if "node_metadata" in data and not node_metadata:
+            data.pop("node_metadata")
 
     @staticmethod
     def _keeps_unmodified_key(data_item: dict, item_key: str) -> bool:
@@ -1917,6 +1965,35 @@ class InfrahubNode(InfrahubNodeBase):
             await related_node.fetch(timeout=timeout, priority=priority)
             setattr(self, rel_name, related_node)
 
+    async def _refused_relationship_lists(self, error: GraphQLError, data: dict[str, Any], sent_objects: bool) -> bool:
+        """Tell if the server refused the mutation because it takes each relationship input as an object."""
+        # Another save can learn the answer while this mutation runs, so only the form that this mutation sent counts.
+        if sent_objects:
+            return False
+        if not self._may_refuse_relationship_lists(error=error, data=data):
+            return False
+        try:
+            return await self._client._accepts_relationship_input_object()
+        except Error as exc:
+            raise error from exc
+
+    async def _generate_mutation_input(
+        self,
+        exclude_unmodified: bool = False,
+        exclude_hfid: bool = False,
+        request_context: RequestContext | None = None,
+    ) -> dict[str, dict]:
+        input_data = self._generate_input_data(
+            exclude_unmodified=exclude_unmodified, exclude_hfid=exclude_hfid, request_context=request_context
+        )
+        data = input_data["data"]["data"]
+        if self._must_know_relationship_input_form(data=data):
+            await self._client._accepts_relationship_input_object()
+        # Otherwise, the client knows the form only after the server refused the lists.
+        if self._client._relationship_input_object:
+            self._use_relationship_input_objects(data=data)
+        return input_data
+
     async def create(
         self,
         allow_upsert: bool = False,
@@ -1945,6 +2022,7 @@ class InfrahubNode(InfrahubNodeBase):
 
         Raises:
             ValueError: If this is a file-object node and no file content has been set.
+            GraphQLError: If the server refuses the mutation.
 
         """
         self._validate_upsert(allow_upsert=allow_upsert)
@@ -1960,13 +2038,14 @@ class InfrahubNode(InfrahubNodeBase):
         # Upserting means we may want to create, meaning payload contains all mandatory fields required for a creation,
         # so hfid is just redondant information. Currently, upsert mutation has performance overhead if `hfid` is filled.
         if allow_upsert:
-            input_data = self._generate_input_data(exclude_hfid=True, request_context=request_context)
+            input_data = await self._generate_mutation_input(exclude_hfid=True, request_context=request_context)
             mutation_name = f"{self._schema.kind}Upsert"
             tracker = f"mutation-{str(self._schema.kind).lower()}-upsert"
         else:
-            input_data = self._generate_input_data(exclude_hfid=True, request_context=request_context)
+            input_data = await self._generate_mutation_input(exclude_hfid=True, request_context=request_context)
             mutation_name = f"{self._schema.kind}Create"
             tracker = f"mutation-{str(self._schema.kind).lower()}-create"
+        sent_objects = bool(self._client._relationship_input_object)
 
         query = Mutation(
             mutation=mutation_name,
@@ -1975,33 +2054,44 @@ class InfrahubNode(InfrahubNodeBase):
             variables=input_data["mutation_variables"],
         )
 
-        if "file" in input_data["mutation_variables"]:
-            prepared = await self._get_file_for_upload()
-            try:
-                response = await self._client._execute_graphql_with_file(
+        try:
+            if "file" in input_data["mutation_variables"]:
+                prepared = await self._get_file_for_upload()
+                try:
+                    response = await self._client._execute_graphql_with_file(
+                        query=query.render(),
+                        variables=input_data["variables"],
+                        file_content=prepared.file_object,
+                        file_name=prepared.filename,
+                        branch_name=self._branch,
+                        tracker=tracker,
+                        timeout=timeout,
+                        priority=priority,
+                    )
+                finally:
+                    if prepared.should_close and prepared.file_object:
+                        prepared.file_object.close()
+                # Clear the file content after successful upload
+                self.clear_file()
+            else:
+                response = await self._client.execute_graphql(
                     query=query.render(),
-                    variables=input_data["variables"],
-                    file_content=prepared.file_object,
-                    file_name=prepared.filename,
                     branch_name=self._branch,
                     tracker=tracker,
+                    variables=input_data["variables"],
                     timeout=timeout,
                     priority=priority,
                 )
-            finally:
-                if prepared.should_close and prepared.file_object:
-                    prepared.file_object.close()
-            # Clear the file content after successful upload
-            self.clear_file()
-        else:
-            response = await self._client.execute_graphql(
-                query=query.render(),
-                branch_name=self._branch,
-                tracker=tracker,
-                variables=input_data["variables"],
-                timeout=timeout,
-                priority=priority,
+        except GraphQLError as exc:
+            if not await self._refused_relationship_lists(
+                error=exc, data=input_data["data"]["data"], sent_objects=sent_objects
+            ):
+                raise
+            # The client now sends relationship objects, so the same call builds the input that the server takes.
+            await self.create(
+                allow_upsert=allow_upsert, timeout=timeout, request_context=request_context, priority=priority
             )
+            return
         await self._process_mutation_result(
             mutation_name=mutation_name, response=response, timeout=timeout, priority=priority
         )
@@ -2032,8 +2122,14 @@ class InfrahubNode(InfrahubNodeBase):
             priority (Priority, optional): Per-request priority emitted as the X-Priority header,
                 overriding the client default for this request only.
 
+        Raises:
+            GraphQLError: If the server refuses the mutation.
+
         """
-        input_data = self._generate_input_data(exclude_unmodified=not do_full_update, request_context=request_context)
+        input_data = await self._generate_mutation_input(
+            exclude_unmodified=not do_full_update, request_context=request_context
+        )
+        sent_objects = bool(self._client._relationship_input_object)
         mutation_query = self._generate_mutation_query()
         mutation_name = f"{self._schema.kind}Update"
         tracker = f"mutation-{str(self._schema.kind).lower()}-update"
@@ -2045,33 +2141,44 @@ class InfrahubNode(InfrahubNodeBase):
             variables=input_data["mutation_variables"],
         )
 
-        if "file" in input_data["mutation_variables"]:
-            prepared = await self._get_file_for_upload()
-            try:
-                response = await self._client._execute_graphql_with_file(
+        try:
+            if "file" in input_data["mutation_variables"]:
+                prepared = await self._get_file_for_upload()
+                try:
+                    response = await self._client._execute_graphql_with_file(
+                        query=query.render(),
+                        variables=input_data["variables"],
+                        file_content=prepared.file_object,
+                        file_name=prepared.filename,
+                        branch_name=self._branch,
+                        tracker=tracker,
+                        timeout=timeout,
+                        priority=priority,
+                    )
+                finally:
+                    if prepared.should_close and prepared.file_object:
+                        prepared.file_object.close()
+                # Clear the file content after successful upload
+                self.clear_file()
+            else:
+                response = await self._client.execute_graphql(
                     query=query.render(),
-                    variables=input_data["variables"],
-                    file_content=prepared.file_object,
-                    file_name=prepared.filename,
                     branch_name=self._branch,
-                    tracker=tracker,
                     timeout=timeout,
+                    tracker=tracker,
+                    variables=input_data["variables"],
                     priority=priority,
                 )
-            finally:
-                if prepared.should_close and prepared.file_object:
-                    prepared.file_object.close()
-            # Clear the file content after successful upload
-            self.clear_file()
-        else:
-            response = await self._client.execute_graphql(
-                query=query.render(),
-                branch_name=self._branch,
-                timeout=timeout,
-                tracker=tracker,
-                variables=input_data["variables"],
-                priority=priority,
+        except GraphQLError as exc:
+            if not await self._refused_relationship_lists(
+                error=exc, data=input_data["data"]["data"], sent_objects=sent_objects
+            ):
+                raise
+            # The client now sends relationship objects, so the same call builds the input that the server takes.
+            await self.update(
+                do_full_update=do_full_update, timeout=timeout, request_context=request_context, priority=priority
             )
+            return
         await self._process_mutation_result(
             mutation_name=mutation_name, response=response, timeout=timeout, priority=priority
         )
@@ -3265,6 +3372,35 @@ class InfrahubNodeSync(InfrahubNodeBase):
             related_node.fetch(timeout=timeout, priority=priority)
             setattr(self, rel_name, related_node)
 
+    def _refused_relationship_lists(self, error: GraphQLError, data: dict[str, Any], sent_objects: bool) -> bool:
+        """Tell if the server refused the mutation because it takes each relationship input as an object."""
+        # Another save can learn the answer while this mutation runs, so only the form that this mutation sent counts.
+        if sent_objects:
+            return False
+        if not self._may_refuse_relationship_lists(error=error, data=data):
+            return False
+        try:
+            return self._client._accepts_relationship_input_object()
+        except Error as exc:
+            raise error from exc
+
+    def _generate_mutation_input(
+        self,
+        exclude_unmodified: bool = False,
+        exclude_hfid: bool = False,
+        request_context: RequestContext | None = None,
+    ) -> dict[str, dict]:
+        input_data = self._generate_input_data(
+            exclude_unmodified=exclude_unmodified, exclude_hfid=exclude_hfid, request_context=request_context
+        )
+        data = input_data["data"]["data"]
+        if self._must_know_relationship_input_form(data=data):
+            self._client._accepts_relationship_input_object()
+        # Otherwise, the client knows the form only after the server refused the lists.
+        if self._client._relationship_input_object:
+            self._use_relationship_input_objects(data=data)
+        return input_data
+
     def create(
         self,
         allow_upsert: bool = False,
@@ -3293,6 +3429,7 @@ class InfrahubNodeSync(InfrahubNodeBase):
 
         Raises:
             ValueError: If this is a file-object node and no file content has been set.
+            GraphQLError: If the server refuses the mutation.
 
         """
         self._validate_upsert(allow_upsert=allow_upsert)
@@ -3308,13 +3445,14 @@ class InfrahubNodeSync(InfrahubNodeBase):
         # Upserting means we may want to create, meaning payload contains all mandatory fields required for a creation,
         # so hfid is just redundant information. Currently, upsert mutation has performance overhead if `hfid` is filled.
         if allow_upsert:
-            input_data = self._generate_input_data(exclude_hfid=True, request_context=request_context)
+            input_data = self._generate_mutation_input(exclude_hfid=True, request_context=request_context)
             mutation_name = f"{self._schema.kind}Upsert"
             tracker = f"mutation-{str(self._schema.kind).lower()}-upsert"
         else:
-            input_data = self._generate_input_data(exclude_hfid=True, request_context=request_context)
+            input_data = self._generate_mutation_input(exclude_hfid=True, request_context=request_context)
             mutation_name = f"{self._schema.kind}Create"
             tracker = f"mutation-{str(self._schema.kind).lower()}-create"
+        sent_objects = bool(self._client._relationship_input_object)
 
         query = Mutation(
             mutation=mutation_name,
@@ -3323,33 +3461,42 @@ class InfrahubNodeSync(InfrahubNodeBase):
             variables=input_data["mutation_variables"],
         )
 
-        if "file" in input_data["mutation_variables"]:
-            prepared = self._get_file_for_upload_sync()
-            try:
-                response = self._client._execute_graphql_with_file(
+        try:
+            if "file" in input_data["mutation_variables"]:
+                prepared = self._get_file_for_upload_sync()
+                try:
+                    response = self._client._execute_graphql_with_file(
+                        query=query.render(),
+                        variables=input_data["variables"],
+                        file_content=prepared.file_object,
+                        file_name=prepared.filename,
+                        branch_name=self._branch,
+                        tracker=tracker,
+                        timeout=timeout,
+                        priority=priority,
+                    )
+                finally:
+                    if prepared.should_close and prepared.file_object:
+                        prepared.file_object.close()
+                # Clear the file content after successful upload
+                self.clear_file()
+            else:
+                response = self._client.execute_graphql(
                     query=query.render(),
-                    variables=input_data["variables"],
-                    file_content=prepared.file_object,
-                    file_name=prepared.filename,
                     branch_name=self._branch,
                     tracker=tracker,
+                    variables=input_data["variables"],
                     timeout=timeout,
                     priority=priority,
                 )
-            finally:
-                if prepared.should_close and prepared.file_object:
-                    prepared.file_object.close()
-            # Clear the file content after successful upload
-            self.clear_file()
-        else:
-            response = self._client.execute_graphql(
-                query=query.render(),
-                branch_name=self._branch,
-                tracker=tracker,
-                variables=input_data["variables"],
-                timeout=timeout,
-                priority=priority,
-            )
+        except GraphQLError as exc:
+            if not self._refused_relationship_lists(
+                error=exc, data=input_data["data"]["data"], sent_objects=sent_objects
+            ):
+                raise
+            # The client now sends relationship objects, so the same call builds the input that the server takes.
+            self.create(allow_upsert=allow_upsert, timeout=timeout, request_context=request_context, priority=priority)
+            return
         self._process_mutation_result(
             mutation_name=mutation_name, response=response, timeout=timeout, priority=priority
         )
@@ -3380,8 +3527,14 @@ class InfrahubNodeSync(InfrahubNodeBase):
             priority (Priority, optional): Per-request priority emitted as the X-Priority header,
                 overriding the client default for this request only.
 
+        Raises:
+            GraphQLError: If the server refuses the mutation.
+
         """
-        input_data = self._generate_input_data(exclude_unmodified=not do_full_update, request_context=request_context)
+        input_data = self._generate_mutation_input(
+            exclude_unmodified=not do_full_update, request_context=request_context
+        )
+        sent_objects = bool(self._client._relationship_input_object)
         mutation_query = self._generate_mutation_query()
         mutation_name = f"{self._schema.kind}Update"
         tracker = f"mutation-{str(self._schema.kind).lower()}-update"
@@ -3393,33 +3546,44 @@ class InfrahubNodeSync(InfrahubNodeBase):
             variables=input_data["mutation_variables"],
         )
 
-        if "file" in input_data["mutation_variables"]:
-            prepared = self._get_file_for_upload_sync()
-            try:
-                response = self._client._execute_graphql_with_file(
+        try:
+            if "file" in input_data["mutation_variables"]:
+                prepared = self._get_file_for_upload_sync()
+                try:
+                    response = self._client._execute_graphql_with_file(
+                        query=query.render(),
+                        variables=input_data["variables"],
+                        file_content=prepared.file_object,
+                        file_name=prepared.filename,
+                        branch_name=self._branch,
+                        tracker=tracker,
+                        timeout=timeout,
+                        priority=priority,
+                    )
+                finally:
+                    if prepared.should_close and prepared.file_object:
+                        prepared.file_object.close()
+                # Clear the file content after successful upload
+                self.clear_file()
+            else:
+                response = self._client.execute_graphql(
                     query=query.render(),
-                    variables=input_data["variables"],
-                    file_content=prepared.file_object,
-                    file_name=prepared.filename,
                     branch_name=self._branch,
                     tracker=tracker,
+                    variables=input_data["variables"],
                     timeout=timeout,
                     priority=priority,
                 )
-            finally:
-                if prepared.should_close and prepared.file_object:
-                    prepared.file_object.close()
-            # Clear the file content after successful upload
-            self.clear_file()
-        else:
-            response = self._client.execute_graphql(
-                query=query.render(),
-                branch_name=self._branch,
-                tracker=tracker,
-                variables=input_data["variables"],
-                timeout=timeout,
-                priority=priority,
+        except GraphQLError as exc:
+            if not self._refused_relationship_lists(
+                error=exc, data=input_data["data"]["data"], sent_objects=sent_objects
+            ):
+                raise
+            # The client now sends relationship objects, so the same call builds the input that the server takes.
+            self.update(
+                do_full_update=do_full_update, timeout=timeout, request_context=request_context, priority=priority
             )
+            return
         self._process_mutation_result(
             mutation_name=mutation_name, response=response, timeout=timeout, priority=priority
         )

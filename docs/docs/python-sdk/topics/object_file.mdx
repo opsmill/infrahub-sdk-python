@@ -247,9 +247,91 @@ When the generic peer defines an HFID, a reference by HFID alone is handled in t
 
 > `infrahubctl object validate` checks references against the schema only. It does not check that the referenced node exists, and it does not detect an HFID that matches more than one node. These errors are reported by `infrahubctl object load`.
 
-### Support for metadata
+### Owners and sources
 
-Metadata support is planned for future releases. Currently, the Object file does not support metadata on attributes or relationships.
+An object file sets the owners and the sources of a node under `node_metadata`, and the owners of an attribute or a relationship on that field.
+
+```yaml
+---
+apiVersion: infrahub.app/v1
+kind: Object
+spec:
+  kind: InfraDevice
+  data:
+    - name: edge01
+      node_metadata:
+        owners: [dc-emea, {kind: CoreAccount, hfid: [jdoe]}]
+        sources: [cmdb-sync]
+      description:
+        value: Spare device
+        owners: []                 # No owner for this attribute
+      interfaces:
+        owners: [network-emea]     # Owners of the relationship, no peers needed
+```
+
+An owner or a source is a name or a `{kind, hfid}` reference:
+
+- A name is an account group. The SDK sends it as `{kind: CoreAccountGroup, hfid: [<name>]}`.
+- Use `{kind, hfid}` for an account, or for a source of another kind. For an HFID with one value, `hfid` can be a string.
+
+The value of `owners` sets the owner state of the node or of the field:
+
+| Value         | Effect                                       |
+| ------------- | -------------------------------------------- |
+| Key left out  | No change                                    |
+| `null`        | The node or the field inherits its owners    |
+| `[]`          | No owner                                     |
+| A list        | Own owners                                   |
+
+For `sources` under `node_metadata`, a key left out changes nothing, and `null` or `[]` removes all the sources.
+
+The owners and the sources of a field follow these rules:
+
+- On an attribute, put `owners` next to `value`. For an attribute with `owners` and no `value`, the SDK sends only the owners.
+- On a relationship, put `owners` alone. The SDK refuses `owners` next to the peers of a relationship.
+- On a JSON attribute, put `owners` or `sources` next to `value`. Without `value`, the dict is the value of the attribute.
+- `sources` on an attribute is read only on a profile or an object template. On other kinds, `infrahubctl object load` does not send it.
+
+#### Owners and sources given by profiles and object templates
+
+A profile or an object template also gives owners and sources to its nodes:
+
+```yaml
+---
+apiVersion: infrahub.app/v1
+kind: Object
+spec:
+  kind: ProfileInfraDevice
+  data:
+    - profile_name: EMEA devices
+      node_metadata:
+        owners: [platform-team]        # Owners of the profile
+        target_owners: [device-emea]   # Owners given to the nodes of the profile
+        target_sources: [{kind: CoreRepository, hfid: [inventory]}]   # Sources given to the nodes
+      description:
+        value: Managed by EMEA
+        owners: [network-emea]         # Owners given to this field of the nodes
+        sources: [{kind: CoreRepository, hfid: [inventory]}]          # Sources given with this value
+```
+
+- `target_owners` and `target_sources` are valid only on a profile or an object template.
+- On a profile or an object template, the owners of a field are the owners that it gives to that field of its nodes.
+- On a profile or an object template, the `sources` of a field are the sources that it gives with the value or the peers of that field. The SDK sends them as `target_field_sources`.
+- On an attribute of a profile or an object template, put `sources` next to `value`. For an attribute with `sources` and no `value`, the SDK sends only the sources.
+- On a relationship of a profile or an object template, put `owners`, `sources` or both alone, without peers.
+- Sources given for a field that the profile or the object template does not set apply to nothing.
+- For `target_sources` and for the `sources` of a field, `null` or `[]` gives no source, as for a profile or an object template without given sources.
+- Infrahub refuses a profile in `target_sources` and in the `sources` of a field of a profile or an object template. `infrahubctl object validate` does not check this.
+
+`infrahubctl object validate` refuses a file with one of these errors:
+
+- A key under `node_metadata` other than `owners`, `sources`, `target_owners` and `target_sources`.
+- `target_owners` or `target_sources` on a kind that is not a profile or an object template.
+- A value of `owners`, `sources`, `target_owners` or `target_sources` that is not a list or `null`.
+- An owner or a source that is not a name or a `{kind, hfid}` reference.
+- `owners` next to the peers of a relationship, and on a profile or an object template, `sources` next to the peers of a relationship.
+
+> `infrahubctl object validate` does not check that an owner or a source exists. `infrahubctl object load` reports an owner or a source that is not found, or that has a kind that Infrahub refuses.
 
 ## Troubleshooting
 

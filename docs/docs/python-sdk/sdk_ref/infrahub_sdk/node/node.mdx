@@ -424,6 +424,7 @@ overriding the client default for this request only.
 **Raises:**
 
 - `ValueError`: If this is a file-object node and no file content has been set.
+- `GraphQLError`: If the server refuses the mutation.
 
 #### `update`
 
@@ -450,6 +451,10 @@ GraphQL API. Specified in seconds.
 to the mutation. When omitted, the client's request context is used.
 - `priority`: Per-request priority emitted as the X-Priority header,
 overriding the client default for this request only.
+
+**Raises:**
+
+- `GraphQLError`: If the server refuses the mutation.
 
 #### `get_pool_allocated_resources`
 
@@ -983,6 +988,7 @@ overriding the client default for this request only.
 **Raises:**
 
 - `ValueError`: If this is a file-object node and no file content has been set.
+- `GraphQLError`: If the server refuses the mutation.
 
 #### `update`
 
@@ -1009,6 +1015,10 @@ GraphQL API. Specified in seconds.
 to the mutation. When omitted, the client's request context is used.
 - `priority`: Per-request priority emitted as the X-Priority header,
 overriding the client default for this request only.
+
+**Raises:**
+
+- `GraphQLError`: If the server refuses the mutation.
 
 #### `get_pool_allocated_resources`
 

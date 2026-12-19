@@ -82,10 +82,39 @@ async def test_create_sends_declared_ranges(
     assert input_data["ranges"] == ranges
 
 
+@dataclass
+class RenderedRangesCase:
+    name: str
+    server_takes_objects: bool
+    expected_ranges: str
+
+
+RENDERED_RANGES_CASES = [
+    RenderedRangesCase(
+        name="list-of-peers",
+        server_takes_objects=False,
+        expected_ranges="ranges: [ { start: 64512 end: 65000 allocation_weight: 10 }, { start: 65001 }, ]",
+    ),
+    RenderedRangesCase(
+        name="relationship-object",
+        server_takes_objects=True,
+        expected_ranges="ranges: { peers: [ { start: 64512 end: 65000 allocation_weight: 10 }, { start: 65001 }, ] }",
+    ),
+]
+
+
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in RENDERED_RANGES_CASES])
 @pytest.mark.parametrize("client_type", client_types)
 async def test_upsert_renders_declared_ranges(
-    clients: BothClients, number_pool_schema: NodeSchemaAPI, httpx_mock: HTTPXMock, client_type: str
+    clients: BothClients,
+    number_pool_schema: NodeSchemaAPI,
+    httpx_mock: HTTPXMock,
+    client_type: str,
+    case: RenderedRangesCase,
 ) -> None:
+    # The answer that the client keeps after a server refused the list form.
+    clients.standard._relationship_input_object = case.server_takes_objects
+    clients.sync._relationship_input_object = case.server_takes_objects
     httpx_mock.add_response(
         method="POST",
         json={"data": {"CoreNumberPoolUpsert": {"ok": True, "object": {"id": POOL_ID}}}},
@@ -103,7 +132,7 @@ async def test_upsert_renders_declared_ranges(
     request = httpx_mock.get_request(match_headers={"X-Infrahub-Tracker": "mutation-corenumberpool-upsert"})
     assert request is not None
     query = " ".join(json.loads(request.content)["query"].split())
-    assert "ranges: [ { start: 64512 end: 65000 allocation_weight: 10 }, { start: 65001 }, ]" in query
+    assert case.expected_ranges in query
 
 
 @pytest.mark.parametrize("client_type", client_types)
