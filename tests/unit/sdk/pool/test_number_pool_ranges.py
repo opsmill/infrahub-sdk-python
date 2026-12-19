@@ -112,7 +112,7 @@ async def test_upsert_renders_declared_ranges(
     client_type: str,
     case: RenderedRangesCase,
 ) -> None:
-    # The answer that the client keeps after a server refused the list form.
+    # The answer that the client keeps after it asks the server.
     clients.standard._relationship_input_object = case.server_takes_objects
     clients.sync._relationship_input_object = case.server_takes_objects
     httpx_mock.add_response(
@@ -183,6 +183,9 @@ async def test_range_given_by_id_is_sent_as_reference(
 async def test_declared_ranges_are_not_resent_after_save(
     clients: BothClients, number_pool_schema: NodeSchemaAPI, httpx_mock: HTTPXMock, client_type: str
 ) -> None:
+    # The answer that the client keeps after it asks the server.
+    clients.standard._relationship_input_object = False
+    clients.sync._relationship_input_object = False
     httpx_mock.add_response(
         method="POST",
         json={"data": {"CoreNumberPoolCreate": {"ok": True, "object": {"id": POOL_ID}}}},
@@ -342,6 +345,8 @@ async def test_object_file_sends_the_declared_ranges_with_the_pool(
 ) -> None:
     """A range an object file declares is a bound of the pool, not a node to create next to it."""
     client = clients.standard
+    # The answer that the client keeps after it asks the server.
+    client._relationship_input_object = False
     client.schema.set_cache(
         schema={"nodes": [number_pool_schema.model_dump(), number_pool_range_schema.model_dump()]}, branch="main"
     )
@@ -378,6 +383,8 @@ async def test_object_file_points_the_pool_at_a_range_it_names(
 ) -> None:
     """An object file that names existing ranges still points the pool at them."""
     client = clients.standard
+    # The answer that the client keeps after it asks the server.
+    client._relationship_input_object = False
     client.schema.set_cache(
         schema={"nodes": [number_pool_schema.model_dump(), number_pool_range_schema.model_dump()]}, branch="main"
     )

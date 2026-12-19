@@ -289,6 +289,9 @@ NO_GROUP_RESPONSE: dict[str, Any] = {"data": {"CoreStandardGroup": {"count": 0, 
 
 async def _track_nothing(clients: BothClients, client_type: str, schema: dict) -> None:
     """Run a tracking block that saves no node, on whichever client is under test."""
+    # The answer that the client keeps after it asks the server, so the upsert of the group comes without a question.
+    clients.standard._relationship_input_object = False
+    clients.sync._relationship_input_object = False
     if client_type == "standard":
         clients.standard.schema.set_cache(schema=schema, branch="main")
         async with clients.standard.start_tracking(identifier=IDENTIFIER, delete_unused_nodes=True):
