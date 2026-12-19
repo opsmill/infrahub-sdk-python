@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from io import BytesIO
 from typing import TYPE_CHECKING, Any
 
+import httpx
 import pytest
 
 from infrahub_sdk.exceptions import GraphQLError
@@ -215,6 +216,36 @@ async def test_save_sends_objects_after_the_server_refuses_lists(
     assert 'primary_tag: {\n                id: "p1"' in queries[0]
     for query in queries[2:]:
         assert 'primary_tag: {\n                peer: {\n                    id: "p1"' in query
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_save_sends_objects_when_another_save_learns_the_answer_first(
+    httpx_mock: HTTPXMock, clients: BothClients, location_schema: NodeSchemaAPI, client_type: str
+) -> None:
+    client = clients.standard if client_type == "standard" else clients.sync
+
+    def refuse_after_another_save_asks(request: httpx.Request) -> httpx.Response:
+        # A save that runs at the same time gets its refusal first and asks the server.
+        client._relationship_input_object = True
+        return httpx.Response(status_code=200, json=DOCUMENT_REFUSED)
+
+    httpx_mock.add_callback(refuse_after_another_save_asks, method="POST", match_headers=CREATE_TRACKER)
+    httpx_mock.add_response(method="POST", json=CREATED, match_headers=CREATE_TRACKER)
+
+    node = _build_location(clients, client_type, location_schema, {**LOCATION, "primary_tag": {"id": "p1"}})
+    if isinstance(node, InfrahubNode):
+        await node.save()
+    else:
+        node.save()
+
+    requests = httpx_mock.get_requests()
+    assert [request.headers["X-Infrahub-Tracker"] for request in requests] == [
+        "mutation-builtinlocation-create",
+        "mutation-builtinlocation-create",
+    ]
+    queries = [json.loads(request.content)["query"] for request in requests]
+    assert 'primary_tag: {\n                id: "p1"' in queries[0]
+    assert 'primary_tag: {\n                peer: {\n                    id: "p1"' in queries[1]
 
 
 @dataclass
