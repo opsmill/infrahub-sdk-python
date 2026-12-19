@@ -183,7 +183,6 @@ async def test_save_sends_the_current_input_first(
 CREATE_TRACKER = {"X-Infrahub-Tracker": "mutation-builtinlocation-create"}
 QUESTION_TRACKER = {"X-Infrahub-Tracker": "query-relationship-input"}
 CREATED = {"data": {"BuiltinLocationCreate": {"ok": True, "object": {"id": "llllllll"}}}}
-# A server refuses a document when it validates it, before it runs it, so these errors have no path.
 DOCUMENT_REFUSED = {"errors": [{"message": "Field 'id' is not defined by type 'RelationshipOneInput'."}]}
 
 
@@ -284,19 +283,7 @@ class RefusedSaveCase:
 
 REFUSED_SAVE_CASES = [
     RefusedSaveCase(
-        name="error-while-the-mutation-runs",
-        server_answer=_server_answer(takes_objects=False),
-        error={"errors": [{"message": "An object already exist with this value", "path": ["BuiltinLocationCreate"]}]},
-        expected_trackers=["query-relationship-input", "mutation-builtinlocation-create"],
-    ),
-    RefusedSaveCase(
-        name="document-refused-by-a-server-that-takes-lists",
-        server_answer=_server_answer(takes_objects=False),
-        error=DOCUMENT_REFUSED,
-        expected_trackers=["query-relationship-input", "mutation-builtinlocation-create"],
-    ),
-    RefusedSaveCase(
-        name="document-refused-after-the-client-sent-objects",
+        name="relationship-input-refused",
         server_answer=_server_answer(takes_objects=True),
         error=DOCUMENT_REFUSED,
         expected_trackers=["query-relationship-input", "mutation-builtinlocation-create"],
@@ -312,7 +299,7 @@ REFUSED_SAVE_CASES = [
 
 @pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in REFUSED_SAVE_CASES])
 @pytest.mark.parametrize("client_type", client_types)
-async def test_save_raises_an_unrelated_graphql_error(
+async def test_save_raises_the_error_of_the_server(
     httpx_mock: HTTPXMock,
     clients: BothClients,
     location_schema: NodeSchemaAPI,
