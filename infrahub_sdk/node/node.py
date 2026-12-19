@@ -2102,10 +2102,10 @@ class InfrahubNode(InfrahubNodeBase):
             return None
         return _save_result_from_payload(response[mutation_name])
 
-    async def _refused_relationship_lists(self, error: GraphQLError, data: dict[str, Any]) -> bool:
+    async def _refused_relationship_lists(self, error: GraphQLError, data: dict[str, Any], sent_objects: bool) -> bool:
         """Tell if the server refused the mutation because it takes each relationship input as an object."""
-        # A client that already knows the answer sent the form that the server takes, so the error is another one.
-        if self._client._relationship_input_object is not None:
+        # Another save can learn the answer while this mutation runs, so only the form that this mutation sent counts.
+        if sent_objects:
             return False
         if not self._may_refuse_relationship_lists(error=error, data=data):
             return False
@@ -2226,6 +2226,7 @@ class InfrahubNode(InfrahubNodeBase):
             input_data = await self._generate_mutation_input(exclude_hfid=True, request_context=request_context)
             mutation_name = f"{self._schema.kind}Create"
             tracker = f"mutation-{str(self._schema.kind).lower()}-create"
+        sent_objects = bool(self._client._relationship_input_object)
 
         query = Mutation(
             mutation=mutation_name,
@@ -2263,7 +2264,9 @@ class InfrahubNode(InfrahubNodeBase):
                     priority=priority,
                 )
         except GraphQLError as exc:
-            if not await self._refused_relationship_lists(error=exc, data=input_data["data"]["data"]):
+            if not await self._refused_relationship_lists(
+                error=exc, data=input_data["data"]["data"], sent_objects=sent_objects
+            ):
                 raise
             # The client now sends relationship objects, so the same call builds the input that the server takes.
             return await self.create(
@@ -2362,6 +2365,7 @@ class InfrahubNode(InfrahubNodeBase):
         input_data = await self._generate_mutation_input(
             exclude_unmodified=not do_full_update, request_context=request_context
         )
+        sent_objects = bool(self._client._relationship_input_object)
         mutation_query = self._generate_mutation_query(report_changes=report_changes)
         mutation_name = f"{self._schema.kind}Update"
         tracker = f"mutation-{str(self._schema.kind).lower()}-update"
@@ -2402,7 +2406,9 @@ class InfrahubNode(InfrahubNodeBase):
                     priority=priority,
                 )
         except GraphQLError as exc:
-            if not await self._refused_relationship_lists(error=exc, data=input_data["data"]["data"]):
+            if not await self._refused_relationship_lists(
+                error=exc, data=input_data["data"]["data"], sent_objects=sent_objects
+            ):
                 raise
             # The client now sends relationship objects, so the same call builds the input that the server takes.
             return await self.update(
@@ -3729,10 +3735,10 @@ class InfrahubNodeSync(InfrahubNodeBase):
             return None
         return _save_result_from_payload(response[mutation_name])
 
-    def _refused_relationship_lists(self, error: GraphQLError, data: dict[str, Any]) -> bool:
+    def _refused_relationship_lists(self, error: GraphQLError, data: dict[str, Any], sent_objects: bool) -> bool:
         """Tell if the server refused the mutation because it takes each relationship input as an object."""
-        # A client that already knows the answer sent the form that the server takes, so the error is another one.
-        if self._client._relationship_input_object is not None:
+        # Another save can learn the answer while this mutation runs, so only the form that this mutation sent counts.
+        if sent_objects:
             return False
         if not self._may_refuse_relationship_lists(error=error, data=data):
             return False
@@ -3853,6 +3859,7 @@ class InfrahubNodeSync(InfrahubNodeBase):
             input_data = self._generate_mutation_input(exclude_hfid=True, request_context=request_context)
             mutation_name = f"{self._schema.kind}Create"
             tracker = f"mutation-{str(self._schema.kind).lower()}-create"
+        sent_objects = bool(self._client._relationship_input_object)
 
         query = Mutation(
             mutation=mutation_name,
@@ -3890,7 +3897,9 @@ class InfrahubNodeSync(InfrahubNodeBase):
                     priority=priority,
                 )
         except GraphQLError as exc:
-            if not self._refused_relationship_lists(error=exc, data=input_data["data"]["data"]):
+            if not self._refused_relationship_lists(
+                error=exc, data=input_data["data"]["data"], sent_objects=sent_objects
+            ):
                 raise
             # The client now sends relationship objects, so the same call builds the input that the server takes.
             return self.create(
@@ -3989,6 +3998,7 @@ class InfrahubNodeSync(InfrahubNodeBase):
         input_data = self._generate_mutation_input(
             exclude_unmodified=not do_full_update, request_context=request_context
         )
+        sent_objects = bool(self._client._relationship_input_object)
         mutation_query = self._generate_mutation_query(report_changes=report_changes)
         mutation_name = f"{self._schema.kind}Update"
         tracker = f"mutation-{str(self._schema.kind).lower()}-update"
@@ -4029,7 +4039,9 @@ class InfrahubNodeSync(InfrahubNodeBase):
                     priority=priority,
                 )
         except GraphQLError as exc:
-            if not self._refused_relationship_lists(error=exc, data=input_data["data"]["data"]):
+            if not self._refused_relationship_lists(
+                error=exc, data=input_data["data"]["data"], sent_objects=sent_objects
+            ):
                 raise
             # The client now sends relationship objects, so the same call builds the input that the server takes.
             return self.update(
