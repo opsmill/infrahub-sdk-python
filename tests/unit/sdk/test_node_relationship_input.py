@@ -249,6 +249,59 @@ async def test_save_sends_objects_when_another_save_learns_the_answer_first(
 
 
 @dataclass
+class ClearedPeerCase:
+    name: str
+    takes_objects: bool
+    expected_input: str
+
+
+CLEARED_PEER_CASES = [
+    ClearedPeerCase(
+        name="server-takes-objects", takes_objects=True, expected_input="primary_tag: {\n                peer: null"
+    ),
+    ClearedPeerCase(name="server-takes-lists", takes_objects=False, expected_input="primary_tag: null"),
+]
+
+
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in CLEARED_PEER_CASES])
+@pytest.mark.parametrize("client_type", client_types)
+async def test_save_of_a_cleared_peer_asks_the_server_first(
+    httpx_mock: HTTPXMock,
+    clients: BothClients,
+    location_schema: NodeSchemaAPI,
+    client_type: str,
+    case: ClearedPeerCase,
+) -> None:
+    httpx_mock.add_response(
+        method="POST", json=_server_answer(takes_objects=case.takes_objects), match_headers=QUESTION_TRACKER
+    )
+    httpx_mock.add_response(
+        method="POST",
+        json={"data": {"BuiltinLocationUpdate": {"ok": True, "object": {"id": "llllllll"}}}},
+        match_headers={"X-Infrahub-Tracker": "mutation-builtinlocation-update"},
+    )
+    node = _build_location(
+        clients,
+        client_type,
+        location_schema,
+        {"id": "llllllll", **LOCATION, "primary_tag": {"node": {"id": "p1", "__typename": "BuiltinTag"}}},
+    )
+    node.primary_tag = None
+    if isinstance(node, InfrahubNode):
+        await node.save()
+    else:
+        node.save()
+
+    requests = httpx_mock.get_requests()
+    # A server that takes objects refuses a null relationship only when it runs the mutation, so the client asks first.
+    assert [request.headers["X-Infrahub-Tracker"] for request in requests] == [
+        "query-relationship-input",
+        "mutation-builtinlocation-update",
+    ]
+    assert case.expected_input in json.loads(requests[1].content)["query"]
+
+
+@dataclass
 class RefusedSaveCase:
     name: str
     error: dict[str, Any]

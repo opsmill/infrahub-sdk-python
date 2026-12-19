@@ -675,7 +675,10 @@ class InfrahubNodeBase:
     def _sends_relationship_input(self, data: dict[str, Any]) -> bool:
         return "field_owners" in data.get("node_metadata", {}) or any(name in data for name in self._relationships)
 
-    def _sends_relationship_input_with_stream(self, data: dict[str, Any]) -> bool:
+    def _must_know_relationship_input_form(self, data: dict[str, Any]) -> bool:
+        # A server that takes relationship objects accepts a null relationship in the document and refuses it only later.
+        if any(name in data and data[name] is None for name in self._relationships):
+            return True
         # The client cannot send a stream a second time, so it cannot send the mutation again after a refusal.
         stream = self._file_content is not None and not isinstance(self._file_content, bytes | Path)
         return stream and self._sends_relationship_input(data=data)
@@ -1984,9 +1987,9 @@ class InfrahubNode(InfrahubNodeBase):
             exclude_unmodified=exclude_unmodified, exclude_hfid=exclude_hfid, request_context=request_context
         )
         data = input_data["data"]["data"]
-        if self._sends_relationship_input_with_stream(data=data):
+        if self._must_know_relationship_input_form(data=data):
             await self._client._accepts_relationship_input_object()
-        # Without a stream, the client knows the form only after the server refused the lists.
+        # Otherwise, the client knows the form only after the server refused the lists.
         if self._client._relationship_input_object:
             self._use_relationship_input_objects(data=data)
         return input_data
@@ -3391,9 +3394,9 @@ class InfrahubNodeSync(InfrahubNodeBase):
             exclude_unmodified=exclude_unmodified, exclude_hfid=exclude_hfid, request_context=request_context
         )
         data = input_data["data"]["data"]
-        if self._sends_relationship_input_with_stream(data=data):
+        if self._must_know_relationship_input_form(data=data):
             self._client._accepts_relationship_input_object()
-        # Without a stream, the client knows the form only after the server refused the lists.
+        # Otherwise, the client knows the form only after the server refused the lists.
         if self._client._relationship_input_object:
             self._use_relationship_input_objects(data=data)
         return input_data
