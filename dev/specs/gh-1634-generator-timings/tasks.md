@@ -96,11 +96,11 @@ description: "Task list for request count and run time per target in infrahubctl
 
 **Independent Test**: The integration test passes against a real Infrahub; the guide shows async and sync usage.
 
-- [ ] T008 [P] [US3] Add one counting test to `TestInfrahubNode` in `tests/integration/test_infrahub_client.py`
+- [X] T008 [P] [US3] Add one counting test to `TestInfrahubNode` in `tests/integration/test_infrahub_client.py`
     Rules: `.agents/rules/python-testing-integration.md`. Do not construct a client by hand: use `cloned = client.clone()`, then `counter = CountingRecorder()` and `cloned.config.custom_recorder = counter`. Run one `cloned.execute_graphql(query="query { BuiltinTag { edges { node { id } } } }")` and assert `counter.graphql_requests == 1`; then `counter.reset()`, run `await cloned.schema.all(refresh=True)` (check the signature) and assert `counter.graphql_requests == 0` and `counter.http_requests` equals the exact number observed. If a login or refresh request is counted, assert the exact total and explain it in one short comment.
     Evidence: `uv run pytest tests/integration/test_infrahub_client.py -k <new test name> -q` passing against the testcontainer (Docker is available), verbatim result lines.
 
-- [ ] T009 [P] [US3] Add a section "Count the requests a client makes" to `docs/docs/python-sdk/guides/client.mdx`
+- [X] T009 [P] [US3] Add a section "Count the requests a client makes" to `docs/docs/python-sdk/guides/client.mdx`
     Rules: `docs/AGENTS.md`. Async and sync examples in `<Tabs>`/`<TabItem>` as the page already does. Content from `contracts/counting-recorder.md`: create the counter, pass it as `custom_recorder` or wrap an existing recorder with `inner=`, read `http_requests` and `graphql_requests`, `reset()`. State that clones share the counter, a retried request counts once, login and token refresh requests are counted, and a request with no response is not counted. Mention `infrahubctl generator --timings` in one sentence. Plain, neutral language; describe only behavior that exists.
     Evidence: `uv run invoke lint-docs` passing.
 

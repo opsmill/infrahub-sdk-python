@@ -8,9 +8,9 @@ Run setup: opsmill-implement 1.0.3 phases, run by hand. Worker: Codex (Orca work
 
 Base commit: 04269b8e652ef20a153eface78d656bb17ff6c54
 
-Worker attempts: 11. Supervisor responses: 15.
-Worker time: 843.5 s. Tool calls: 110.
-Supervisor time: 339.1 s. Tool calls: 60.
+Worker attempts: 13. Supervisor responses: 19.
+Worker time: 1093.6 s. Tool calls: 135.
+Supervisor time: 458.2 s. Tool calls: 79.
 
 ## Chunk: T001 (accepted)
 
@@ -377,15 +377,95 @@ Supervisor
     
     T006 holds the red-run evidence for this test pair. The CLI reference update is assigned to T010.
 
-## Chunk: T008 (open)
+## Chunk: T008 (accepted)
+
+### Attempt 1: accept
+
+Worker: codex (CLI default). Tool calls: 11. Context growth: 12156.
+
+Worker report
+
+    Implemented only T008 in [test_infrahub_client.py](/Users/iddo/orca/workspaces/infrahub-sdk-python/feature-report-request-count-and-time-per-target/tests/integration/test_infrahub_client.py:78). The test confirms that the GraphQL query counts once. After reset, the schema refresh counts as one HTTP request and zero GraphQL requests.
+    
+    **Test ID** `tests/integration/test_infrahub_client.py::TestInfrahubNode::test_count_graphql_and_schema_requests`
+    
+    Verified against the Docker testcontainer on 2026-12-21 at 14:24 UTC.
+    
+    ```bash
+    uv run pytest tests/integration/test_infrahub_client.py -k test_count_graphql_and_schema_requests -q
+    ```
+    
+    ```text
+    ============================================================================= 1 passed, 33 deselected in 83.95s (0:01:23) ==============================================================================
+    ```
+    
+    `uv run invoke format` and `uv run ruff check tests/integration/test_infrahub_client.py` passed.
+
+Supervisor
+
+    T008 meets every acceptance criterion, and there is evidence for each one. The new test is `tests/integration/test_infrahub_client.py:78`, `TestInfrahubNode::test_count_graphql_and_schema_requests`. It follows the integration test rules:
+    - It uses the `client` fixture and does not construct a client by hand.
+    - It does not use `httpx_mock`.
+    - It is added to the existing class, so CI does not start another Infrahub instance.
+    
+    What the test does:
+    - It runs `cloned = client.clone()`, then `counter = CountingRecorder()`, then `cloned.config.custom_recorder = counter`.
+    - It runs one `execute_graphql` with the `BuiltinTag` query and asserts `graphql_requests == 1`.
+    - It calls `counter.reset()` and runs `await cloned.schema.all(refresh=True)`.
+    - It then asserts `graphql_requests == 0` and `http_requests == 1`. The value 1 is the exact count observed against the testcontainer.
+    
+    No login or refresh request was counted, so the test does not need the optional comment.
+    
+    Evidence: checkpoint T008-attempt-1 records that `uv run pytest tests/integration/test_infrahub_client.py -k test_count_graphql_and_schema_requests -q` exited 0 at 2026-12-21T14:24:13Z. The verbatim result line is "1 passed, 33 deselected in 83.95s (0:01:23)". The test passed with `refresh=True`, which confirms the `schema.all` signature. `uv run invoke format` and ruff on the test file passed.
+    
+    No red run is needed: the test checks the `CountingRecorder` code that T001 added, against a running Infrahub. The shared phase check is deferred to the phase gate.
+
+## Chunk: T009 (accepted)
+
+### Attempt 1: accept
+
+Worker: codex (CLI default). Tool calls: 14. Context growth: 13701.
+
+Worker report
+
+    Implemented T009 in the [client guide](/Users/iddo/orca/workspaces/infrahub-sdk-python/feature-report-request-count-and-time-per-target/docs/docs/python-sdk/guides/client.mdx:481). The new section covers async and sync setup, wrapping an existing recorder, reading and resetting counts, clone and retry behavior, authentication requests, and `infrahubctl generator --timings`.
+    
+    **Verification on 2026-12-21 (UTC)**
+    
+    - 14:25:25 · `uv run pytest tests/unit/sdk/test_recorder.py` · `12 passed in 0.14s`
+    - 14:25:44 · `uv run rumdl check docs/docs/python-sdk/guides/client.mdx` · `Success: No issues found in 1 file (10ms)`
+    - 14:26:00 · `uv run vale docs/docs/python-sdk/guides/client.mdx` · `✔ 0 errors, 0 warnings and 0 suggestions in 1 file.`
+    
+    **Full lint remains blocked.** At 14:25:44 UTC, `uv run invoke lint-docs` exited 1 with `Issues: Found 28 issues in 1/175 files (23ms)`. All 28 issues are in `critique-20261221-1.md`, outside T009.
+
+Supervisor
+
+    T009 meets its acceptance criteria. Checked in docs/docs/python-sdk/guides/client.mdx:481-527.
+    
+    What the new section "Count the requests a client makes" covers:
+    - Async and sync examples in <Tabs groupId="async-sync">/<TabItem value="Async" default>/<TabItem value="Sync">, the same pattern the page already uses.
+    - Creating the counter and passing it as Config.custom_recorder.
+    - Wrapping an existing recorder with inner=client.config.custom_recorder.
+    - Reading http_requests and graphql_requests, and calling reset().
+    - Behavior statements: clones share the counter, a retried request counts once, login and token refresh requests count, and a request with no response does not count.
+    - One sentence about infrahubctl generator --timings.
+    
+    The language is plain and neutral. It describes only behavior that exists in CountingRecorder (accepted in T001).
+    
+    Evidence:
+    - `uv run rumdl check` on the file: "Success: No issues found in 1 file".
+    - `uv run vale` on the file: "0 errors, 0 warnings and 0 suggestions".
+    - `uv run pytest tests/unit/sdk/test_recorder.py`: 12 passed.
+    
+    Full `uv run invoke lint-docs` exited 1, but all 28 issues are in dev/specs/gh-1634-generator-timings/critiques/critique-20261221-1.md. That is a spec critique artifact outside T009. rumdl and vale are the linters lint-docs runs on this page, and both pass on it, so the per-file runs are sufficient evidence for this task. Fix or exclude the critique file at the phase gate.
+    
+    This is a docs task, so no red run applies. The tests/integration/test_infrahub_client.py change in the working tree is not part of T009. Review it under the task that owns it.
+
+## Chunk: T010 (open)
 
 ### Attempt 1: in progress
 
 Worker: codex (CLI default). Tool calls: pending. Context growth: pending.
-
-## Chunk: T009 (open)
-
-## Chunk: T010 (open)
 
 ## Chunk: T011 (open)
 
@@ -483,3 +563,42 @@ Worker: codex (CLI default). Tool calls: pending. Context growth: pending.
     One minor point that is not a defect: if `load_class` fails, the command exits with code 1 and leaves an empty JSON file. The contract does not cover this case.
     
     The CLI reference update is assigned to T010.
+
+### 2026-12-21T14:27:20+00:00 phase check
+
+    Phase 4: User Story 3 — Count requests in a custom script with the same rules (Priority: P3): ['bash', '-c', 'uv run pytest tests/unit -q -x -p no:cacheprovider && uv run invoke lint-code'], exit 0
+
+### 2026-12-21T14:28:49+00:00 phase accept
+
+    Phase 4: User Story 3 — Count requests in a custom script with the same rules (Priority: P3) T009: Phase 4 is complete. I accept T008 and T009.
+    
+    T008: the new test is `tests/integration/test_infrahub_client.py:78-89`, `test_count_graphql_and_schema_requests`. It follows the integration test rules:
+    - It uses the `client` fixture and does not construct a client by hand.
+    - It does not use `httpx_mock`.
+    - It is added to the existing `TestInfrahubNode` class, so CI does not start another Infrahub instance.
+    
+    What the test does:
+    - It runs `cloned = client.clone()`, creates a `CountingRecorder` and sets it as `cloned.config.custom_recorder`.
+    - It runs one `execute_graphql` with the BuiltinTag query and asserts `graphql_requests == 1`.
+    - It calls `reset()`, then runs `await cloned.schema.all(refresh=True)`.
+    - It asserts `graphql_requests == 0` and `http_requests == 1`. The value 1 is the exact count observed.
+    
+    Evidence: checkpoint T008-attempt-1 records that `uv run pytest tests/integration/test_infrahub_client.py -k test_count_graphql_and_schema_requests -q` returned "1 passed, 33 deselected in 83.95s" against the testcontainer. Ruff and format passed.
+    
+    T009: the new section is `docs/docs/python-sdk/guides/client.mdx:481-527`. It covers every required item:
+    - Async and sync examples in `<Tabs groupId="async-sync">`, as the page already does.
+    - Passing the counter as `custom_recorder`.
+    - Wrapping an existing recorder with `inner=`.
+    - Reading `http_requests` and `graphql_requests`, and calling `reset()`.
+    - Clones share the counter, a retried request counts once, login and token refresh requests count, and a request with no response does not count.
+    - One sentence about `infrahubctl generator --timings`.
+    
+    Evidence: `rumdl` on the page reported no issues, and `vale` reported 0 errors, 0 warnings and 0 suggestions.
+    
+    Assumption that connects the two tasks: the guide says login and token refresh requests are counted, and the integration test asserts exactly 1 request for `schema.all`. These agree. The `client` fixture already holds an API token, so the test client makes no login request, and the worker found none in the count. The guide describes a counting rule. The test runs a case where no login happens. I did not open `client.py` to confirm that login and refresh responses go through the recorder, because a hook stopped my tool calls. That docs statement rests on the recorder contract and on T001, which was accepted earlier.
+    
+    Shared check: this phase changed no SDK code. The only Python change is the integration test file, and ruff passed on it. The unit tests and `lint-code` passed with these inputs at earlier phase gates, so that evidence still applies.
+    
+    Still open, not part of T008 or T009: the full `uv run invoke lint-docs` exits 1. All 28 issues are in `dev/specs/gh-1634-generator-timings/critiques/critique-20261221-1.md`. Fix or exclude that file before the branch is committed.
+    
+    Note: a hook blocked the StructuredOutput tool call twice with the message "Budget reached", so this decision is returned as plain JSON text.

@@ -478,6 +478,54 @@ A mutation that timed out may have been applied by the server before the retry. 
 Infrahub reports some transient database failures as HTTP `500` without further classification, so `500` is part of the default `retry_status_codes`. The same status also covers genuine bugs, which are therefore retried until `max_retry_duration` expires. Remove `500` from `retry_status_codes` to fail fast on them instead.
 :::
 
+### Count the requests a client makes
+
+Pass a `CountingRecorder` as `Config.custom_recorder` to count the client's requests.
+
+<Tabs groupId="async-sync">
+  <TabItem value="Async" default>
+
+  ```python
+  from infrahub_sdk import Config, InfrahubClient
+  from infrahub_sdk.recorder import CountingRecorder
+
+  counter = CountingRecorder()
+  client = InfrahubClient(config=Config(custom_recorder=counter))
+  await client.all(kind="InfraDevice")
+  print(counter.http_requests, counter.graphql_requests)
+  counter.reset()
+  ```
+
+  </TabItem>
+  <TabItem value="Sync">
+
+  ```python
+  from infrahub_sdk import Config, InfrahubClientSync
+  from infrahub_sdk.recorder import CountingRecorder
+
+  counter = CountingRecorder()
+  client = InfrahubClientSync(config=Config(custom_recorder=counter))
+  client.all(kind="InfraDevice")
+  print(counter.http_requests, counter.graphql_requests)
+  counter.reset()
+  ```
+
+  </TabItem>
+</Tabs>
+
+If the client already has a recorder, wrap it so it continues to receive responses.
+
+```python
+counter = CountingRecorder(inner=client.config.custom_recorder)
+client.config.custom_recorder = counter
+```
+
+`http_requests` includes all counted requests, including GraphQL requests. `graphql_requests` counts only GraphQL requests. Call `reset()` to set both counts to zero.
+
+Clients created with `client.clone()` share the counter. A request that is retried counts once. Login and token refresh requests count too. A request with no response does not count.
+
+Use `infrahubctl generator --timings` to see request counts and elapsed time for each generator target.
+
 ## Next steps
 
 Now that you have a fully configured Infrahub client, you're ready to start working with your infrastructure data. Here's what you can explore next:
