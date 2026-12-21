@@ -8,9 +8,9 @@ Run setup: opsmill-implement 1.0.3 phases, run by hand. Worker: Codex (Orca work
 
 Base commit: 04269b8e652ef20a153eface78d656bb17ff6c54
 
-Worker attempts: 6. Supervisor responses: 7.
-Worker time: 286.4 s. Tool calls: 34.
-Supervisor time: 160.5 s. Tool calls: 25.
+Worker attempts: 9. Supervisor responses: 12.
+Worker time: 629.4 s. Tool calls: 82.
+Supervisor time: 279.0 s. Tool calls: 47.
 
 ## Chunk: T001 (accepted)
 
@@ -211,17 +211,107 @@ Supervisor
     
     This task does not require a red run. The shared phase check (`uv run pytest tests/unit` and `invoke lint-code`, including mypy and ty) is deferred to the Phase 1 gate.
 
-## Chunk: T003 (open)
+## Chunk: T003 (accepted)
+
+### Attempt 1: accept
+
+Worker: codex (CLI default). Tool calls: 17. Context growth: 10298.
+
+Worker report
+
+    Implemented T003 in [test_generator.py](/Users/iddo/orca/workspaces/infrahub-sdk-python/feature-report-request-count-and-time-per-target/tests/unit/ctl/test_generator.py). The harness now records stubbed HTTP responses and raises `ValueError("generator failed")` after recording when a member’s full params match `fail_for`. The diff is confined to the harness.
+    
+    **T003 / SC-005** · `2026-12-21T14:09:53Z`
+    
+    - `uv run pytest tests/unit/ctl/test_generator.py -q` — `5 passed in 0.04s`, matching the baseline count with all existing assertions preserved.
+    - `uv run invoke format` and `uv run ruff check tests/unit/ctl/test_generator.py` — `All checks passed!`
+    - `uv run python -` — `Harness check passed: exact response sequence and matching-member failure.`
+
+Supervisor
+
+    T003 meets every acceptance criterion. I checked each one in `tests/unit/ctl/test_generator.py`.
+    
+    - `StubClient.__init__` sets `self.config = Config(address="http://mock")` (line 162).
+    - `CliHarness._execute_graphql_query` accepts `recorder: Recorder | None = None` (line 83). When a recorder is given, it records one `httpx.Response(200)` for a POST to `http://mock/graphql/main` (lines 86-87).
+    - `RecordingGenerator.__init__` keeps the client it receives (line 110).
+    - `RecordingGenerator.run` records through `client.config.custom_recorder` (lines 117-120):
+      - one GET to `http://mock/api/schema`
+      - two POSTs to `http://mock/graphql/main`
+    - The harness has a `fail_for: dict[str, Any] | None = None` field (line 53). `run` raises `ValueError("generator failed")` after recording when the member's params equal `fail_for` (lines 121-122). The task names `set[str]` only as an example. Comparing the full params dict is a valid way to match a member.
+    - `Recorder` is imported under `TYPE_CHECKING`, so nothing is imported at run time.
+    - The command code is not changed by this task.
+    - The five existing tests keep their original assertions (lines 224-280).
+    
+    Evidence from the worker report: `uv run pytest tests/unit/ctl/test_generator.py -q` gave "5 passed in 0.04s". That is the same count as the baseline, which satisfies SC-005. `uv run invoke format` and ruff passed. A separate script confirmed the exact sequence of recorded responses and the failure for the matching member.
+    
+    This task is a change to the test harness, so no red run is needed. The shared phase check (mypy and ty through `lint-code`) is deferred to the Phase 2 gate.
+    
+    Note: a hook blocked the StructuredOutput tool call twice with the message "Budget reached", so this decision is returned as plain JSON text.
+
+## Chunk: T004 (accepted)
+
+### Attempt 1: accept
+
+Worker: codex (CLI default). Tool calls: 11. Context growth: 14692.
+
+Worker report
+
+    Implemented T004 only in [test_generator.py](/Users/iddo/orca/workspaces/infrahub-sdk-python/feature-report-request-count-and-time-per-target/tests/unit/ctl/test_generator.py). The tests cover per-member output, comma-joined CLI variables, failure propagation, and silent default behavior. The harness records a synthetic schema GET, so each target expects 4 HTTP requests and 3 GraphQL requests.
+    
+    Verified at 2026-12-21 14:11:47 UTC.
+    
+    - `uv run pytest -q tests/unit/ctl/test_generator.py -k 'not test_timings'` → `5 passed, 4 deselected in 0.04s`
+    - `uv run pytest -q tests/unit/ctl/test_generator.py -k test_timings` → `3 failed, 1 passed, 5 deselected in 0.08s`
+    - `uv run invoke format` and `uv run ruff check tests/unit/ctl/test_generator.py` passed.
+    
+    The three expected failures were `test_timings_prints_one_line_per_member`, `test_timings_labels_a_run_with_cli_variables`, and `test_timings_prints_failed_member_before_raising`. Each reported `TypeError: run() got an unexpected keyword argument 'timings'`.
+    
+    [Checkpoint with exact commands and results](/Users/iddo/orca/workspaces/infrahub-sdk-python/feature-report-request-count-and-time-per-target/.specify/budgeted-implement/runs/bad6863d90957ffc/T004-attempt-1.md)
+
+Supervisor
+
+    T004 meets every acceptance criterion, and there is concrete evidence for each one. The changes to tests/unit/ctl/test_generator.py:
+    - A console_output fixture replaces generator_module.Console with Console(file=StringIO(), width=1000, no_color=True, force_terminal=False). The generator module builds Console() inside run() at lines 36 and 105, so the replacement takes effect.
+    - run_cli accepts a keyword-only timings argument and passes it only when it is True. Existing callers do not change.
+    - timing_lines replaces the time= value with a placeholder through a regex that requires three decimal places.
+    
+    The four tests:
+    - Two members print two succeeded lines, each with http_requests=4 and graphql_requests=3.
+    - Command-line variables print one line with target=rule_id=12345,status=draft.
+    - With fail_for={'rule_id': 67890}, the output has a succeeded line, then a failed line, and the run raises ValueError (match='generator failed').
+    - Without --timings, no line contains 'Timing'.
+    
+    The worker said that the harness records a synthetic schema GET and that the schema stub does not record anything, so each target expects 4 HTTP requests and 3 GraphQL requests. That is the disclosure the task asks for.
+    
+    Red-run evidence in checkpoint T004-attempt-1: `uv run pytest -q tests/unit/ctl/test_generator.py -k test_timings` exited 1 with '3 failed, 1 passed, 5 deselected'. All three failures were `TypeError: run() got an unexpected keyword argument 'timings'`, which is the expected reason. The test without timings passes now, as expected.
+    
+    The five existing tests still pass: '5 passed, 4 deselected'. Format and ruff also passed. The shared phase check is deferred to the phase gate.
+
+## Chunk: T005 (accepted)
+
+### Attempt 1: accept
+
+Worker: codex (CLI default). Tool calls: 20. Context growth: 23484.
+
+Worker report
+
+    Implemented **T005**. `infrahubctl generator --timings` prints each target’s wall time, HTTP and GraphQL request counts, and status. Failed targets print their timing before the original exception propagates.
+    
+    - **T004 and CLI regression check** · `uv run pytest tests/unit/ctl/test_generator.py -q` → `10 passed, 4 warnings in 0.13s`
+    - **Lint** · `uv run invoke lint-code` → `All checks passed!` and `Success: no issues found in 168 source files`
+    - **Format and focused Ruff** · Both passed.
+    
+    Verified at **2026-12-21 14:15:38 UTC**. Documentation generation passed. Its output was set aside for the separate documentation task.
+
+Supervisor
+
+    T005 meets its acceptance criteria. Checked by reading the code. `cli_commands.generator` adds `timings: bool = typer.Option(False, "--timings", help=...)` with the help text from the contract and passes it to `run`. In `generator.run`, when timings is on, the code wraps `client.config.custom_recorder` in `CountingRecorder` right after `initialize_client`. It also passes `recorder=counter` to both `execute_graphql_query` calls. The per-target timing is in a `_target_timing` context manager instead of an inline try/finally. It behaves the same way: `counter.reset()`, `perf_counter`, `succeeded = True` after the body, and in `finally` one `console.print(..., markup=False, highlight=False, soft_wrap=True)` line. The exception is not caught. Each wrapper covers every step of its target: extract params (members), build the generator, query the data, load the schema and run the generator. The label is the display label, else `hfid_str`, else `id`, and variables are joined as `key=value` with commas. Time is printed with `:.3f`. The line format matches `contracts/cli-generator-timings.md`. When timings is off, `counter` is None, the context manager only yields, `recorder=None` keeps the default recorder, and nothing extra is printed. Evidence from checkpoint T005-attempt-1: `uv run pytest tests/unit/ctl/test_generator.py -q` exited 0 with "10 passed, 4 warnings in 0.13s". This includes the T004 tests for succeeded and failed status lines, variables labels and timings off. `uv run invoke lint-code` exited 0 (Ruff and ty passed, mypy found no issues in 168 source files). This is an implementation task, so no red run is required; T004 holds the red tests. The generated docs were set aside for the documentation task. The shared phase check is deferred to the Phase 2 gate.
+
+## Chunk: T006 (open)
 
 ### Attempt 1: in progress
 
 Worker: codex (CLI default). Tool calls: pending. Context growth: pending.
-
-## Chunk: T004 (open)
-
-## Chunk: T005 (open)
-
-## Chunk: T006 (open)
 
 ## Chunk: T007 (open)
 
@@ -263,3 +353,44 @@ Worker: codex (CLI default). Tool calls: pending. Context growth: pending.
     Shared phase check: the ledger records `uv run pytest tests/unit -q -x -p no:cacheprovider && uv run invoke lint-code` exiting 0 at 2026-12-21T14:08:20+00:00, after both tasks' code changes.
     
     No defects found.
+
+### 2026-12-21T14:16:36+00:00 phase check
+
+    Phase 2: User Story 1 — View run time and request counts for each target (Priority: P1) 🎯 MVP: ['bash', '-c', 'uv run pytest tests/unit -q -x -p no:cacheprovider && uv run invoke lint-code'], exit 0
+
+### 2026-12-21T14:16:54+00:00 phase accept
+
+    Phase 2: User Story 1 — View run time and request counts for each target (Priority: P1) 🎯 MVP : Phase 2 (T003, T004, T005) meets its acceptance criteria. I tested the assumption that connects the three tasks: the stub harness, the command and the counter must all record into the same CountingRecorder, and the count must start again for each target.
+    
+    How the parts connect:
+    - `infrahub_sdk/ctl/generator.py:57-58` wraps `client.config.custom_recorder` in `CountingRecorder` right after `initialize_client`.
+    - `generator.py:69` and `generator.py:116` pass `recorder=counter` to `execute_graphql_query`.
+    - The harness records the data query through that `recorder` argument.
+    - The harness generator records through `self.client.config.custom_recorder`, which is the same counter (`tests/unit/ctl/test_generator.py:122`).
+    - Each target records 1 data query, 1 schema GET and 2 GraphQL POSTs. That gives http_requests=4 and graphql_requests=3, which the tests assert at lines 328-337.
+    
+    Counts start again for each target:
+    - `_target_timing` calls `counter.reset()` before each target (`generator.py:128`).
+    - In the two-member test, the second line shows 4 requests, not 8. So the reset works across targets.
+    
+    A failed target still prints its line:
+    - `fail_for` raises after the harness has recorded (`test_generator.py:126`).
+    - The `finally` block (`generator.py:134-143`) still prints the line with the 4 recorded requests and `status=failed`.
+    - The exception is not caught, and the test asserts `ValueError` (lines 354-361).
+    
+    What each target's timing covers:
+    - For members, the timing covers extracting params, building the generator, the data query, loading the schema and running the generator (lines 98-119).
+    - For command-line variables, the timing covers the same steps (lines 62-82).
+    - Fetching the target group happens before the loop, so it is not counted in any target, as intended.
+    
+    When `--timings` is off:
+    - `counter` is None, the context manager only yields, `recorder=None` keeps the default recorder, and the command prints no Timing line.
+    
+    Test evidence:
+    - T003: "5 passed", the same count as the baseline (SC-005).
+    - T004 red run: 3 failed with `TypeError: run() got an unexpected keyword argument 'timings'`. This is the expected reason.
+    - T005: `tests/unit/ctl/test_generator.py` gave "10 passed".
+    - T005: `uv run invoke lint-code` exited 0. Ruff, ty and mypy passed on 168 source files.
+    - The shared phase check (`pytest tests/unit` plus `lint-code`) is reported as passing.
+    
+    I found no defects.

@@ -1,18 +1,27 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
+from io import StringIO
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+import httpx
 import pytest
+from rich.console import Console
+from typer.testing import CliRunner
 
 from infrahub_sdk.client import InfrahubClient
 from infrahub_sdk.config import Config
 from infrahub_sdk.ctl import generator as generator_module
+from infrahub_sdk.ctl.cli import app
 from infrahub_sdk.node import InfrahubNode
 from infrahub_sdk.schema import AttributeSchemaAPI, NodeSchemaAPI
 from infrahub_sdk.schema.main import AttributeKind
 from infrahub_sdk.schema.repository import InfrahubGeneratorDefinitionConfig, InfrahubRepositoryConfig
+
+if TYPE_CHECKING:
+    from infrahub_sdk.recorder import Recorder
 
 QUERY_RESULT = {"data": {"FirewallRules": {"edges": []}}}
 
@@ -46,6 +55,7 @@ class CliHarness:
     members: list[InfrahubNode] = field(default_factory=list)
     queries: list[ExecutedQuery] = field(default_factory=list)
     runs: list[GeneratorRun] = field(default_factory=list)
+    fail_for: dict[str, Any] | None = None
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(generator_module, "find_repository_config_file", lambda: Path(".infrahub.yml"))
@@ -75,8 +85,11 @@ class CliHarness:
         repository_config: InfrahubRepositoryConfig,
         branch: str | None = None,
         debug: bool = False,
+        recorder: Recorder | None = None,
     ) -> dict:
         self.queries.append(ExecutedQuery(name=query, variables=variables_dict))
+        if recorder is not None:
+            recorder.record(httpx.Response(200, request=httpx.Request("POST", "http://mock/graphql/main")))
         return QUERY_RESULT
 
 
@@ -99,12 +112,19 @@ class RecordingGenerator:
         execute_after_merge: bool,
         infrahub_node: type[InfrahubNode],
     ) -> None:
+        self.client = client
         self.params = params
         self.branch_name = branch
         self._init_client = StubSchemaClient()
 
     async def run(self, identifier: str, data: dict) -> None:
         self._harness.runs.append(GeneratorRun(identifier=identifier, params=self.params, data=data))
+        recorder = self.client.config.custom_recorder
+        recorder.record(httpx.Response(200, request=httpx.Request("GET", "http://mock/api/schema")))
+        for _ in range(2):
+            recorder.record(httpx.Response(200, request=httpx.Request("POST", "http://mock/graphql/main")))
+        if self.params == self._harness.fail_for:
+            raise ValueError("generator failed")
 
 
 class StubSchema:
@@ -120,6 +140,18 @@ class StubSchemaClient:
 @dataclass
 class StubRelatedNode:
     peer: InfrahubNode
+
+    @property
+    def display_label(self) -> str | None:
+        return self.peer.display_label
+
+    @property
+    def hfid_str(self) -> str | None:
+        return self.peer.hfid_str
+
+    @property
+    def id(self) -> str | None:
+        return self.peer.id
 
 
 class StubRelationship:
@@ -144,6 +176,7 @@ class StubGroup:
 class StubClient:
     def __init__(self, harness: CliHarness) -> None:
         self.harness = harness
+        self.config = Config(address="http://mock")
 
     async def get(self, **kwargs: object) -> StubGroup:
         return StubGroup(members=self.harness.members)
@@ -195,14 +228,39 @@ def build_rule(client: InfrahubClient, schema: NodeSchemaAPI, node_id: str, rule
     )
 
 
-async def run_cli(variables: list[str] | None = None) -> None:
+@pytest.fixture
+def two_rules(node_client: InfrahubClient, rule_schema: NodeSchemaAPI) -> list[InfrahubNode]:
+    return [
+        build_rule(client=node_client, schema=rule_schema, node_id="5d2c0f96", rule_id=12345, status="draft"),
+        build_rule(client=node_client, schema=rule_schema, node_id="7a1b2c3d", rule_id=67890, status="draft"),
+    ]
+
+
+@pytest.fixture
+def console_output(monkeypatch: pytest.MonkeyPatch) -> StringIO:
+    output = StringIO()
+    console = Console(file=output, width=1000, no_color=True, force_terminal=False)
+    monkeypatch.setattr(generator_module, "Console", lambda: console)
+    return output
+
+
+async def run_cli(variables: list[str] | None = None, *, timings: bool = False) -> None:
     await generator_module.run(
         generator_name="process_pending_rules",
         path=".",
         debug=False,
         list_available=False,
         variables=variables,
+        **({"timings": True} if timings else {}),
     )
+
+
+def timing_lines(output: StringIO) -> list[str]:
+    return [
+        re.sub(r"(?<=  time=)[0-9]+\.[0-9]{3}(?=s  )", "<seconds>", line)
+        for line in output.getvalue().splitlines()
+        if line.startswith("Timing")
+    ]
 
 
 async def test_runs_a_target_kind_without_a_name_attribute(
@@ -219,14 +277,9 @@ async def test_runs_a_target_kind_without_a_name_attribute(
     assert cli.queries == [ExecutedQuery(name="pending_rules_context", variables={"rule_id": 12345})]
 
 
-async def test_gives_each_member_its_own_params(
-    cli: CliHarness, node_client: InfrahubClient, rule_schema: NodeSchemaAPI
-) -> None:
+async def test_gives_each_member_its_own_params(cli: CliHarness, two_rules: list[InfrahubNode]) -> None:
     """Params identify the tracking group, so members must not share them."""
-    cli.members = [
-        build_rule(client=node_client, schema=rule_schema, node_id="5d2c0f96", rule_id=12345, status="draft"),
-        build_rule(client=node_client, schema=rule_schema, node_id="7a1b2c3d", rule_id=67890, status="draft"),
-    ]
+    cli.members = two_rules
 
     await run_cli()
 
@@ -262,3 +315,58 @@ async def test_variables_given_on_the_command_line_bypass_the_group(cli: CliHarn
         GeneratorRun(identifier="process_pending_rules", params={"rule_id": "12345"}, data=QUERY_RESULT)
     ]
     assert cli.queries == [ExecutedQuery(name="pending_rules_context", variables={"rule_id": "12345"})]
+
+
+async def test_timings_prints_one_line_per_member(
+    cli: CliHarness, two_rules: list[InfrahubNode], console_output: StringIO
+) -> None:
+    cli.members = two_rules
+
+    await run_cli(timings=True)
+
+    assert timing_lines(console_output) == [
+        "Timing  target=FirewallRules__12345  time=<seconds>s  http_requests=4  graphql_requests=3  status=succeeded",
+        "Timing  target=FirewallRules__67890  time=<seconds>s  http_requests=4  graphql_requests=3  status=succeeded",
+    ]
+
+
+async def test_timings_labels_a_run_with_cli_variables(cli: CliHarness, console_output: StringIO) -> None:
+    await run_cli(variables=["rule_id=12345", "status=draft"], timings=True)
+
+    assert timing_lines(console_output) == [
+        "Timing  target=rule_id=12345,status=draft  time=<seconds>s  http_requests=4  graphql_requests=3  status=succeeded",
+    ]
+
+
+def test_generator_command_prints_literal_timing_labels(cli: CliHarness, console_output: StringIO) -> None:
+    result = CliRunner().invoke(app, ["generator", "--timings", "process_pending_rules", "status=[draft]"])
+
+    assert result.exit_code == 0
+    assert timing_lines(console_output) == [
+        "Timing  target=status=[draft]  time=<seconds>s  http_requests=4  graphql_requests=3  status=succeeded",
+    ]
+
+
+async def test_timings_prints_failed_member_before_raising(
+    cli: CliHarness, two_rules: list[InfrahubNode], console_output: StringIO
+) -> None:
+    cli.members = two_rules
+    cli.fail_for = {"rule_id": 67890}
+
+    with pytest.raises(ValueError, match="generator failed"):
+        await run_cli(timings=True)
+
+    assert timing_lines(console_output) == [
+        "Timing  target=FirewallRules__12345  time=<seconds>s  http_requests=4  graphql_requests=3  status=succeeded",
+        "Timing  target=FirewallRules__67890  time=<seconds>s  http_requests=4  graphql_requests=3  status=failed",
+    ]
+
+
+async def test_timings_are_absent_by_default(
+    cli: CliHarness, two_rules: list[InfrahubNode], console_output: StringIO
+) -> None:
+    cli.members = two_rules
+
+    await run_cli()
+
+    assert "Timing" not in console_output.getvalue()

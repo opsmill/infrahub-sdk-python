@@ -126,6 +126,12 @@ async def generator(
     debug: bool = False,
     _: str = CONFIG_PARAM,
     list_available: bool = typer.Option(False, "--list", help="Show available Generators"),
+    timings: bool = typer.Option(
+        False,
+        "--timings",
+        help="Print the wall time, HTTP request count, GraphQL request count and status of each target after it runs. "
+        "Schema loading is counted.",
+    ),
     variables: list[str] | None = typer.Argument(
         None, help="Variables to pass along with the query. Format key=value key=value."
     ),
@@ -138,6 +144,7 @@ async def generator(
         debug=debug,
         list_available=list_available,
         variables=variables,
+        timings=timings,
     )
 
 
