@@ -11,10 +11,14 @@ There are two ways to request a pool allocation:
 
 from __future__ import annotations
 
+import json
 import re
+from copy import deepcopy
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from graphql import FieldNode, OperationDefinitionNode, parse, value_from_ast_untyped
 
 from infrahub_sdk.exceptions import GraphQLError, ValidationError
 from infrahub_sdk.node import InfrahubNode, InfrahubNodeSync
@@ -475,3 +479,108 @@ def test_create_upsert_raises_when_numberpool_attr_in_hfid_sync(
 
     with pytest.raises(ValidationError, match=re.escape("Attribute 'vlan_id' is sourced from a CoreNumberPool")):
         node.create(allow_upsert=True)
+
+
+@dataclass
+class ExistingNodePoolCase:
+    name: str
+    vlan_id: dict[str, Any]
+    expected_update_data: dict[str, Any]
+
+
+EXISTING_NODE_POOL_CASES = [
+    ExistingNodePoolCase(
+        name="allocate",
+        vlan_id={"from_pool": {"id": POOL_ID}},
+        expected_update_data={"id": FETCHED_VLAN_ID, "vlan_id": {"from_pool": {"id": POOL_ID}}},
+    ),
+    ExistingNodePoolCase(
+        name="attach",
+        vlan_id={"value": 100, "from_pool": {"id": POOL_ID}},
+        expected_update_data={"id": FETCHED_VLAN_ID, "vlan_id": {"value": 100, "from_pool": {"id": POOL_ID}}},
+    ),
+]
+
+
+def _sent_mutation_data(httpx_mock: HTTPXMock) -> dict[str, Any]:
+    """Return the ``data`` argument of the last mutation sent, as a Python dict."""
+    query = json.loads(httpx_mock.get_requests()[-1].content)["query"]
+    operation = parse(query).definitions[0]
+    assert isinstance(operation, OperationDefinitionNode)
+    mutation_field = operation.selection_set.selections[0]
+    assert isinstance(mutation_field, FieldNode)
+    data_argument = next(arg for arg in mutation_field.arguments if arg.name.value == "data")
+    return value_from_ast_untyped(data_argument.value)
+
+
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in EXISTING_NODE_POOL_CASES])
+@pytest.mark.parametrize("client_type", client_types)
+async def test_save_existing_node_built_with_from_pool_sends_from_pool(
+    clients: BothClients,
+    vlan_schema: NodeSchemaAPI,
+    httpx_mock: HTTPXMock,
+    client_type: str,
+    case: ExistingNodePoolCase,
+) -> None:
+    httpx_mock.add_response(
+        method="POST",
+        json={"data": {"InfraVLANUpdate": {"ok": True, "object": {"id": FETCHED_VLAN_ID, "vlan_id": {"value": 100}}}}},
+        match_headers={"X-Infrahub-Tracker": "mutation-infravlan-update"},
+    )
+    node = _make_vlan(clients, client_type, vlan_schema, {"id": FETCHED_VLAN_ID, "vlan_id": deepcopy(case.vlan_id)})
+
+    await _save(node)
+
+    assert _sent_mutation_data(httpx_mock) == case.expected_update_data
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_save_existing_node_built_with_from_pool_and_modified_property_sends_from_pool(
+    clients: BothClients,
+    vlan_schema: NodeSchemaAPI,
+    httpx_mock: HTTPXMock,
+    client_type: str,
+) -> None:
+    httpx_mock.add_response(
+        method="POST",
+        json={"data": {"InfraVLANUpdate": {"ok": True, "object": {"id": FETCHED_VLAN_ID, "vlan_id": {"value": 100}}}}},
+        match_headers={"X-Infrahub-Tracker": "mutation-infravlan-update"},
+    )
+    node = _make_vlan(
+        clients,
+        client_type,
+        vlan_schema,
+        {"id": FETCHED_VLAN_ID, "vlan_id": {"value": 100, "from_pool": {"id": POOL_ID}, "is_protected": False}},
+    )
+    node._get_attribute("vlan_id").is_protected = True
+
+    await _save(node)
+
+    assert _sent_mutation_data(httpx_mock) == {
+        "id": FETCHED_VLAN_ID,
+        "vlan_id": {"value": 100, "from_pool": {"id": POOL_ID}, "is_protected": True},
+    }
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_save_existing_node_built_with_attach_does_not_resend_on_second_save(
+    clients: BothClients,
+    vlan_schema: NodeSchemaAPI,
+    httpx_mock: HTTPXMock,
+    client_type: str,
+) -> None:
+    httpx_mock.add_response(
+        method="POST",
+        json={"data": {"InfraVLANUpdate": {"ok": True, "object": {"id": FETCHED_VLAN_ID, "vlan_id": {"value": 100}}}}},
+        match_headers={"X-Infrahub-Tracker": "mutation-infravlan-update"},
+    )
+    node = _make_vlan(
+        clients,
+        client_type,
+        vlan_schema,
+        {"id": FETCHED_VLAN_ID, "vlan_id": {"value": 100, "from_pool": {"id": POOL_ID}}},
+    )
+
+    await _save(node)
+
+    assert node._generate_input_data(exclude_unmodified=True)["data"]["data"] == {"id": FETCHED_VLAN_ID}

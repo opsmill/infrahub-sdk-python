@@ -98,6 +98,7 @@ class Attribute:
         self._has_data = False
 
         if isinstance(data, dict) and "from_pool" in data:
+            data = dict(data)
             self._from_pool = data.pop("from_pool")
             self._pool_write_pending = self._from_pool is not None
             data.setdefault("value", None)
