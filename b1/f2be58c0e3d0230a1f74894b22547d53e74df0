@@ -1,0 +1,30 @@
+changelog/+object-file-given-sources.added.md
+  s_e29b07241619ed::t_4ae9378ac31be6 1
+changelog/+object-file-field-owners.added.md
+  s_e29b07241619ed::t_4ae9378ac31be6 1
+changelog/+object-file-owners.added.md
+  s_e29b07241619ed::t_4ae9378ac31be6 1
+changelog/+object-file-given-owners.added.md
+  s_e29b07241619ed::t_4ae9378ac31be6 1
+infrahub_sdk/spec/object.py
+  s_e29b07241619ed::t_4616683110c0e8 143-144
+  s_e29b07241619ed::t_4685ef9fd81e01 142
+changelog/+relationship-input-object.changed.md
+  s_e29b07241619ed::t_d4fbe2eb9eaf46 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b1f2be58c0e3d0230a1f74894b22547d53e74df0",
+  "prompts": {},
+  "sessions": {
+    "s_e29b07241619ed": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e145957f-4444-4f92-9dbe-0eac1f93cc45",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    }
+  }
+}
