@@ -1056,7 +1056,12 @@ def client_with_owner_schema(client: InfrahubClient) -> InfrahubClient:
                 "name": "Server",
                 "namespace": "Testing",
                 "human_friendly_id": ["name__value"],
-                "attributes": [_attr("name"), description, {**_attr("config", "JSON"), "optional": True}],
+                "attributes": [
+                    _attr("name"),
+                    description,
+                    {**_attr("config", "JSON"), "optional": True},
+                    {**_attr("serial"), "optional": True, "read_only": True},
+                ],
                 "relationships": [_rel("rack", "TestingRack"), _rel("ip_addresses", "TestingIP", "many")],
             },
             {
@@ -1268,6 +1273,12 @@ OWNER_VALIDATION_CASES = [
         kind="TestingServer",
         data={"name": "srv", "description": {"owners": ["net"]}},
         expected_errors=[],
+    ),
+    OwnerValidationCase(
+        name="owners-on-a-read-only-attribute",
+        kind="TestingServer",
+        data={"name": "srv", "serial": {"owners": ["net"]}},
+        expected_errors=["1.serial: owners cannot be set on serial, which is read-only"],
     ),
     OwnerValidationCase(
         name="valid-owners-next-to-from-pool",

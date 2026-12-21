@@ -330,6 +330,7 @@ spec:
 - `sources` on an attribute without `value`, or on a relationship without peers, on a kind that is not a profile or an object template.
 - A value of `owners`, `sources`, `target_owners` or `target_sources` that is not a list or `null`.
 - An owner or a source that is not a name or a `{kind, hfid}` reference.
+- `owners` on a read-only attribute or relationship, and on a profile or an object template, `sources` on one.
 - `owners` next to the peers of a relationship, and on a profile or an object template, `sources` next to the peers of a relationship.
 
 > `infrahubctl object validate` does not check that an owner or a source exists. `infrahubctl object load` reports an owner or a source that is not found, or that has a kind that Infrahub refuses.

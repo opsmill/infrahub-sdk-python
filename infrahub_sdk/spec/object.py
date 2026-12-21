@@ -180,6 +180,12 @@ def validate_field_metadata(
     if not has_field_metadata(schema=schema, name=name, value=value):
         return [], False
 
+    field_schema = schema.get_attribute(name) if name in schema.attribute_names else schema.get_relationship(name)
+    if field_schema.read_only:
+        given_keys = " and ".join(sorted(field_metadata_keys(schema) & set(value)))
+        message = f"{given_keys} cannot be set on {name}, which is read-only"
+        return [ObjectValidationError(position=position, message=message)], True
+
     errors: list[ObjectValidationError] = []
     given = sorted(field_metadata_keys(schema) & set(value))
     for given_key in given:
