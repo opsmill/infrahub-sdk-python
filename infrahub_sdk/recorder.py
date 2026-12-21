@@ -41,7 +41,10 @@ class NoRecorder:
 
 
 class CountingRecorder:
-    """Retried requests count once because the client records only the final response."""
+    """Count recorded responses, excluding streamed downloads.
+
+    Transport retries count once. A 401, token refresh or login, and the retried request count separately.
+    """
 
     def __init__(self, inner: Recorder | None = None) -> None:
         self._inner = inner if inner is not None else NoRecorder()

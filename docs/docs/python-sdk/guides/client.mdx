@@ -522,7 +522,7 @@ client.config.custom_recorder = counter
 
 `http_requests` includes all counted requests, including GraphQL requests. `graphql_requests` counts only GraphQL requests. Call `reset()` to set both counts to zero.
 
-Clients created with `client.clone()` share the counter. A request that is retried counts once. Login and token refresh requests count too. A request with no response does not count.
+Clients created with `client.clone()` share the counter. For transport retries, only the final response counts. When the client signs in again after a 401, the counter includes the 401 response, each token refresh or login response, and the response to the retried request. Streamed downloads and requests without a response do not count.
 
 Use `infrahubctl generator --timings` to see request counts and elapsed time for each generator target.
 
