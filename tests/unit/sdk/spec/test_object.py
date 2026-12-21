@@ -1258,6 +1258,18 @@ OWNER_VALIDATION_CASES = [
         expected_errors=[],
     ),
     OwnerValidationCase(
+        name="owners-alone-on-a-mandatory-attribute",
+        kind="TestingServer",
+        data={"name": {"owners": ["net"]}},
+        expected_errors=["1.name: name is mandatory"],
+    ),
+    OwnerValidationCase(
+        name="valid-owners-alone-on-an-optional-attribute",
+        kind="TestingServer",
+        data={"name": "srv", "description": {"owners": ["net"]}},
+        expected_errors=[],
+    ),
+    OwnerValidationCase(
         name="valid-owners-next-to-from-pool",
         kind="TestingServer",
         data={"name": "srv", "description": {"from_pool": {"id": "pool-1"}, "owners": ["net"]}},

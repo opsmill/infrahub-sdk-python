@@ -287,7 +287,7 @@ For `sources` under `node_metadata`, a key left out changes nothing, and `null` 
 
 The owners and the sources of a field follow these rules:
 
-- On an attribute, put `owners` next to `value` or `from_pool`. For an attribute with `owners` alone, the SDK sends only the owners. `infrahubctl object validate` refuses `owners` next to another key, such as `is_protected`, without `value` or `from_pool`.
+- On an attribute, put `owners` next to `value` or `from_pool`. For an attribute with `owners` alone, the SDK sends only the owners. A mandatory attribute needs its `value` next to `owners`. `infrahubctl object validate` refuses `owners` next to another key, such as `is_protected`, without `value` or `from_pool`.
 - On a relationship, put `owners` alone. The SDK refuses `owners` next to the peers of a relationship.
 - On a JSON attribute, put `owners` or `sources` next to `value`. Without `value`, the dict is the value of the attribute.
 - `sources` on an attribute or a relationship is valid only on a profile or an object template. On other kinds, `infrahubctl object load` does not send `sources` given next to `value`, and `infrahubctl object validate` refuses `sources` given without `value` or peers.

@@ -153,6 +153,18 @@ def has_misplaced_sources(schema: MainSchemaTypesAPI, name: str, value: Any) -> 
     return name in schema.attribute_names and schema.get_attribute(name).kind != "JSON"
 
 
+def gives_field(schema: MainSchemaTypesAPI, name: str, data: dict[str, Any]) -> bool:
+    """Return whether the data gives a field. An attribute given only its owners or its sources has no value."""
+    if name not in data:
+        return False
+    is_metadata_only = (
+        name in schema.attribute_names
+        and has_field_metadata(schema=schema, name=name, value=data[name])
+        and set(data[name]) <= field_metadata_keys(schema)
+    )
+    return not is_metadata_only
+
+
 def validate_field_metadata(
     schema: MainSchemaTypesAPI, name: str, value: Any, position: list[int | str]
 ) -> tuple[list[ObjectValidationError], bool]:
@@ -499,7 +511,7 @@ class InfrahubObjectFileData(BaseModel):
             errors.extend(
                 ObjectValidationError(position=[*position, element], message=f"{element} is mandatory")
                 for element in schema.mandatory_input_names
-                if not any([element in data, element in context])
+                if not any([gives_field(schema=schema, name=element, data=data), element in context])
             )
 
         if NODE_METADATA_KEY in data:
