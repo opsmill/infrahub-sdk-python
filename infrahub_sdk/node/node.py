@@ -1582,7 +1582,8 @@ class InfrahubNode(InfrahubNodeBase):
         Raises:
             InvalidResponseError: If ``report_changes`` is ``True`` and the report in the
                 response is not valid. The server already applied the mutation, so the node is
-                still added to the client store and to the group context before the error is raised.
+                still added to the client store and, when applicable, to the group context before
+                the error is raised.
 
         """
         report_error: _InvalidMutationReportError | None = None
@@ -3152,7 +3153,8 @@ class InfrahubNodeSync(InfrahubNodeBase):
         Raises:
             InvalidResponseError: If ``report_changes`` is ``True`` and the report in the
                 response is not valid. The server already applied the mutation, so the node is
-                still added to the client store and to the group context before the error is raised.
+                still added to the client store and, when applicable, to the group context before
+                the error is raised.
 
         """
         report_error: _InvalidMutationReportError | None = None
