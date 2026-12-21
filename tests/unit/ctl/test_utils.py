@@ -6,13 +6,16 @@ from typing import Any
 import httpx
 import pytest
 import typer
+from pytest_httpx import HTTPXMock
 from rich.console import Console
 from typer.testing import CliRunner
 
 from infrahub_sdk.async_typer import AsyncTyper
+from infrahub_sdk.ctl import utils
 from infrahub_sdk.ctl.utils import (
     catch_exception,
     display_object_validate_format_error,
+    execute_graphql_query,
     handle_exception,
     print_graphql_errors,
     print_graphql_query_errors,
@@ -27,6 +30,8 @@ from infrahub_sdk.exceptions import (
     authentication_error_from_response,
     graphql_error_from_response,
 )
+from infrahub_sdk.recorder import CountingRecorder
+from infrahub_sdk.schema.repository import InfrahubRepositoryConfig
 from infrahub_sdk.spec.menu import MenuFile
 from tests.helpers.cli import remove_ansi_color
 from tests.helpers.fixtures import read_fixture
@@ -34,6 +39,27 @@ from tests.helpers.fixtures import read_fixture
 runner = CliRunner()
 
 FIXTURE_SUBDIR = "error_catalogue"
+
+
+def test_execute_graphql_query_records_request(httpx_mock: HTTPXMock, monkeypatch: pytest.MonkeyPatch) -> None:
+    def render_query(**_kwargs: object) -> str:
+        return "query { __typename }"
+
+    monkeypatch.setattr(utils, "render_query", render_query)
+    data = {"__typename": "Query"}
+    httpx_mock.add_response(method="POST", url="http://mock/graphql/main", json={"data": data})
+    counter = CountingRecorder()
+
+    result = execute_graphql_query(
+        query="example",
+        variables_dict={},
+        repository_config=InfrahubRepositoryConfig(),
+        branch="main",
+        recorder=counter,
+    )
+
+    assert result == data
+    assert counter.graphql_requests == 1
 
 
 def rendered(recorder: Console) -> str:

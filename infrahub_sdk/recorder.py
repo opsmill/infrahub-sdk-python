@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import enum
+import re
 from pathlib import Path
+from threading import Lock
 from typing import Protocol, runtime_checkable
 
 import httpx
@@ -36,6 +38,31 @@ class NoRecorder:
 
     def __hash__(self) -> int:
         return hash(self.__class__)
+
+
+class CountingRecorder:
+    """Count recorded responses, excluding streamed downloads.
+
+    Transport retries count once. A 401, token refresh or login, and the retried request count separately.
+    """
+
+    def __init__(self, inner: Recorder | None = None) -> None:
+        self._inner = inner if inner is not None else NoRecorder()
+        self._lock = Lock()
+        self.http_requests: int = 0
+        self.graphql_requests: int = 0
+
+    def record(self, response: httpx.Response) -> None:
+        with self._lock:
+            self.http_requests += 1
+            if re.search(rb"/graphql(?:/[^/?]+)?(?:\?|\Z)", response.request.url.raw_path):
+                self.graphql_requests += 1
+        self._inner.record(response)
+
+    def reset(self) -> None:
+        with self._lock:
+            self.http_requests = 0
+            self.graphql_requests = 0
 
 
 class JSONRecorder(BaseSettings):

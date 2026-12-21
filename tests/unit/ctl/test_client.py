@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from infrahub_sdk.ctl.client import initialize_client, initialize_client_sync
+from infrahub_sdk.recorder import CountingRecorder, NoRecorder
 from infrahub_sdk.repository import GitRepoManager
 from tests.helpers.utils import change_directory
 
@@ -36,3 +37,13 @@ def test_initialize_client_branch_with_branch_from_git(
     with change_directory(str(tmp_path)):
         assert initialize_client(branch=case.branch).default_branch == case.expected_branch
         assert initialize_client_sync(branch=case.branch).default_branch == case.expected_branch
+
+
+def test_initialize_client_sync_uses_custom_recorder() -> None:
+    counter = CountingRecorder()
+
+    assert initialize_client_sync(recorder=counter).config.custom_recorder is counter
+
+
+def test_initialize_client_sync_uses_default_recorder() -> None:
+    assert initialize_client_sync().config.custom_recorder == NoRecorder()

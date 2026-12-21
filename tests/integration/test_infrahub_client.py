@@ -20,7 +20,7 @@ from infrahub_sdk.exceptions import (
 from infrahub_sdk.node import InfrahubNode
 from infrahub_sdk.node.metadata import NodeMetadata, RelationshipMetadata
 from infrahub_sdk.playback import JSONPlayback
-from infrahub_sdk.recorder import JSONRecorder
+from infrahub_sdk.recorder import CountingRecorder, JSONRecorder
 from infrahub_sdk.schema import GenericSchema, NodeSchema, ProfileSchemaAPI
 from infrahub_sdk.task.models import Task, TaskFilter, TaskLog, TaskState
 from infrahub_sdk.testing.docker import TestInfrahubDockerClient
@@ -74,6 +74,19 @@ class TestInfrahubNode(TestInfrahubDockerClient, SchemaAnimal):
 
     async def test_branch_validate(self, client: InfrahubClient, base_dataset: None) -> None:
         assert await client.branch.validate(branch_name="branch01") is True
+
+    async def test_count_graphql_and_schema_requests(self, client: InfrahubClient) -> None:
+        cloned = client.clone()
+        counter = CountingRecorder()
+        cloned.config.custom_recorder = counter
+
+        await cloned.execute_graphql(query="query { BuiltinTag { edges { node { id } } } }")
+        assert counter.graphql_requests == 1
+
+        counter.reset()
+        await cloned.schema.all(refresh=True)
+        assert counter.graphql_requests == 0
+        assert counter.http_requests == 1
 
     async def test_get_all(self, client: InfrahubClient, base_dataset: None) -> None:
         nodes = await client.all(kind=TESTING_CAT)

@@ -126,6 +126,17 @@ async def generator(
     debug: bool = False,
     _: str = CONFIG_PARAM,
     list_available: bool = typer.Option(False, "--list", help="Show available Generators"),
+    timings: bool = typer.Option(
+        False,
+        "--timings",
+        help="Print the wall time, HTTP request count, GraphQL request count and status of each target after it runs. "
+        "Schema loading is counted.",
+    ),
+    timings_json: Path | None = typer.Option(
+        None,
+        "--timings-json",
+        help="Write the same values as one JSON object per line, one line per target, to PATH. The file is replaced.",
+    ),
     variables: list[str] | None = typer.Argument(
         None, help="Variables to pass along with the query. Format key=value key=value."
     ),
@@ -138,6 +149,9 @@ async def generator(
         debug=debug,
         list_available=list_available,
         variables=variables,
+        # Direct Python calls leave omitted options as Typer metadata.
+        timings=timings is True,
+        timings_json=timings_json if isinstance(timings_json, Path) else None,
     )
 
 

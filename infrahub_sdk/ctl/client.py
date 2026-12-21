@@ -1,10 +1,13 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .. import InfrahubClient, InfrahubClientSync
 from ..config import Config
 from ..ctl import config
+
+if TYPE_CHECKING:
+    from ..recorder import Recorder
 
 
 def initialize_client(
@@ -31,6 +34,8 @@ def initialize_client_sync(
     timeout: int | None = None,
     max_concurrent_execution: int | None = None,
     retry_on_failure: bool | None = None,
+    *,
+    recorder: Recorder | None = None,
 ) -> InfrahubClientSync:
     return InfrahubClientSync(
         config=_define_config(
@@ -39,6 +44,7 @@ def initialize_client_sync(
             timeout=timeout,
             max_concurrent_execution=max_concurrent_execution,
             retry_on_failure=retry_on_failure,
+            recorder=recorder,
         )
     )
 
@@ -49,6 +55,8 @@ def _define_config(
     timeout: int | None = None,
     max_concurrent_execution: int | None = None,
     retry_on_failure: bool | None = None,
+    *,
+    recorder: Recorder | None = None,
 ) -> Config:
     client_config: dict[str, Any] = {
         "address": config.SETTINGS.active.server_address,
@@ -67,6 +75,9 @@ def _define_config(
 
     if retry_on_failure is not None:
         client_config["retry_on_failure"] = retry_on_failure
+
+    if recorder is not None:
+        client_config["custom_recorder"] = recorder
 
     if branch:
         client_config["default_branch"] = branch

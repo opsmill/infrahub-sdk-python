@@ -38,6 +38,7 @@ from .client import initialize_client_sync
 from .exceptions import QueryNotFoundError
 
 if TYPE_CHECKING:
+    from ..recorder import Recorder
     from ..schema.repository import InfrahubRepositoryConfig
     from ..spec.object import ObjectFile
 
@@ -152,11 +153,13 @@ def execute_graphql_query(
     repository_config: InfrahubRepositoryConfig,
     branch: str | None = None,
     debug: bool = False,
+    *,
+    recorder: Recorder | None = None,
 ) -> dict:
     console = Console()
     query_str = render_query(name=query, config=repository_config)
 
-    client = initialize_client_sync()
+    client = initialize_client_sync(recorder=recorder)
 
     if not branch:
         branch = client.config.default_infrahub_branch
