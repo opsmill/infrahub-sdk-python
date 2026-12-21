@@ -1188,7 +1188,10 @@ class InfrahubNode(InfrahubNodeBase):
 
         nodes = nodes or []
         payload = {"nodes": nodes}
-        resp = await self._client._post(f"{self._client.address}/api/artifact/generate/{self.id}", payload=payload)
+        resp = await self._client._post(
+            f"{self._client.address}/api/artifact/generate/{self.id}?branch={self._branch}",
+            payload=payload,
+        )
         resp.raise_for_status()
 
     async def artifact_generate(self, name: str) -> None:
@@ -1206,7 +1209,9 @@ class InfrahubNode(InfrahubNodeBase):
         """
         self._validate_artifact_support(ARTIFACT_GENERATE_FEATURE_NOT_SUPPORTED_MESSAGE)
 
-        artifact = await self._client.get(kind="CoreArtifact", name__value=name, object__ids=[self.id])
+        artifact = await self._client.get(
+            kind="CoreArtifact", name__value=name, object__ids=[self.id], branch=self._branch
+        )
         await artifact._get_relationship_one(name="definition").fetch()
         await artifact._get_relationship_one(name="definition").peer.generate([artifact.id])
 
@@ -1226,7 +1231,9 @@ class InfrahubNode(InfrahubNodeBase):
         """
         self._validate_artifact_support(ARTIFACT_FETCH_FEATURE_NOT_SUPPORTED_MESSAGE)
 
-        artifact = await self._client.get(kind="CoreArtifact", name__value=name, object__ids=[self.id])
+        artifact = await self._client.get(
+            kind="CoreArtifact", name__value=name, object__ids=[self.id], branch=self._branch
+        )
         return await self._client.object_store.get(identifier=artifact._get_attribute(name="storage_id").value)
 
     @overload
@@ -2542,7 +2549,10 @@ class InfrahubNodeSync(InfrahubNodeBase):
         self._validate_artifact_definition_support(ARTIFACT_DEFINITION_GENERATE_FEATURE_NOT_SUPPORTED_MESSAGE)
         nodes = nodes or []
         payload = {"nodes": nodes}
-        resp = self._client._post(f"{self._client.address}/api/artifact/generate/{self.id}", payload=payload)
+        resp = self._client._post(
+            f"{self._client.address}/api/artifact/generate/{self.id}?branch={self._branch}",
+            payload=payload,
+        )
         resp.raise_for_status()
 
     def artifact_generate(self, name: str) -> None:
@@ -2559,7 +2569,7 @@ class InfrahubNodeSync(InfrahubNodeBase):
 
         """
         self._validate_artifact_support(ARTIFACT_GENERATE_FEATURE_NOT_SUPPORTED_MESSAGE)
-        artifact = self._client.get(kind="CoreArtifact", name__value=name, object__ids=[self.id])
+        artifact = self._client.get(kind="CoreArtifact", name__value=name, object__ids=[self.id], branch=self._branch)
         artifact._get_relationship_one(name="definition").fetch()
         artifact._get_relationship_one(name="definition").peer.generate([artifact.id])
 
@@ -2578,7 +2588,7 @@ class InfrahubNodeSync(InfrahubNodeBase):
 
         """
         self._validate_artifact_support(ARTIFACT_FETCH_FEATURE_NOT_SUPPORTED_MESSAGE)
-        artifact = self._client.get(kind="CoreArtifact", name__value=name, object__ids=[self.id])
+        artifact = self._client.get(kind="CoreArtifact", name__value=name, object__ids=[self.id], branch=self._branch)
         return self._client.object_store.get(identifier=artifact._get_attribute(name="storage_id").value)
 
     @overload
