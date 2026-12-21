@@ -33,4 +33,4 @@
 
 - The product is a Python SDK and its CLI, so the spec names the command, its options and the async and sync clients. These are the user-facing surface, not implementation choices.
 - FR-009 (counting available outside the CLI) comes from constitution Principle III (reusable logic lives in the SDK), not from the issue text. The issue reports that two repositories wrote their own counter, which supports it.
-- Decisions made without asking: stop at the first failed target (today's behavior), write JSON lines to a file, exclude the target-group lookup from per-target counts, count each retried attempt.
+- Decisions made without asking: stop at the first failed target (today's behavior), write JSON lines to a file, exclude the target-group lookup from per-target counts, count a retried request once (the client records only its final response).

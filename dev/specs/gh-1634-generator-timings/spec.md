@@ -61,7 +61,8 @@ A developer who runs generators from their own Python code, outside `infrahubctl
 ### Edge Cases
 
 - A target run that fails before it makes any request, for example when the parameters cannot be extracted from the member: the line shows zero requests and the status "failed".
-- A request that the client retries, for example after a rate-limit response: each attempt that reaches the server counts as one HTTP request, because each one costs a round trip.
+- A request that the client retries, for example after a rate-limit response: it counts as one HTTP request, because the client records only the final response of a retried request. The documentation states this, so that authors do not read a low count as proof that no retries happened.
+- A request that ends with no response, for example after a connection failure: it is not counted, because there is no response to record.
 - The target group has no members: the command prints the existing "No members found" message and no timing lines.
 - The user also enables the existing JSON recorder: the recorder still writes its files, and the counts are the same as without it.
 - Requests made before the per-target loop, such as fetching the target group and its members, belong to no target and are not counted in any target's line.
@@ -75,7 +76,7 @@ A developer who runs generators from their own Python code, outside `infrahubctl
 - **FR-002**: Each timing line MUST show the target label, the wall time of the run, the number of HTTP requests the run made, the number of those requests that were GraphQL requests, and whether the run succeeded.
 - **FR-003**: A target's run MUST cover every step the command performs for that target: building the generator, extracting the parameters, querying the generator's data, loading the schema and running the generator.
 - **FR-004**: The request counts MUST include requests from every client the command uses during the target's run, including clients that the generator clones and the separate client that queries the generator's data.
-- **FR-005**: A GraphQL request MUST be counted once as an HTTP request and once as a GraphQL request. It MUST NOT be counted as two HTTP requests.
+- **FR-005**: A GraphQL request MUST be counted once as an HTTP request and once as a GraphQL request. It MUST NOT be counted as two HTTP requests. A retried request MUST be counted once, as the client records it.
 - **FR-006**: When a target's run fails, the command MUST print that target's line with a failed status before it stops, and MUST keep its current exit code and error message.
 - **FR-007**: The command MUST accept an option that writes the same values as one JSON object per line, one line per target, to a file path the user gives.
 - **FR-008**: Without the timings options, the command output and behavior MUST be the same as before this feature.
