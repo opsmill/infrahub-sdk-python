@@ -57,7 +57,7 @@ The following settings can be defined in the `Config` class
 
 **Property**: custom_recorder<br />
 <!-- vale on -->
-**Description**: Provides a way to record responses from the Infrahub API<br />
+**Description**: Receives every response from the Infrahub API. Use `JSONRecorder` to save responses or `CountingRecorder` to count HTTP and GraphQL requests. See [Count the requests a client makes](../guides/client.mdx#count-the-requests-a-client-makes).<br />
 **Type**: `Recorder` (protocol) <br />
 **Default value**: NoRecorder.default <br />
 

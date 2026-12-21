@@ -307,7 +307,9 @@ class ConfigBase(BaseSettings):
 class Config(ConfigBase):
     recorder: RecorderType = Field(default=RecorderType.NONE, description="Select builtin recorder for later replay.")
     custom_recorder: Recorder = Field(
-        default_factory=NoRecorder.default, description="Provides a way to record responses from the Infrahub API"
+        default_factory=NoRecorder.default,
+        description="Receives every response from the Infrahub API. Use `JSONRecorder` to save responses "
+        "or `CountingRecorder` to count HTTP and GraphQL requests.",
     )
     requester: AsyncRequester | None = None
     sync_requester: SyncRequester | None = None
