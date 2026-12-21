@@ -403,6 +403,74 @@ class InfrahubNodeBase:
     def _init_relationships(self, data: dict | None = None) -> None:
         pass
 
+    def update_from_dict(self, data: dict[str, Any]) -> None:
+        """Update attributes and relationships of this node from a dict.
+
+        Values accept the same formats as node creation: for attributes, a scalar value,
+        a dict with a ``value`` key and optional properties, or a dict with a
+        ``from_pool`` key; for relationships, an ID, a dict describing the peer, a node
+        object, or a list of those for cardinality-many. Pass ``None`` to clear a
+        cardinality-one relationship and ``[]`` (or ``None``) to clear a
+        cardinality-many relationship.
+
+        Args:
+            data (dict[str, Any]): Mapping of attribute and relationship names to their
+                new values.
+
+        Raises:
+            ValueError: If a key does not match any attribute or relationship of the
+                schema. The node is left unmodified in that case.
+            FeatureNotSupportedError: If a cardinality-many relationship takes its peers as
+                fields instead of references. The node is left unmodified in that case.
+
+        """
+        unknown_fields = [key for key in data if key not in self._attributes and key not in self._relationships]
+        if unknown_fields:
+            raise ValueError(
+                f"Unable to update {self._schema.kind}, unknown field(s): {', '.join(sorted(unknown_fields))}"
+            )
+
+        many_names = [
+            name
+            for name in data
+            if name in self._relationships
+            and self._schema.get_relationship(name=name).cardinality == RelationshipCardinality.MANY
+        ]
+        for name in many_names:
+            self._get_relationship_many(name)._raise_if_peers_are_inline_input()
+
+        for name, value in data.items():
+            if name in self._attributes:
+                self._update_attribute_from_dict(name=name, value=value)
+            elif name in many_names:
+                self._replace_relationship_peers(name=name, peers=value)
+            else:
+                setattr(self, name, value)
+
+    def _update_attribute_from_dict(self, name: str, value: Any) -> None:
+        attribute = self._get_attribute(name)
+        if not isinstance(value, dict) or ("value" not in value and "from_pool" not in value):
+            attribute.value = value
+            return
+
+        # The value setter takes a bare value only; properties and from_pool need the constructor.
+        # deepcopy because the constructor pops from_pool out of the dict it receives.
+        new_attribute = Attribute(name=name, schema=attribute._schema, data=deepcopy(value))
+        new_attribute._bind(node=self, present=True)
+        new_attribute.value_has_been_mutated = True
+        self._attribute_data[name] = new_attribute
+
+    def _replace_relationship_peers(self, name: str, peers: Iterable[Any] | None) -> None:
+        manager = self._get_relationship_many(name)
+        manager.peers = []
+        # The full peer list is replaced, so the current peers do not have to be fetched first.
+        manager.initialized = True
+        manager.extend(peers or [])
+        manager._has_update = True
+
+    def _get_relationship_many(self, name: str) -> RelationshipManager[Any] | RelationshipManagerSync[Any]:
+        raise NotImplementedError
+
     def __repr__(self) -> str:
         if self.display_label:
             return self.display_label
