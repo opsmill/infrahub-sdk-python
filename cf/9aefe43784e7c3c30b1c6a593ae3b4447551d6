@@ -1,0 +1,20 @@
+tests/unit/sdk/test_client.py
+  s_c0c6082c2333d1::t_3b1bc9aba278f9 353-364,366-399,403-406
+  s_c0c6082c2333d1::t_cf8e5410bcf39d 365,400-402
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cf9aefe43784e7c3c30b1c6a593ae3b4447551d6",
+  "prompts": {},
+  "sessions": {
+    "s_c0c6082c2333d1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ea274e89-3c00-4c50-8284-0f489abf2914",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Saltaferis Dimitrios <d.saltaferis@gmail.com>"
+    }
+  }
+}

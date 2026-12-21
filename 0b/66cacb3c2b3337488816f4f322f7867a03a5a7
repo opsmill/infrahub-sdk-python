@@ -1,0 +1,16 @@
+tests/fixtures/protocols_generator/user_schema_async.txt
+  h_c877b6f7254b2c 9,69-96
+tests/fixtures/protocols_generator/user_schema_sync.txt
+  h_c877b6f7254b2c 9,69-96
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0b66cacb3c2b3337488816f4f322f7867a03a5a7",
+  "prompts": {},
+  "humans": {
+    "h_c877b6f7254b2c": {
+      "author": "Aaron McCarty <19253956+ajtmccarty@users.noreply.github.com>"
+    }
+  }
+}

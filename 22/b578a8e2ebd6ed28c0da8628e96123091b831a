@@ -1,0 +1,29 @@
+changelog/+whenever-0-10-5.changed.md
+  s_389036a22a483f::t_adb580f1b0f17a 1
+infrahub_sdk/timestamp.py
+  s_389036a22a483f::t_6531cc2f15fd6e 6,54,79,184,214
+pyproject.toml
+  s_389036a22a483f::t_b47c756b0a0245 37,146
+tests/unit/sdk/test_timestamp.py
+  s_389036a22a483f::t_2f0e353e29e687 40,162,165-167,177-178
+tests/unit/sdk/test_utils.py
+  s_389036a22a483f::t_6a68f3fb326a5d 262-264
+uv.lock
+  s_389036a22a483f::t_cb0a1a62728437 872
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "22b578a8e2ebd6ed28c0da8628e96123091b831a",
+  "prompts": {},
+  "sessions": {
+    "s_389036a22a483f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3d760073-f1da-470a-8153-605be6d04073",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    }
+  }
+}
