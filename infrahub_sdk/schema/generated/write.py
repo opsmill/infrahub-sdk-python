@@ -155,8 +155,8 @@ class ContainerSchemaWrite(BaseModel):
         ...,
         description="Name of the section, must be unique within the node. 'details' and names that start with 'builtin_' are reserved.",
         pattern=r"^[a-z0-9\_]+$",
-        min_length=2,
-        max_length=32,
+        min_length=3,
+        max_length=64,
     )
     label: str = Field(
         ...,
