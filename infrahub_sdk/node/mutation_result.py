@@ -10,6 +10,10 @@ from ..exceptions import InvalidResponseError
 AFFECTED_NODE_FIELDS = ("id", "kind", "action", "display_label", "hfid")
 
 
+class _InvalidMutationReportError(InvalidResponseError):
+    """Raised when the server applied a mutation but its report of what changed cannot be read."""
+
+
 class NodeMutationAction(str, Enum):
     """What a mutation did to a node."""
 
@@ -85,7 +89,7 @@ def _parse_report(model: type[_ReportT], data: dict[str, Any]) -> _ReportT:
     try:
         return model.model_validate(data)
     except ValidationError as exc:
-        raise InvalidResponseError(
+        raise _InvalidMutationReportError(
             f"The mutation was applied on the server, but the report of what it changed is not valid: {exc}"
         ) from exc
 

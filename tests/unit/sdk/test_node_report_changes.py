@@ -400,7 +400,7 @@ async def test_upsert_without_report_changes_sends_unchanged_document(
 
 
 @pytest.mark.parametrize("client_type", CLIENT_TYPES)
-async def test_save_with_invalid_report_raises_invalid_response_error(
+async def test_save_with_invalid_report_tracks_the_node_and_raises(
     httpx_mock: HTTPXMock, clients: BothClients, tag_schema: NodeSchemaAPI, client_type: str
 ) -> None:
     httpx_mock.add_response(
@@ -427,8 +427,8 @@ async def test_save_with_invalid_report_raises_invalid_response_error(
         await _call(node, "save", update_group_context=True, report_changes=True)
 
     assert node.id == TAG_ID
-    assert client.group_context.related_node_ids == []
-    assert client.store.get(key=TAG_ID, kind="BuiltinTag", raise_when_missing=False) is None
+    assert client.group_context.related_node_ids == [TAG_ID]
+    assert client.store.get(key=TAG_ID, kind="BuiltinTag") is node
 
 
 def _validation_error(field: str, mutation_name: str, column: int) -> dict[str, Any]:

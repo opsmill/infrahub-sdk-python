@@ -414,7 +414,7 @@ The SDK does not remove the deleted nodes from the client store.
 
 An Infrahub server older than 1.13.0 rejects a request with `report_changes=True` before it changes any data. The SDK does not check the server version: it raises a `GraphQLError`, specifically an `UndefinedError`, whose message names the `action` or `affected_nodes` field that the server does not know.
 
-When the report in a response is not valid, the method raises an `InvalidResponseError`. Infrahub has already applied the mutation at that point, and `save` does not add the node to the client store.
+When the report in a response is not valid, the method raises an `InvalidResponseError`. Infrahub has already applied the mutation at that point, so `save` still adds the node to the client store and to the group context before it raises the error. In a generator, the node then stays a member of the group and is not deleted at the end of the run.
 
 ### Known limitations
 

@@ -44,6 +44,7 @@ from .mutation_result import (
     SaveResult,
     _delete_report_query,
     _delete_result_from_payload,
+    _InvalidMutationReportError,
     _save_report_query,
     _save_result_from_payload,
 )
@@ -1580,22 +1581,28 @@ class InfrahubNode(InfrahubNodeBase):
 
         Raises:
             InvalidResponseError: If ``report_changes`` is ``True`` and the report in the
-                response is not valid. The server already applied the mutation, but the node
-                is not added to the client store or to the group context.
+                response is not valid. The server already applied the mutation, so the node is
+                still added to the client store and to the group context before the error is raised.
 
         """
-        if self._existing is False or allow_upsert is True:
-            result = await self.create(
-                allow_upsert=allow_upsert,
-                timeout=timeout,
-                request_context=request_context,
-                priority=priority,
-                report_changes=report_changes,
-            )
-        else:
-            result = await self.update(
-                timeout=timeout, request_context=request_context, priority=priority, report_changes=report_changes
-            )
+        report_error: _InvalidMutationReportError | None = None
+        result: SaveResult | None = None
+        try:
+            if self._existing is False or allow_upsert is True:
+                result = await self.create(
+                    allow_upsert=allow_upsert,
+                    timeout=timeout,
+                    request_context=request_context,
+                    priority=priority,
+                    report_changes=report_changes,
+                )
+            else:
+                result = await self.update(
+                    timeout=timeout, request_context=request_context, priority=priority, report_changes=report_changes
+                )
+        except _InvalidMutationReportError as exc:
+            # The server saved the node, so a tracking run must not treat it as unused.
+            report_error = exc
 
         if update_group_context is None and self._client.mode == InfrahubClientMode.TRACKING:
             update_group_context = True
@@ -1614,6 +1621,8 @@ class InfrahubNode(InfrahubNodeBase):
 
         self._client.store.set(node=self)
 
+        if report_error is not None:
+            raise report_error
         return result
 
     async def _process_hierarchical_fields(
@@ -3142,22 +3151,28 @@ class InfrahubNodeSync(InfrahubNodeBase):
 
         Raises:
             InvalidResponseError: If ``report_changes`` is ``True`` and the report in the
-                response is not valid. The server already applied the mutation, but the node
-                is not added to the client store or to the group context.
+                response is not valid. The server already applied the mutation, so the node is
+                still added to the client store and to the group context before the error is raised.
 
         """
-        if self._existing is False or allow_upsert is True:
-            result = self.create(
-                allow_upsert=allow_upsert,
-                timeout=timeout,
-                request_context=request_context,
-                priority=priority,
-                report_changes=report_changes,
-            )
-        else:
-            result = self.update(
-                timeout=timeout, request_context=request_context, priority=priority, report_changes=report_changes
-            )
+        report_error: _InvalidMutationReportError | None = None
+        result: SaveResult | None = None
+        try:
+            if self._existing is False or allow_upsert is True:
+                result = self.create(
+                    allow_upsert=allow_upsert,
+                    timeout=timeout,
+                    request_context=request_context,
+                    priority=priority,
+                    report_changes=report_changes,
+                )
+            else:
+                result = self.update(
+                    timeout=timeout, request_context=request_context, priority=priority, report_changes=report_changes
+                )
+        except _InvalidMutationReportError as exc:
+            # The server saved the node, so a tracking run must not treat it as unused.
+            report_error = exc
 
         if update_group_context is None and self._client.mode == InfrahubClientMode.TRACKING:
             update_group_context = True
@@ -3172,6 +3187,8 @@ class InfrahubNodeSync(InfrahubNodeBase):
 
         self._client.store.set(node=self)
 
+        if report_error is not None:
+            raise report_error
         return result
 
     def _process_hierarchical_fields(

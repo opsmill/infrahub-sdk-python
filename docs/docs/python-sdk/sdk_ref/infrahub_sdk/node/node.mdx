@@ -368,8 +368,8 @@ and which nodes it changed, and return them. Defaults to ``False``.
 **Raises:**
 
 - `InvalidResponseError`: If ``report_changes`` is ``True`` and the report in the
-response is not valid. The server already applied the mutation, but the node
-is not added to the client store or to the group context.
+response is not valid. The server already applied the mutation, so the node is
+still added to the client store and to the group context before the error is raised.
 
 </details>
 
@@ -1069,8 +1069,8 @@ and which nodes it changed, and return them. Defaults to ``False``.
 **Raises:**
 
 - `InvalidResponseError`: If ``report_changes`` is ``True`` and the report in the
-response is not valid. The server already applied the mutation, but the node
-is not added to the client store or to the group context.
+response is not valid. The server already applied the mutation, so the node is
+still added to the client store and to the group context before the error is raised.
 
 </details>
 
