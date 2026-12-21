@@ -78,11 +78,11 @@ description: "Task list for request count and run time per target in infrahubctl
 
 **Independent Test**: Parse the file written in the CLI tests and compare each object with the expected values.
 
-- [ ] T006 [US2] Write failing tests for `--timings-json` in `tests/unit/ctl/test_generator.py`
+- [X] T006 [US2] Write failing tests for `--timings-json` in `tests/unit/ctl/test_generator.py`
     Contract: `contracts/cli-generator-timings.md`, "JSON line". Use `tmp_path`. Tests: two members give two lines, each parsed with `json.loads` to exactly the keys `generator`, `target`, `wall_time_seconds`, `http_requests`, `graphql_requests`, `succeeded`, in that order, with the same counts as T004; with `fail_for` on the second member, the file has two lines and the second has `"succeeded": false`, and the run raises `ValueError` (`match="generator failed"`); an empty target group leaves the file existing and empty; an existing file at the path is replaced; `--timings-json` without `--timings` prints no `Timing` line.
     Evidence: new tests fail for the expected reason; all other tests pass.
 
-- [ ] T007 [US2] Implement `--timings-json` in `infrahub_sdk/ctl/cli_commands.py` and `infrahub_sdk/ctl/generator.py` so the T006 tests pass
+- [X] T007 [US2] Implement `--timings-json` in `infrahub_sdk/ctl/cli_commands.py` and `infrahub_sdk/ctl/generator.py` so the T006 tests pass
     `timings_json: Path | None = typer.Option(None, "--timings-json", help=...)` with the contract's help text. Either option turns on counting. Open the file for writing with `encoding="utf-8"` once, at the start of the command before any target runs, inside a `with` block; write `json.dumps(record) + "\n"` and `flush()` in the same `finally` that prints the text line. Reuse one helper that builds the record for both outputs; do not duplicate the counting code.
     Evidence: `uv run pytest tests/unit/ctl/test_generator.py -q` all passing; `uv run invoke lint-code` passing.
 

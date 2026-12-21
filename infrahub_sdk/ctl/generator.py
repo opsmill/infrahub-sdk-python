@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import json
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -17,6 +18,7 @@ from ..recorder import CountingRecorder
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+    from typing import TextIO
 
     from ..schema.repository import InfrahubRepositoryConfig
 
@@ -30,6 +32,7 @@ async def run(
     variables: list[str] | None = None,
     *,
     timings: bool = False,
+    timings_json: Path | None = None,
 ) -> None:
     init_logging(debug=debug)
     repository_config = get_repository_config(find_repository_config_file())
@@ -38,89 +41,108 @@ async def run(
         list_generators(repository_config=repository_config)
         return
 
-    generator_config = repository_config.get_generator_definition(name=generator_name)
+    with timings_json.open("w", encoding="utf-8") if timings_json is not None else nullcontext() as timing_file:
+        generator_config = repository_config.get_generator_definition(name=generator_name)
 
-    console = Console()
-    relative_path = str(generator_config.file_path.parent) if generator_config.file_path.parent != Path() else None
+        console = Console()
+        relative_path = str(generator_config.file_path.parent) if generator_config.file_path.parent != Path() else None
 
-    try:
-        generator_class = generator_config.load_class(import_root=str(Path.cwd()), relative_path=relative_path)
-    except ModuleImportError as exc:
-        console.print(f"[red]{exc.message}")
-        raise typer.Exit(1) from exc
+        try:
+            generator_class = generator_config.load_class(import_root=str(Path.cwd()), relative_path=relative_path)
+        except ModuleImportError as exc:
+            console.print(f"[red]{exc.message}")
+            raise typer.Exit(1) from exc
 
-    variables_dict = parse_cli_vars(variables)
+        variables_dict = parse_cli_vars(variables)
 
-    client = initialize_client(branch=branch)
-    counter = None
-    if timings:
-        counter = CountingRecorder(inner=client.config.custom_recorder)
-        client.config.custom_recorder = counter
+        client = initialize_client(branch=branch)
+        counter = None
+        if timings or timing_file is not None:
+            counter = CountingRecorder(inner=client.config.custom_recorder)
+            client.config.custom_recorder = counter
 
-    if variables_dict:
-        label = ",".join(f"{key}={value}" for key, value in variables_dict.items()) if timings else None
-        with _target_timing(counter=counter, console=console, label=label):
-            data = execute_graphql_query(
-                query=generator_config.query,
-                variables_dict=variables_dict,
-                branch=branch,
-                debug=False,
-                repository_config=repository_config,
-                recorder=counter,
-            )
-            generator = generator_class(
-                query=generator_config.query,
-                client=client,
-                branch=branch or "",
-                params=variables_dict,
-                convert_query_response=generator_config.convert_query_response,
-                execute_in_proposed_change=generator_config.execute_in_proposed_change,
-                execute_after_merge=generator_config.execute_after_merge,
-                infrahub_node=InfrahubNode,
-            )
-            await generator._init_client.schema.all(branch=generator.branch_name)
-            await generator.run(identifier=generator_config.name, data=data)
-
-    else:
-        targets = await client.get(
-            kind="CoreGroup", branch=branch, include=["members"], name__value=generator_config.targets
-        )
-        await targets._get_relationship_many(name="members").fetch()
-
-        if not targets._get_relationship_many(name="members").peers:
-            console.print(
-                f"[red]No members found within '{generator_config.targets}', not running generator '{generator_name}'"
-            )
-            return
-
-        for member in targets._get_relationship_many(name="members").peers:
-            label = (member.display_label or member.hfid_str or member.id) if timings else None
-            with _target_timing(counter=counter, console=console, label=label):
-                params = await member.peer.extract(params=generator_config.parameters)
-                generator = generator_class(
-                    query=generator_config.query,
-                    client=client,
-                    branch=branch or "",
-                    params=params,
-                    convert_query_response=generator_config.convert_query_response,
-                    execute_in_proposed_change=generator_config.execute_in_proposed_change,
-                    execute_after_merge=generator_config.execute_after_merge,
-                    infrahub_node=InfrahubNode,
-                )
+        if variables_dict:
+            label = ",".join(f"{key}={value}" for key, value in variables_dict.items()) if counter is not None else None
+            with _target_timing(
+                counter=counter,
+                generator_name=generator_config.name,
+                label=label,
+                console=console if timings else None,
+                timing_file=timing_file,
+            ):
                 data = execute_graphql_query(
                     query=generator_config.query,
-                    variables_dict=params,
+                    variables_dict=variables_dict,
                     branch=branch,
                     debug=False,
                     repository_config=repository_config,
                     recorder=counter,
                 )
+                generator = generator_class(
+                    query=generator_config.query,
+                    client=client,
+                    branch=branch or "",
+                    params=variables_dict,
+                    convert_query_response=generator_config.convert_query_response,
+                    execute_in_proposed_change=generator_config.execute_in_proposed_change,
+                    execute_after_merge=generator_config.execute_after_merge,
+                    infrahub_node=InfrahubNode,
+                )
                 await generator._init_client.schema.all(branch=generator.branch_name)
                 await generator.run(identifier=generator_config.name, data=data)
 
+        else:
+            targets = await client.get(
+                kind="CoreGroup", branch=branch, include=["members"], name__value=generator_config.targets
+            )
+            await targets._get_relationship_many(name="members").fetch()
+
+            if not targets._get_relationship_many(name="members").peers:
+                console.print(
+                    f"[red]No members found within '{generator_config.targets}', not running generator '{generator_name}'"
+                )
+                return
+
+            for member in targets._get_relationship_many(name="members").peers:
+                label = (member.display_label or member.hfid_str or member.id) if counter is not None else None
+                with _target_timing(
+                    counter=counter,
+                    generator_name=generator_config.name,
+                    label=label,
+                    console=console if timings else None,
+                    timing_file=timing_file,
+                ):
+                    params = await member.peer.extract(params=generator_config.parameters)
+                    generator = generator_class(
+                        query=generator_config.query,
+                        client=client,
+                        branch=branch or "",
+                        params=params,
+                        convert_query_response=generator_config.convert_query_response,
+                        execute_in_proposed_change=generator_config.execute_in_proposed_change,
+                        execute_after_merge=generator_config.execute_after_merge,
+                        infrahub_node=InfrahubNode,
+                    )
+                    data = execute_graphql_query(
+                        query=generator_config.query,
+                        variables_dict=params,
+                        branch=branch,
+                        debug=False,
+                        repository_config=repository_config,
+                        recorder=counter,
+                    )
+                    await generator._init_client.schema.all(branch=generator.branch_name)
+                    await generator.run(identifier=generator_config.name, data=data)
+
 
 @contextmanager
-def _target_timing(counter: CountingRecorder | None, console: Console, label: str | None) -> Iterator[None]:
+def _target_timing(
+    counter: CountingRecorder | None,
+    generator_name: str,
+    label: str | None,
+    console: Console | None,
+    timing_file: TextIO | None,
+) -> Iterator[None]:
     if counter is None:
         yield
         return
@@ -132,15 +154,26 @@ def _target_timing(counter: CountingRecorder | None, console: Console, label: st
         yield
         succeeded = True
     finally:
-        elapsed = time.perf_counter() - start
-        status = "succeeded" if succeeded else "failed"
-        console.print(
-            f"Timing  target={label}  time={elapsed:.3f}s  http_requests={counter.http_requests}"
-            f"  graphql_requests={counter.graphql_requests}  status={status}",
-            markup=False,
-            highlight=False,
-            soft_wrap=True,
-        )
+        record = {
+            "generator": generator_name,
+            "target": label,
+            "wall_time_seconds": round(time.perf_counter() - start, 3),
+            "http_requests": counter.http_requests,
+            "graphql_requests": counter.graphql_requests,
+            "succeeded": succeeded,
+        }
+        if console is not None:
+            status = "succeeded" if record["succeeded"] else "failed"
+            console.print(
+                f"Timing  target={record['target']}  time={record['wall_time_seconds']:.3f}s"
+                f"  http_requests={record['http_requests']}  graphql_requests={record['graphql_requests']}  status={status}",
+                markup=False,
+                highlight=False,
+                soft_wrap=True,
+            )
+        if timing_file is not None:
+            timing_file.write(json.dumps(record) + "\n")
+            timing_file.flush()
 
 
 def list_generators(repository_config: InfrahubRepositoryConfig) -> None:

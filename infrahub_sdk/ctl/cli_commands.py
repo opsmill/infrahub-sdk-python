@@ -132,6 +132,11 @@ async def generator(
         help="Print the wall time, HTTP request count, GraphQL request count and status of each target after it runs. "
         "Schema loading is counted.",
     ),
+    timings_json: Path | None = typer.Option(
+        None,
+        "--timings-json",
+        help="Write the same values as one JSON object per line, one line per target, to PATH. The file is replaced.",
+    ),
     variables: list[str] | None = typer.Argument(
         None, help="Variables to pass along with the query. Format key=value key=value."
     ),
@@ -145,6 +150,7 @@ async def generator(
         list_available=list_available,
         variables=variables,
         timings=timings,
+        timings_json=timings_json,
     )
 
 

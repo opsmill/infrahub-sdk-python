@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
 from io import StringIO
@@ -244,7 +245,9 @@ def console_output(monkeypatch: pytest.MonkeyPatch) -> StringIO:
     return output
 
 
-async def run_cli(variables: list[str] | None = None, *, timings: bool = False) -> None:
+async def run_cli(
+    variables: list[str] | None = None, *, timings: bool = False, timings_json: Path | None = None
+) -> None:
     await generator_module.run(
         generator_name="process_pending_rules",
         path=".",
@@ -252,6 +255,7 @@ async def run_cli(variables: list[str] | None = None, *, timings: bool = False) 
         list_available=False,
         variables=variables,
         **({"timings": True} if timings else {}),
+        **({"timings_json": timings_json} if timings_json is not None else {}),
     )
 
 
@@ -370,3 +374,105 @@ async def test_timings_are_absent_by_default(
     await run_cli()
 
     assert "Timing" not in console_output.getvalue()
+
+
+async def test_timings_json_writes_one_line_per_member(
+    cli: CliHarness, two_rules: list[InfrahubNode], tmp_path: Path
+) -> None:
+    cli.members = two_rules
+    timings_file = tmp_path / "timings.jsonl"
+
+    await run_cli(timings_json=timings_file)
+
+    lines = timings_file.read_text(encoding="utf-8").splitlines(keepends=True)
+    assert len(lines) == 2
+    for line, target in zip(lines, ["FirewallRules__12345", "FirewallRules__67890"], strict=True):
+        assert line.endswith("\n")
+        record = json.loads(line)
+        assert list(record) == [
+            "generator",
+            "target",
+            "wall_time_seconds",
+            "http_requests",
+            "graphql_requests",
+            "succeeded",
+        ]
+        wall_time = record.pop("wall_time_seconds")
+        assert type(wall_time) is float
+        assert wall_time >= 0
+        assert record == {
+            "generator": "process_pending_rules",
+            "target": target,
+            "http_requests": 4,
+            "graphql_requests": 3,
+            "succeeded": True,
+        }
+
+
+async def test_timings_json_writes_failed_member_before_raising(
+    cli: CliHarness, two_rules: list[InfrahubNode], tmp_path: Path
+) -> None:
+    cli.members = two_rules
+    cli.fail_for = {"rule_id": 67890}
+    timings_file = tmp_path / "timings.jsonl"
+
+    with pytest.raises(ValueError, match="generator failed"):
+        await run_cli(timings_json=timings_file)
+
+    lines = timings_file.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 2
+    assert json.loads(lines[1])["succeeded"] is False
+
+
+async def test_timings_json_creates_an_empty_file_for_an_empty_group(cli: CliHarness, tmp_path: Path) -> None:
+    timings_file = tmp_path / "timings.jsonl"
+
+    await run_cli(timings_json=timings_file)
+
+    assert timings_file.stat().st_size == 0
+
+
+async def test_timings_json_replaces_an_existing_file(cli: CliHarness, tmp_path: Path) -> None:
+    timings_file = tmp_path / "timings.jsonl"
+    timings_file.write_text("previous contents\n", encoding="utf-8")
+
+    await run_cli(timings_json=timings_file)
+
+    assert timings_file.stat().st_size == 0
+
+
+def test_generator_command_with_timings_json_prints_no_timing_lines(
+    cli: CliHarness, two_rules: list[InfrahubNode], tmp_path: Path, console_output: StringIO
+) -> None:
+    cli.members = two_rules
+    timings_file = tmp_path / "timings.jsonl"
+
+    result = CliRunner().invoke(app, ["generator", "--timings-json", str(timings_file), "process_pending_rules"])
+
+    assert result.exit_code == 0, result.output
+    assert timing_lines(console_output) == []
+
+
+def test_generator_command_writes_both_timing_outputs_for_cli_variables(
+    cli: CliHarness, tmp_path: Path, console_output: StringIO
+) -> None:
+    timings_file = tmp_path / "timings.jsonl"
+
+    result = CliRunner().invoke(
+        app, ["generator", "--timings", "--timings-json", str(timings_file), "process_pending_rules", "status=[draft]"]
+    )
+
+    assert result.exit_code == 0, result.output
+    (line,) = timings_file.read_text(encoding="utf-8").splitlines()
+    record = json.loads(line)
+    assert console_output.getvalue().splitlines()[-1] == (
+        f"Timing  target=status=[draft]  time={record.pop('wall_time_seconds'):.3f}s"
+        "  http_requests=4  graphql_requests=3  status=succeeded"
+    )
+    assert record == {
+        "generator": "process_pending_rules",
+        "target": "status=[draft]",
+        "http_requests": 4,
+        "graphql_requests": 3,
+        "succeeded": True,
+    }

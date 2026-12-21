@@ -8,9 +8,9 @@ Run setup: opsmill-implement 1.0.3 phases, run by hand. Worker: Codex (Orca work
 
 Base commit: 04269b8e652ef20a153eface78d656bb17ff6c54
 
-Worker attempts: 9. Supervisor responses: 12.
-Worker time: 629.4 s. Tool calls: 82.
-Supervisor time: 279.0 s. Tool calls: 47.
+Worker attempts: 11. Supervisor responses: 15.
+Worker time: 843.5 s. Tool calls: 110.
+Supervisor time: 339.1 s. Tool calls: 60.
 
 ## Chunk: T001 (accepted)
 
@@ -307,15 +307,81 @@ Supervisor
 
     T005 meets its acceptance criteria. Checked by reading the code. `cli_commands.generator` adds `timings: bool = typer.Option(False, "--timings", help=...)` with the help text from the contract and passes it to `run`. In `generator.run`, when timings is on, the code wraps `client.config.custom_recorder` in `CountingRecorder` right after `initialize_client`. It also passes `recorder=counter` to both `execute_graphql_query` calls. The per-target timing is in a `_target_timing` context manager instead of an inline try/finally. It behaves the same way: `counter.reset()`, `perf_counter`, `succeeded = True` after the body, and in `finally` one `console.print(..., markup=False, highlight=False, soft_wrap=True)` line. The exception is not caught. Each wrapper covers every step of its target: extract params (members), build the generator, query the data, load the schema and run the generator. The label is the display label, else `hfid_str`, else `id`, and variables are joined as `key=value` with commas. Time is printed with `:.3f`. The line format matches `contracts/cli-generator-timings.md`. When timings is off, `counter` is None, the context manager only yields, `recorder=None` keeps the default recorder, and nothing extra is printed. Evidence from checkpoint T005-attempt-1: `uv run pytest tests/unit/ctl/test_generator.py -q` exited 0 with "10 passed, 4 warnings in 0.13s". This includes the T004 tests for succeeded and failed status lines, variables labels and timings off. `uv run invoke lint-code` exited 0 (Ruff and ty passed, mypy found no issues in 168 source files). This is an implementation task, so no red run is required; T004 holds the red tests. The generated docs were set aside for the documentation task. The shared phase check is deferred to the Phase 2 gate.
 
-## Chunk: T006 (open)
+## Chunk: T006 (accepted)
+
+### Attempt 1: accept
+
+Worker: codex (CLI default). Tool calls: 11. Context growth: 9975.
+
+Worker report
+
+    Implemented **T006** in [test_generator.py](/Users/iddo/orca/workspaces/infrahub-sdk-python/feature-report-request-count-and-time-per-target/tests/unit/ctl/test_generator.py). Five tests cover ordered JSON fields and request counts, a failing second member, an empty group, file replacement, and JSON-only console output.
+    
+    **Verified at 2026-12-21 14:17:59 UTC**
+    
+    - `uv run pytest -q tests/unit/ctl/test_generator.py` → `5 failed, 10 passed, 4 warnings in 0.20s`
+    - Four new tests failed with `TypeError: run() got an unexpected keyword argument 'timings_json'`.
+    - The CLI test failed with `No such option: --timings-json Did you mean --timings?`
+    - `uv run invoke format` and `uv run ruff check tests/unit/ctl/test_generator.py` both reported `All checks passed!`
+    
+    [Checkpoint and test IDs](/Users/iddo/orca/workspaces/infrahub-sdk-python/feature-report-request-count-and-time-per-target/.specify/budgeted-implement/runs/bad6863d90957ffc/T006-attempt-1.md)
+
+Supervisor
+
+    T006 meets every acceptance criterion, and there is evidence for each one. The five new tests are in tests/unit/ctl/test_generator.py, lines 379 to 453, and all use tmp_path. (1) Two members (line 379): the test asserts that the file has exactly two lines and that each line ends with a newline. Each line is parsed with json.loads. The keys are generator, target, wall_time_seconds, http_requests, graphql_requests and succeeded, in that order. wall_time_seconds is a float of 0 or more. The counts are the same as T004 (http_requests=4, graphql_requests=3). The targets are FirewallRules__12345 and FirewallRules__67890, and succeeded is true. (2) Failing second member (line 412): fail_for is {"rule_id": 67890}. The run raises ValueError with match="generator failed". The file has two lines, and the second has succeeded set to false. (3) Empty target group (line 427): the file exists and has size 0. (4) Existing file (line 435): the test writes "previous contents" first, and the file is empty after the run. (5) --timings-json without --timings (line 444): the test runs the command through CliRunner, the exit code is 0, and the output has no Timing line. The run_cli helper passes timings_json only when it is set, so the earlier tests do not change. Red evidence from the worker: uv run pytest -q tests/unit/ctl/test_generator.py gave "5 failed, 10 passed". The four tests that call run() directly fail with TypeError: run() got an unexpected keyword argument 'timings_json'. The CLI test fails with "No such option: --timings-json". These are the expected failures, and the 10 earlier tests pass. Format and ruff passed. The shared phase check is deferred to the phase gate. Note: a hook blocked the StructuredOutput tool call twice with the message "Budget reached", so this decision is returned as plain JSON text.
+
+## Chunk: T007 (accepted)
+
+### Attempt 1: accept
+
+Worker: codex (CLI default). Tool calls: 17. Context growth: 17987.
+
+Worker report
+
+    Implemented T007. `--timings-json PATH` replaces the file and flushes one JSON record after each target, including failed targets. Both timing options share the same counts and elapsed time.
+    
+    Verified at 2026-12-21 14:20:51 UTC.
+    
+    - `uv run pytest tests/unit/ctl/test_generator.py -q` returned `16 passed, 4 warnings in 0.15s`.
+    - `uv run invoke lint-code` passed Ruff, ty, and mypy. Mypy reported `Success: no issues found in 168 source files`.
+    - `uv run invoke format` and Ruff on the three changed files passed.
+    
+    The added test, `test_generator_command_writes_both_timing_outputs_for_cli_variables`, verifies that text and JSON agree. The CLI reference is deferred to T010. Nothing was staged, committed, or pushed.
+
+Supervisor
+
+    T007 meets every acceptance criterion. The tests and the lint run both pass.
+    
+    Option in `infrahub_sdk/ctl/cli_commands.py:135-139`:
+    - `--timings-json` is declared as `timings_json: Path | None = typer.Option(None, "--timings-json", help=...)`.
+    - The help text matches the wording in `contracts/cli-generator-timings.md:8` exactly.
+    - The option is passed on to `run`.
+    
+    Run function in `infrahub_sdk/ctl/generator.py`:
+    - The file is opened once, with `encoding="utf-8"` and mode "w", inside a `with` block (line 44). This happens at the start of the command, before any target runs. Because of that, an empty group still leaves an empty file, and an existing file is replaced.
+    - Either option turns on counting: `if timings or timing_file is not None` (line 60).
+    - One helper builds the record for both outputs: `_target_timing` (lines 138-176). Its `finally` block builds one record, prints the text line when `--timings` is set, then writes `json.dumps(record) + "\n"` and calls `flush()`. The counting code is not duplicated.
+    - Both kinds of run use the helper: the run with variables from the command line and the loop over group members. A failed target still writes its line, because the write is in `finally`.
+    
+    Tests in `tests/unit/ctl/test_generator.py` cover these cases:
+    - one line per member
+    - a failed member is written before the error is raised
+    - an empty file for an empty group
+    - an existing file is replaced
+    - no text lines when only `--timings-json` is set
+    - the text and JSON outputs agree for a run with variables from the command line
+    
+    Evidence from the worker:
+    - `uv run pytest tests/unit/ctl/test_generator.py -q` returned "16 passed".
+    - `uv run invoke lint-code` passed Ruff, ty and mypy, with "Success: no issues found in 168 source files".
+    
+    T006 holds the red-run evidence for this test pair. The CLI reference update is assigned to T010.
+
+## Chunk: T008 (open)
 
 ### Attempt 1: in progress
 
 Worker: codex (CLI default). Tool calls: pending. Context growth: pending.
-
-## Chunk: T007 (open)
-
-## Chunk: T008 (open)
 
 ## Chunk: T009 (open)
 
@@ -394,3 +460,26 @@ Worker: codex (CLI default). Tool calls: pending. Context growth: pending.
     - The shared phase check (`pytest tests/unit` plus `lint-code`) is reported as passing.
     
     I found no defects.
+
+### 2026-12-21T14:21:49+00:00 phase check
+
+    Phase 3: User Story 2 — Write one JSON line per target for scripts (Priority: P2): ['bash', '-c', 'uv run pytest tests/unit -q -x -p no:cacheprovider && uv run invoke lint-code'], exit 0
+
+### 2026-12-21T14:22:04+00:00 phase accept
+
+    Phase 3: User Story 2 — Write one JSON line per target for scripts (Priority: P2) T007: Phase 3 (T006, T007) meets its acceptance criteria, and the shared check passed. The ledger line at dev/specs/gh-1634-generator-timings/opsmill-implement-ledger.md:462 records `uv run pytest tests/unit -q -x -p no:cacheprovider && uv run invoke lint-code` with exit 0.
+    
+    The interaction I tested is whether one JSON line per target is still written when a target fails or the run stops partway. It holds, for these reasons:
+    - **File opened once, before any target runs:** infrahub_sdk/ctl/generator.py:44 opens the file in mode "w" with encoding="utf-8" inside a `with` block. An existing file is replaced, and an empty target group leaves an empty file. The early `return` at line 104 is inside the `with`, so the file is still closed.
+    - **Failed target is written before the error propagates:** `_target_timing` (lines 153-176) sets `succeeded = True` only after `yield` returns. Its `finally` block builds the record, prints the text line, and writes `json.dumps(record) + "\n"`. A `ValueError` from the generator still writes a line with `succeeded: false`, and then propagates. The T006 test with `fail_for` covers this: two lines, the second with succeeded false, and `ValueError` with match "generator failed".
+    - **Lines already written survive a stopped run:** `flush()` follows each write (line 176), so lines for finished targets are on disk even if a later target stops the run.
+    - **Both outputs use the same record:** one record dict feeds both the text line and the JSON line. Either option turns on counting (line 60). The keys are in the order the contract gives: generator, target, wall_time_seconds, http_requests, graphql_requests, succeeded.
+    - **Both kinds of run use the helper:** the run with variables from the command line (line 66) and the loop over group members (line 108).
+    
+    Red evidence for T006: 5 failed and 10 passed. The four tests that call `run()` failed with TypeError for the unknown keyword `timings_json`. The CLI test failed with "No such option: --timings-json".
+    
+    Green evidence for T007: `uv run pytest tests/unit/ctl/test_generator.py -q` gave 16 passed. `uv run invoke lint-code` passed ruff, ty and mypy.
+    
+    One minor point that is not a defect: if `load_class` fails, the command exits with code 1 and leaves an empty JSON file. The contract does not cover this case.
+    
+    The CLI reference update is assigned to T010.
