@@ -8,9 +8,9 @@ Run setup: opsmill-implement 1.0.3 phases, run by hand. Worker: Codex (Orca work
 
 Base commit: 04269b8e652ef20a153eface78d656bb17ff6c54
 
-Worker attempts: 13. Supervisor responses: 19.
-Worker time: 1093.6 s. Tool calls: 135.
-Supervisor time: 458.2 s. Tool calls: 79.
+Worker attempts: 15. Supervisor responses: 24.
+Worker time: 1506.0 s. Tool calls: 181.
+Supervisor time: 586.8 s. Tool calls: 116.
 
 ## Chunk: T001 (accepted)
 
@@ -461,13 +461,98 @@ Supervisor
     
     This is a docs task, so no red run applies. The tests/integration/test_infrahub_client.py change in the working tree is not part of T009. Review it under the task that owns it.
 
-## Chunk: T010 (open)
+## Chunk: T010 (accepted)
 
-### Attempt 1: in progress
+### Attempt 1: accept
 
-Worker: codex (CLI default). Tool calls: pending. Context growth: pending.
+Worker: codex (CLI default). Tool calls: 21. Context growth: 21020.
 
-## Chunk: T011 (open)
+Worker report
+
+    Implemented T010 only. Regenerated the [generator CLI reference](/Users/iddo/orca/workspaces/infrahub-sdk-python/feature-report-request-count-and-time-per-target/docs/docs/infrahubctl/infrahubctl-generator.mdx:23) and confirmed it lists `--timings` and `--timings-json`. Added the [release note](/Users/iddo/orca/workspaces/infrahub-sdk-python/feature-report-request-count-and-time-per-target/changelog/1634.added.md) and the [request-recording note](/Users/iddo/orca/workspaces/infrahub-sdk-python/feature-report-request-count-and-time-per-target/dev/knowledge/request-recording.md) with source line references.
+    
+    **T010 check results**
+    
+    - `uv run invoke docs-validate` passed at 14:30:31 UTC using a temporary Git index containing the regenerated page. The worktree index was untouched. `Fixed: Fixed 260/260 issues in 11 files (39ms)`
+    - `uv run invoke lint-docs` failed at 14:30:38 UTC on an existing spec critique. `Issues: Found 28 issues in 1/176 files (29ms)`
+    - Focused Rumdl and Vale checks passed at 14:31:06 UTC. `Success: No issues found in 3 files (8ms)` and `✔ 0 errors, 0 warnings and 0 suggestions in 1 file.`
+    
+    The [checkpoint](/Users/iddo/orca/workspaces/infrahub-sdk-python/feature-report-request-count-and-time-per-target/.specify/budgeted-implement/runs/bad6863d90957ffc/T010-attempt-1.md) contains the exact commands and results.
+
+Supervisor
+
+    T010 meets its acceptance criteria, and there is concrete evidence for each one. (1) The generated page docs/docs/infrahubctl/infrahubctl-generator.mdx lists `--timings` on line 23 and `--timings-json PATH` on line 24. The worker regenerated it with `uv run invoke docs-generate`, which exited 0, and did not edit it by hand. (2) `uv run invoke docs-validate` exited 0 at 14:30:31Z with the regenerated page staged in a temporary Git index. Before staging, it failed only because that page was not yet committed, which is expected. (3) changelog/1634.added.md is the one required sentence, worded as the task asks. (4) dev/knowledge/request-recording.md covers the four facts that plan.md lists, each with a file and line reference: the client records only the final response returned by the retry handler (client.py:2028 is the `_retry_handler.asend` line, and `_record` follows on line 2029); Config.clone() shares the original recorder; the CLI fetches data through execute_graphql_query, which creates a separate sync client (I confirmed the callers at generator.py:73, check.py:98 and cli_commands.py:244); and login and token refresh requests are recorded like any other request. The note uses plain short sentences and does not refer to the spec or the issue. Lint evidence: the full `uv run invoke lint-docs` run exited 1. All 28 findings are in dev/specs/gh-1634-generator-timings/critiques/critique-20261221-1.md, which T010 did not create and does not cover. The focused checks passed: rumdl found no issues in the 3 T010 files, and Vale found 0 errors on the generated page. A retry of T010 cannot fix files outside its scope. The Phase 5 gate needs to resolve the critique file's lint findings, for example by fixing the file or excluding critiques from lint-docs, before it can report a clean lint-docs run. I could not check config.py:337 or utils.py:162 line by line because the tool budget ran out. The surrounding code (config.py:333, utils.py:150) matches those references. Note: a hook blocked the StructuredOutput tool call twice with the message 'Budget reached', so this decision is returned as plain JSON text.
+
+## Chunk: T011 (accepted)
+
+### Attempt 1: retry
+
+Worker: codex (CLI default). Tool calls: 7. Context growth: 6139.
+
+Worker report
+
+    T011 verification is incomplete. I started a sequential run of the four required checks. At the last checkpoint read, `uv run pytest tests/unit -q` had yet to return a result. I have no verified exit codes, test IDs, or verbatim final result lines to report.
+    
+    I confirmed that the existing generator CLI documentation lists `--timings` and `--timings-json`. I made no feature fixes or commits, and did no pushing or publishing.
+    
+    What remains is to collect the results of all four checks and fix any failures caused by the feature. The checkout already has a generated documentation diff, which `docs-validate` checks against the committed version.
+    
+    Checkpoint recorded at `2026-12-21T14:33:22.236Z`. [T011-attempt-1.md](/Users/iddo/orca/workspaces/infrahub-sdk-python/feature-report-request-count-and-time-per-target/.specify/budgeted-implement/runs/bad6863d90957ffc/T011-attempt-1.md)
+
+Supervisor
+
+    T011 is not done. The worker report and checkpoint T011-attempt-1 both say that none of the four checks finished. There is no exit code and no verbatim final result line for any of them. The acceptance criterion requires the final result line of each command, so the task cannot be accepted.
+    
+    Keep:
+    - the working tree as it is, including the generated change to `docs/docs/infrahubctl/infrahubctl-generator.mdx` that adds `--timings` and `--timings-json`, and the untracked `changelog/1634.added.md` and `dev/knowledge/request-recording.md`
+    - the checkpoint and the ledger
+    
+    Discard nothing. Do not spend more tool calls rereading T011, quickstart section 2 or the generator documentation.
+    
+    Next attempt: run each command on its own, one at a time, and write the exit code and verbatim final result line to the checkpoint as soon as each command finishes. Then a later interruption cannot lose the evidence.
+    1. `uv run pytest tests/unit -q`. Run it in the foreground and wait for it to finish. If it runs too long, add `-p no:cacheprovider` and stream the output to a log file, then read the last line.
+    2. `uv run invoke format lint-code`
+    3. `uv run invoke docs-validate`. The `.mdx` file is a working-tree change, so this check compares against the working tree and should pass. If it fails, run `uv run invoke docs-generate` and rerun the check.
+    4. `uv run invoke lint-docs`. This command also covers the new markdown files.
+    
+    Fix only failures that this feature's changes cause, and list each fix. If a failure exists on base commit 04269b8e without these changes, report it and leave it as it is. Do not commit, push or publish anything.
+
+### Attempt 2: accept
+
+Worker: codex (CLI default). Tool calls: 18. Context growth: 9940.
+
+Worker report
+
+    **T011 ran all four required checks. Two passed and two failed.** No fixes were needed in the feature files.
+    
+    | Command | UTC | Exit | Verbatim final line |
+    |---|---|---:|---|
+    | `uv run pytest tests/unit -q` | 2026-12-21 14:35:05 | 0 | `======================================================================= 3203 passed, 2 skipped, 1 xfailed, 17 warnings in 29.74s =======================================================================` |
+    | `uv run invoke format lint-code` | 2026-12-21 14:35:09 | 0 | `Success: no issues found in 168 source files` |
+    | `uv run invoke docs-validate` | 2026-12-21 14:36:49 | 1 | `docs/docs/infrahubctl/infrahubctl-generator.mdx` |
+    | `uv run invoke lint-docs` | 2026-12-21 14:35:45 | 1 | `` Run `rumdl fmt` to automatically fix 28 of the 28 issues `` |
+    
+    - `docs-validate` flags the unstaged generator docs. Regeneration produced identical output and retained `--timings` and `--timings-json`.
+    - `lint-docs` found all 28 issues in a critique file that is byte-identical to base commit `04269b8e`. Focused Rumdl and Vale checks passed within their configured scope.
+    
+    [T011 checkpoint](/Users/iddo/orca/workspaces/infrahub-sdk-python/feature-report-request-count-and-time-per-target/.specify/budgeted-implement/runs/bad6863d90957ffc/T011-attempt-2.md) records the commands, retries, and results.
+
+Supervisor
+
+    T011 meets its criterion. All four checks ran, and the worker reported the exit code and verbatim final line of each. Two passed and two failed, and neither failure comes from a defect in the feature.
+    
+    - `uv run pytest tests/unit -q` exited 0: "3203 passed, 2 skipped, 1 xfailed, 17 warnings in 29.74s".
+    - `uv run invoke format lint-code` exited 0: "Success: no issues found in 168 source files".
+    - `uv run invoke docs-validate` exited 1 and named `docs/docs/infrahubctl/infrahubctl-generator.mdx`.
+      - At `tasks.py:367-388` the check regenerates the docs, then fails on any `git diff` or untracked file under `docs/`.
+      - The only file it named is the generated change that adds `--timings` and `--timings-json`. Regenerating it gave byte-identical output.
+      - So the failure means the change is not committed yet. The check will pass once the change is committed with the feature.
+    - `uv run invoke lint-docs` exited 1: "Run `rumdl fmt` to automatically fix 28 of the 28 issues".
+      - The checkpoint records that all 28 issues are in a critique file that is byte-identical to base commit 04269b8e. The feature did not cause them.
+      - The rumdl and vale checks on the feature's own files passed.
+      - The task says to fix only failures this feature causes, so leaving these issues is correct.
+    
+    The worker made no fixes and said so. Keep the working tree, the checkpoint and the ledger. Commit the generated `.mdx` with the feature so that `docs-validate` passes.
 
 ## Phase decisions and human interventions
 
@@ -602,3 +687,42 @@ Worker: codex (CLI default). Tool calls: pending. Context growth: pending.
     Still open, not part of T008 or T009: the full `uv run invoke lint-docs` exits 1. All 28 issues are in `dev/specs/gh-1634-generator-timings/critiques/critique-20261221-1.md`. Fix or exclude that file before the branch is committed.
     
     Note: a hook blocked the StructuredOutput tool call twice with the message "Budget reached", so this decision is returned as plain JSON text.
+
+### 2026-12-21T14:38:06+00:00 phase check
+
+    Phase 5: Polish & Cross-Cutting Concerns: ['bash', '-c', 'uv run pytest tests/unit -q -x -p no:cacheprovider && uv run invoke lint-code'], exit 0
+
+### 2026-12-21T14:38:26+00:00 phase accept
+
+    Phase 5: Polish & Cross-Cutting Concerns T011: I accept Phase 5. T010 and T011 meet their acceptance criteria, and I found no defect in the feature.
+    
+    T010 (generated page, release note, knowledge note):
+    - `docs/docs/infrahubctl/infrahubctl-generator.mdx` lists `--timings` on line 23 and `--timings-json PATH` on line 24. The worker produced it with `uv run invoke docs-generate`.
+    - `changelog/1634.added.md` is the single sentence the task asks for.
+    - `dev/knowledge/request-recording.md` states the four facts from plan.md in plain sentences. It does not name the spec or the issue.
+    - The previous supervisor could not check two of the note's line references. I checked both and they are correct:
+      - `config.py:337` is `"custom_recorder": self.custom_recorder` inside `Config.clone()`.
+      - `utils.py:162` is `client = initialize_client_sync(recorder=recorder)` inside `execute_graphql_query`.
+    - The other references were already confirmed in earlier reviews.
+    
+    T011 (full local checks): the worker reported the final line of each command.
+    - `pytest tests/unit` exited 0: "3203 passed, 2 skipped, 1 xfailed".
+    - `uv run invoke format lint-code` exited 0: "no issues found in 168 source files".
+    - `docs-validate` and `lint-docs` exited 1, and neither failure is a defect in the feature (see below).
+    
+    What links the two tasks: the T011 failures come from inputs that T010 left as they should be.
+    
+    1. `docs-validate` regenerates the docs and fails on any uncommitted change under `docs/`.
+       - The only file it named is `infrahubctl-generator.mdx`. Git status lists it as modified and not committed.
+       - Regenerating it gave the same bytes, and T010 already got an exit 0 with the page staged in a temporary index.
+       - So the check fails only because the page is not committed yet. It will pass once the page is committed with the feature.
+    2. All 28 `lint-docs` findings are in `dev/specs/gh-1634-generator-timings/critiques/critique-20261221-1.md`.
+       - Git status does not list this file as modified or untracked, so it is already committed. The checkpoint records that it is byte-identical to base commit 04269b8e.
+       - The feature's own files passed rumdl and vale.
+       - T011 says to fix only failures this feature causes, so leaving these findings is correct.
+    
+    The shared check passed: unit tests exited 0 and lint-code exited 0.
+    
+    Before merging:
+    - Commit the regenerated `.mdx` with the feature.
+    - Fix the lint findings in the critique file in a separate change, or leave it out of lint-docs.

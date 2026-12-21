@@ -20,6 +20,8 @@ $ infrahubctl generator [OPTIONS] [GENERATOR_NAME] [VARIABLES]...
 * `--debug / --no-debug`: [default: no-debug]
 * `--config-file TEXT`: [env var: INFRAHUBCTL_CONFIG; default: infrahubctl.toml]
 * `--list`: Show available Generators
+* `--timings`: Print the wall time, HTTP request count, GraphQL request count and status of each target after it runs. Schema loading is counted.
+* `--timings-json PATH`: Write the same values as one JSON object per line, one line per target, to PATH. The file is replaced.
 * `--install-completion`: Install completion for the current shell.
 * `--show-completion`: Show completion for the current shell, to copy it or customize the installation.
 * `--help`: Show this message and exit.

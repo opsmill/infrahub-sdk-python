@@ -110,11 +110,11 @@ description: "Task list for request count and run time per target in infrahubctl
 
 ## Phase 5: Polish & Cross-Cutting Concerns
 
-- [ ] T010 Regenerate the CLI reference and add the release note and knowledge note
+- [X] T010 Regenerate the CLI reference and add the release note and knowledge note
     Run `uv run invoke docs-generate` and keep the changed `docs/docs/infrahubctl/infrahubctl-generator.mdx` (never edit it by hand). Create `changelog/1634.added.md` with one sentence for users: `infrahubctl generator` accepts `--timings` and `--timings-json` to report run time and HTTP and GraphQL request counts per target, and `CountingRecorder` counts the requests a client makes. Create `dev/knowledge/request-recording.md` with the facts listed in `plan.md`, section "Updates to project rules and knowledge", each with its file and line reference, in plain short sentences.
     Evidence: `uv run invoke docs-validate` and `uv run invoke lint-docs` passing; the generated page lists `--timings` and `--timings-json`.
 
-- [ ] T011 Run the full local checks from `dev/specs/gh-1634-generator-timings/quickstart.md`, section 2
+- [X] T011 Run the full local checks from `dev/specs/gh-1634-generator-timings/quickstart.md`, section 2
     Run `uv run pytest tests/unit -q`, `uv run invoke format lint-code`, `uv run invoke docs-validate`, `uv run invoke lint-docs`. Fix only failures caused by this feature's changes and list any you fix.
     Evidence: verbatim final result line of each command.
 
