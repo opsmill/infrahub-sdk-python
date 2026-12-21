@@ -23,6 +23,18 @@ if TYPE_CHECKING:
     from ..schema.repository import InfrahubRepositoryConfig
 
 
+@contextmanager
+def _open_timing_file(path: Path) -> Iterator[TextIO]:
+    output = path.open("w", encoding="utf-8")
+    try:
+        yield output
+    finally:
+        try:
+            output.close()
+        except OSError as exc:
+            typer.echo(f"Warning: could not close timing file {path}: {exc}", err=True)
+
+
 async def run(
     generator_name: str,
     path: str,  # noqa: ARG001
@@ -41,7 +53,7 @@ async def run(
         list_generators(repository_config=repository_config)
         return
 
-    with timings_json.open("w", encoding="utf-8") if timings_json is not None else nullcontext() as timing_file:
+    with _open_timing_file(timings_json) if timings_json is not None else nullcontext() as timing_file:
         generator_config = repository_config.get_generator_definition(name=generator_name)
 
         console = Console()
@@ -172,8 +184,11 @@ def _target_timing(
                 soft_wrap=True,
             )
         if timing_file is not None:
-            timing_file.write(json.dumps(record) + "\n")
-            timing_file.flush()
+            try:
+                timing_file.write(json.dumps(record) + "\n")
+                timing_file.flush()
+            except OSError as exc:
+                typer.echo(f"Warning: could not write timing for {label}: {exc}", err=True)
 
 
 def list_generators(repository_config: InfrahubRepositoryConfig) -> None:

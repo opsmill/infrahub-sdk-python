@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from io import StringIO
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from unittest.mock import mock_open
 
 import httpx
 import pytest
@@ -476,3 +477,34 @@ def test_generator_command_writes_both_timing_outputs_for_cli_variables(
         "graphql_requests": 3,
         "succeeded": True,
     }
+
+
+async def test_timing_write_error_preserves_generator_failure(
+    cli: CliHarness, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cli.fail_for = {"rule_id": "12345"}
+    output = mock_open()
+    output.return_value.write.side_effect = OSError("disk full")
+    monkeypatch.setattr(Path, "open", output)
+
+    with pytest.raises(ValueError, match="generator failed"):
+        await run_cli(variables=["rule_id=12345"], timings_json=Path("timings.jsonl"))
+
+    assert "disk full" in capsys.readouterr().err
+
+
+async def test_timing_flush_and_close_errors_allow_remaining_targets(
+    cli: CliHarness, two_rules: list[InfrahubNode], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cli.members = two_rules
+    output = mock_open()
+    output.return_value.flush.side_effect = OSError("flush failed")
+    output.return_value.close.side_effect = OSError("close failed")
+    monkeypatch.setattr(Path, "open", output)
+
+    await run_cli(timings_json=Path("timings.jsonl"))
+
+    assert len(cli.runs) == 2
+    errors = capsys.readouterr().err
+    assert "flush failed" in errors
+    assert "close failed" in errors
