@@ -1239,6 +1239,24 @@ OWNER_VALIDATION_CASES = [
         data={"name": "srv", "rack": {"kind": "TestingRack", "hfid": "fra1-r12", "owners": ["facilities"]}},
         expected_errors=["1.rack: owners cannot be next to the peers of a relationship"],
     ),
+    OwnerValidationCase(
+        name="valid-owners-next-to-from-pool",
+        kind="TestingServer",
+        data={"name": "srv", "description": {"from_pool": {"id": "pool-1"}, "owners": ["net"]}},
+        expected_errors=[],
+    ),
+    OwnerValidationCase(
+        name="valid-owners-next-to-value-and-a-property",
+        kind="TestingServer",
+        data={"name": "srv", "description": {"value": "Spare", "is_protected": True, "owners": ["net"]}},
+        expected_errors=[],
+    ),
+    OwnerValidationCase(
+        name="owners-next-to-a-property-without-value",
+        kind="TestingServer",
+        data={"name": "srv", "description": {"is_protected": True, "owners": ["net"]}},
+        expected_errors=["1.description: owners next to is_protected needs value or from_pool"],
+    ),
 ]
 
 
@@ -1269,6 +1287,18 @@ OWNER_LOAD_CASES = [
         kind="TestingServer",
         data={"name": "srv", "description": {"value": "Spare"}},
         expected_input={"name": {"value": "srv"}, "description": {"value": "Spare"}},
+    ),
+    OwnerLoadCase(
+        name="attribute-owners-next-to-from-pool",
+        kind="TestingServer",
+        data={"name": "srv", "description": {"from_pool": {"id": "pool-1"}, "owners": ["net"]}},
+        expected_input={
+            "name": {"value": "srv"},
+            "description": {
+                "from_pool": {"id": "pool-1"},
+                "owners": [{"kind": "CoreAccountGroup", "hfid": ["net"]}],
+            },
+        },
     ),
     OwnerLoadCase(
         name="node-owners-and-sources",

@@ -82,6 +82,7 @@ TARGET_METADATA_KEYS = ("target_owners", "target_sources")
 OWNERS_KEY = "owners"
 SOURCES_KEY = "sources"
 PLAIN_NAME_KIND = "CoreAccountGroup"
+ATTRIBUTE_VALUE_KEYS = {"value", "from_pool"}
 
 
 def is_metadata_node_reference(value: Any) -> bool:
@@ -137,9 +138,7 @@ def has_field_metadata(schema: MainSchemaTypesAPI, name: str, value: Any) -> boo
     if name in schema.relationship_names:
         return True
     # Without `value`, a dict is the value of a JSON attribute, not its owners.
-    return name in schema.attribute_names and (
-        "value" in value or (set(value) <= keys and schema.get_attribute(name).kind != "JSON")
-    )
+    return name in schema.attribute_names and ("value" in value or schema.get_attribute(name).kind != "JSON")
 
 
 def split_field_metadata(
@@ -483,6 +482,10 @@ class InfrahubObjectFileData(BaseModel):
                         message = f"{' and '.join(given)} cannot be next to the peers of a relationship"
                         errors.append(ObjectValidationError(position=[*position, key], message=message))
                     continue
+                other_keys = set(value) - set(given)
+                if other_keys and not other_keys & ATTRIBUTE_VALUE_KEYS:
+                    message = f"{' and '.join(given)} next to {', '.join(sorted(other_keys))} needs value or from_pool"
+                    errors.append(ObjectValidationError(position=[*position, key], message=message))
 
             if key not in schema.attribute_names and key not in schema.relationship_names:
                 errors.append(
