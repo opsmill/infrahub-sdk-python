@@ -2,15 +2,12 @@ from __future__ import annotations
 
 import re
 import warnings
-from datetime import datetime, timezone
-from typing import Literal, TypedDict
+from datetime import datetime
+from typing import Literal, NotRequired, Self, TypedDict
 
-from typing_extensions import NotRequired, Self
 from whenever import Date, Instant, OffsetDateTime, PlainDateTime, Time, ZonedDateTime
 
 from .exceptions import TimestampFormatError
-
-UTC = timezone.utc  # Required for older versions of Python
 
 
 class SubstractParams(TypedDict):
@@ -37,7 +34,7 @@ class Timestamp:
         elif isinstance(value, str):
             self._obj = self._parse_string(value)
         else:
-            self._obj = ZonedDateTime.now("UTC").round(unit="microsecond")
+            self._obj = ZonedDateTime.now("UTC").round("microsecond")
 
     @property
     def obj(self) -> ZonedDateTime:
@@ -114,7 +111,7 @@ class Timestamp:
         return self._obj.timestamp()
 
     def to_datetime(self) -> datetime:
-        return self._obj.py_datetime()
+        return self._obj.to_stdlib()
 
     def get_obj(self) -> ZonedDateTime:
         return self._obj

@@ -34,12 +34,10 @@ class InfrahubCheckItem(InfrahubItem):
 
     def instantiate_check(self) -> None:
         relative_path = (
-            str(self.resource_config.file_path.parent) if self.resource_config.file_path.parent != Path() else None  # type: ignore[attr-defined]
+            str(self.resource_config.file_path.parent) if self.resource_config.file_path.parent != Path() else None
         )
 
-        check_class = self.resource_config.load_class(  # type: ignore[attr-defined]
-            import_root=self.repository_base, relative_path=relative_path
-        )
+        check_class = self.resource_config.load_class(import_root=self.repository_base, relative_path=relative_path)
         self.check_instance = check_class()
 
     def run_check(self, variables: dict[str, Any]) -> Any:
@@ -74,7 +72,7 @@ class InfrahubCheckSmokeItem(InfrahubCheckItem):
 
 class InfrahubCheckUnitProcessItem(InfrahubCheckItem):
     def runtest(self) -> None:
-        input_data = self.test.spec.get_input_data()  # type: ignore[union-attr]
+        input_data = self.test.spec.get_input_data()
         passed = self.run_check(input_data)
 
         if not passed and self.test.expect == InfrahubTestExpectedResult.PASS:
@@ -83,9 +81,9 @@ class InfrahubCheckUnitProcessItem(InfrahubCheckItem):
 
 class InfrahubCheckIntegrationItem(InfrahubCheckItem):
     def runtest(self) -> None:
-        input_data = self.session.infrahub_client.query_gql_query(  # type: ignore[attr-defined]
+        input_data = self.session.infrahub_client.query_gql_query(
             self.check_instance.query,
-            variables=self.test.spec.get_variables_data(),  # type: ignore[union-attr]
+            variables=self.test.spec.get_variables_data(),
         )
         passed = self.run_check(input_data)
 

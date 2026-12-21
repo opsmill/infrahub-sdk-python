@@ -19,7 +19,7 @@ Foundational library for programmatically interacting with Infrahub. Abstracts t
 ```bash
 uv sync --all-groups --all-extras   # Install all deps
 uv run invoke format                # Format code
-uv run invoke lint                  # Full pipeline: ruff, yamllint, ty, mypy, rumdl, vale
+uv run invoke lint                  # Full pipeline: ruff, yamllint, ty, rumdl, vale
 uv run invoke lint-code             # All linters for Python code
 uv run invoke docs-generate         # Generate all docs (CLI + SDK)
 uv run invoke docs-validate         # Check generated docs match committed version
@@ -29,7 +29,7 @@ uv run pytest tests/integration/    # Integration tests
 
 ## Tech stack
 
-Python 3.10-3.13, UV, pydantic >=2.0, httpx, graphql-core
+Python (supported versions: `requires-python` in `pyproject.toml`), UV, pydantic >=2.0, httpx, graphql-core
 
 ## Code pattern
 

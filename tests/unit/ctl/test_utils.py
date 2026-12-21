@@ -37,7 +37,7 @@ FIXTURE_SUBDIR = "error_catalogue"
 
 
 def rendered(recorder: Console) -> str:
-    return remove_ansi_color(recorder.file.getvalue())  # type: ignore[attr-defined]
+    return remove_ansi_color(recorder.file.getvalue())
 
 
 def recording_console() -> Console:

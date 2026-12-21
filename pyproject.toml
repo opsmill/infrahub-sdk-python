@@ -7,11 +7,10 @@ authors = [
 ]
 readme = "README.md"
 license = {text = "Apache-2.0"}
-requires-python = ">=3.10,<3.16"
+requires-python = ">=3.11,<3.16"
 classifiers = [
     "Intended Audience :: Developers",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
@@ -23,10 +22,12 @@ dependencies = [
     # `\_` escape in the model field patterns, so `import infrahub_sdk` fails outright.
     "pydantic>=2.0.3,!=2.1.0,<3.0.0",
     "pydantic-settings>=2.0",
-    "graphql-core>=3.2.12,<3.3",
+    "graphql-core>=3.2.14,<3.3",
     "httpx>=0.20",
     "anyio>=3.3.0", # 3.3.0 introduced `anyio.Path`, used by the async file handler
-    "typing-extensions>=4.4.0", # 4.4.0 introduced PEP 696 `TypeVar(default=...)`
+    # 4.4.0 introduced PEP 696 `TypeVar(default=...)`. `diff.py` also imports `TypedDict` from it:
+    # pydantic rejects `typing.TypedDict` below Python 3.12.
+    "typing-extensions>=4.4.0",
     # 3.1.5 for the error positions the template error reporting relies on; 3.1.4 reports
     # the wrong template for a nested undefined and omits the source path on a missing file.
     "Jinja2>=3.1.5", # template rendering in `template/` and `protocols_generator/`
@@ -34,9 +35,8 @@ dependencies = [
     "rich>=12.6", # `Traceback`/`Frame`/`Syntax` in the Jinja error model, and transfer progress bars
     "ujson>=5",
     "dulwich>=0.24.7",
-    "whenever>=0.9.3,<0.10.0",
+    "whenever>=0.10.5,<0.11.0",
     "netutils>=1.0.0",
-    "tomli>=1.1.0; python_version<'3.11'",
 ]
 
 [project.urls]
@@ -103,10 +103,9 @@ tests = [
 ]
 lint = [
     "yamllint>=1.35",
-    "mypy==2.3.1",
     "ruff==0.15.12",
     "astroid>=3.1,<4.0",
-    "ty==0.0.74",
+    "ty==1.3.0",
     "rumdl==0.2.28",
 ]
 types = [
@@ -143,6 +142,7 @@ testpaths = ["tests"]
 filterwarnings = [
     "ignore:Module already imported so cannot be rewritten",
     "ignore:Deprecated call to",
+    "error::whenever.WheneverWarning",
 ]
 markers = [
     "catalogue: Drives a catalogued failure through a real server, proving the envelope shape",
@@ -154,104 +154,85 @@ addopts = "-vs --strict-markers --cov-report term-missing --cov-report xml --dis
 
 [tool.ty]
 
+[tool.ty.src]
+exclude = [
+    ".specify/**",
+]
+
 [tool.ty.environment]
-python-version = "3.10"
+python-version = "3.11"
 
 [tool.ty.rules]
 possibly-missing-attribute = "error"
-
-[[tool.ty.overrides]]
-include = ["infrahub_sdk/**"]
-
-[tool.ty.overrides.rules]
-unused-ignore-comment = "ignore" # Clashes with mypy's type ignore comments
 
 # File-specific overrides for remaining type violations
 # Fix these incrementally by addressing violations and removing the override
 
 
 [[tool.ty.overrides]]
-include = ["infrahub_sdk/checks.py"]
+include = ["infrahub_sdk/utils.py"]
 
 [tool.ty.overrides.rules]
-invalid-await = "ignore" # 1 violation
-
-[[tool.ty.overrides]]
-include = ["infrahub_sdk/file_handler.py", "infrahub_sdk/utils.py"]
-
-[tool.ty.overrides.rules]
-unresolved-attribute = "ignore" # 5 violations total (1 in file_handler.py, 4 in utils.py)
-
-[[tool.ty.overrides]]
-include = ["infrahub_sdk/transfer/**"]
-
-[tool.ty.overrides.rules]
-invalid-argument-type = "ignore" # 2 violations in importer/json.py
-invalid-assignment = "ignore" # 1 violation in importer/json.py
+missing-attribute = "ignore" # 6 violations in utils.py
+missing-union-attribute = "ignore"
 
 [[tool.ty.overrides]]
 include = ["infrahub_sdk/node/node.py"]
 
 [tool.ty.overrides.rules]
-invalid-argument-type = "ignore" # 8 violations
-unresolved-attribute = "ignore" # 22 violations - `_schema` is a union and only some members carry the attribute
-unsupported-operator = "ignore" # 1 violation
+missing-attribute = "ignore" # 2 violations in is_ip_prefix and is_ip_address - `_schema` is a union and only some members carry `inherit_from`
+missing-union-attribute = "ignore"
 
 [[tool.ty.overrides]]
 include = ["infrahub_sdk/pytest_plugin/**"]
 
 [tool.ty.overrides.rules]
-unresolved-attribute = "ignore" # 35 violations - resource_config is a union of repository config element types
-
-[[tool.ty.overrides]]
-include = ["infrahub_sdk/node/attribute.py"]
-
-[tool.ty.overrides.rules]
-invalid-argument-type = "ignore" # 2 violations
+missing-attribute = "ignore" # 35 violations - resource_config is a union of repository config element types
+missing-union-attribute = "ignore"
 
 [[tool.ty.overrides]]
 include = ["infrahub_sdk/config.py"]
 
 [tool.ty.overrides.rules]
-invalid-return-type = "ignore" # 1 violation
+invalid-explicit-return = "ignore" # 1 violation
 
 [[tool.ty.overrides]]
-# Mirrors the module-level mypy `return-value` override for the same code.
 include = ["infrahub_sdk/utils.py"]
 
 [tool.ty.overrides.rules]
-invalid-return-type = "ignore" # 1 violation
-
-[[tool.ty.overrides]]
-# Mirrors the module-level mypy `call-overload` override for the same code.
-include = ["infrahub_sdk/ctl/check.py"]
-
-[tool.ty.overrides.rules]
-no-matching-overload = "ignore" # 1 violation - `**filters` cannot be matched against `get()` overloads
+invalid-explicit-return = "ignore" # 1 violation
 
 
 [[tool.ty.overrides]]
-# Both files fall back to `import tomli as tomllib` below Python 3.11. The `tomli` dependency is
-# marked `python_version<'3.11'`, so on a newer interpreter it is absent from site-packages and ty
-# cannot resolve the import. Retire alongside Python 3.10 support.
-include = ["infrahub_sdk/ctl/config.py", "tests/unit/test_packaging_metadata.py"]
+# `schema/main.py` narrows the `attributes`, `relationships` and `choices` fields inherited from the generated
+# write and read models to the user-facing variants (`AttributeSchema`, `RelationshipSchema` and the `*API`
+# read models). The narrowed types are validated at runtime.
+include = ["infrahub_sdk/schema/main.py"]
 
 [tool.ty.overrides.rules]
-unresolved-import = "ignore"
-
+incompatible-attribute-override = "ignore" # 8 violations
 
 [[tool.ty.overrides]]
-include = ["tests/**"]
+# The generated models and the sync/async variants narrow a mutable attribute of their base class.
+include = [
+    "infrahub_sdk/client.py",
+    "infrahub_sdk/node/relationship.py",
+    "infrahub_sdk/schema/__init__.py",
+    "infrahub_sdk/schema/export.py",
+    "infrahub_sdk/schema/generated/read.py",
+    "infrahub_sdk/schema/generated/write.py",
+    "infrahub_sdk/spec/menu.py",
+]
 
 [tool.ty.overrides.rules]
-unused-ignore-comment = "ignore" # Clashes with mypy's type ignore comments
+incompatible-mutable-override = "ignore" # 18 violations
 
 [[tool.ty.overrides]]
 include = ["tests/fixtures/**"]
 
 [tool.ty.overrides.rules]
-possibly-missing-attribute = "ignore" # Test fixtures use dynamic attributes
-unresolved-attribute = "ignore" # 5 violations - fixtures use dynamic node attributes
+missing-attribute = "ignore" # fixtures use dynamic node attributes
+missing-union-attribute = "ignore"
 
 # Test-specific overrides - tests have more lenient type checking
 # Fix these incrementally, starting with files that have fewer violations
@@ -260,13 +241,14 @@ unresolved-attribute = "ignore" # 5 violations - fixtures use dynamic node attri
 include = ["tests/unit/sdk/conftest.py"]
 
 [tool.ty.overrides.rules]
-invalid-argument-type = "ignore" # 434 violations - test fixtures with dynamic types
+invalid-argument-type = "ignore" # test fixtures with dynamic types
 
 [[tool.ty.overrides]]
 include = ["tests/unit/ctl/test_utils.py"]
 
 [tool.ty.overrides.rules]
-unresolved-attribute = "ignore" # 1 violation - a narrowed Console file
+missing-attribute = "ignore" # a narrowed Console file
+missing-union-attribute = "ignore"
 
 [[tool.ty.overrides]]
 include = [
@@ -276,12 +258,12 @@ include = [
 ]
 
 [tool.ty.overrides.rules]
-invalid-argument-type = "ignore" # 97 violations total across these files
+invalid-argument-type = "ignore"
 invalid-assignment = "ignore"
 not-subscriptable = "ignore"
 not-iterable = "ignore"
-unresolved-attribute = "ignore"
-possibly-missing-attribute = "ignore"
+missing-attribute = "ignore"
+missing-union-attribute = "ignore"
 
 [[tool.ty.overrides]]
 include = [
@@ -291,11 +273,11 @@ include = [
 ]
 
 [tool.ty.overrides.rules]
-invalid-argument-type = "ignore" # ~120 violations across integration tests
+invalid-argument-type = "ignore"
 invalid-assignment = "ignore"
 no-matching-overload = "ignore"
-possibly-missing-attribute = "ignore" # Tests use dynamic node attributes
-unresolved-attribute = "ignore" # ~205 violations - `node.<field>.value` resolves to a union of attribute/relationship types
+missing-attribute = "ignore" # `node.<field>.value` resolves to a union of attribute/relationship types
+missing-union-attribute = "ignore"
 
 [[tool.ty.overrides]]
 include = [
@@ -305,10 +287,10 @@ include = [
 ]
 
 [tool.ty.overrides.rules]
-invalid-argument-type = "ignore" # 25 violations
+invalid-argument-type = "ignore"
 invalid-assignment = "ignore"
-possibly-missing-attribute = "ignore"
-unresolved-attribute = "ignore" # 1 violation in test_client.py
+missing-attribute = "ignore"
+missing-union-attribute = "ignore"
 
 [[tool.ty.overrides]]
 include = [
@@ -329,30 +311,32 @@ include = [
 ]
 
 [tool.ty.overrides.rules]
-invalid-argument-type = "ignore" # Remaining files with 1-5 violations each
-invalid-method-override = "ignore"
+invalid-argument-type = "ignore"
+incompatible-method-override = "ignore"
 no-matching-overload = "ignore"
 
 [[tool.ty.overrides]]
 include = ["tests/__init__.py", "tests/unit/__init__.py", "tests/unit/sdk/pool/test_allocate.py"]
 
 [tool.ty.overrides.rules]
-unresolved-attribute = "ignore" # 5 violations - `builtins` is patched with rich helpers for tests
+missing-attribute = "ignore" # `builtins` is patched with rich helpers for tests
+missing-union-attribute = "ignore"
 
 [[tool.ty.overrides]]
 include = ["tests/conftest.py", "tests/unit/sdk/test_file_object.py"]
 
 [tool.ty.overrides.rules]
-invalid-assignment = "ignore" # 21 violations - assigning to `node.<field>.value` through a union
+invalid-assignment = "ignore" # assigning to `node.<field>.value` through a union
 
 [[tool.ty.overrides]]
 include = ["tests/unit/sdk/test_priority.py"]
 
 [tool.ty.overrides.rules]
-invalid-argument-type = "ignore" # 22 violations total
+invalid-argument-type = "ignore"
 invalid-await = "ignore"
 unknown-argument = "ignore"
-unresolved-attribute = "ignore"
+missing-attribute = "ignore"
+missing-union-attribute = "ignore"
 
 [[tool.ty.overrides]]
 include = ["docs/**"]
@@ -364,33 +348,6 @@ include = ["docs/**"]
 ##################################################################################################
 invalid-assignment = "ignore"
 
-
-[tool.mypy]
-pretty = true
-ignore_missing_imports = true
-disallow_untyped_defs = true
-
-[[tool.mypy.overrides]]
-module = "infrahub_sdk.ctl.check"
-disable_error_code = ["call-overload"]
-
-[[tool.mypy.overrides]]
-module = "infrahub_sdk.utils"
-disable_error_code = ["attr-defined", "return-value", "union-attr"]
-
-[[tool.mypy.overrides]]
-# ``main.py`` intentionally narrows the ``attributes``/``relationships``/``choices`` fields inherited
-# from the generated write/read models to the user-facing constructible variants (``AttributeSchema``,
-# ``RelationshipSchema``, and the ``*API`` read models). pydantic invariance makes mypy flag these
-# deliberate overrides; the narrowed types are a superset-safe refinement validated at runtime.
-module = "infrahub_sdk.schema.main"
-disable_error_code = ["assignment"]
-
-[[tool.mypy.overrides]]
-# The generated read models expose ``kind`` via ``@computed_field`` stacked on ``@property``. mypy
-# does not support decorators on top of ``@property`` and flags it, but pydantic requires this order.
-module = "infrahub_sdk.schema.generated.read"
-disable_error_code = ["prop-decorator"]
 
 [tool.ruff]
 line-length = 120
@@ -405,6 +362,7 @@ exclude = [
     "dist",
     "examples",
     "tests/fixtures/unit/test_graphql_plugin",
+    ".specify",
 ]
 
 
@@ -421,6 +379,12 @@ ignore = [
     "CPY",    # flake8-copyright
     "T201",   # use of `print`
     "COM812", # missing-trailing-comma
+
+    ##################################################################################################
+    # Rules below stay ignored: following them would change the public API                           #
+    ##################################################################################################
+    "ASYNC109", # Async function definition with a `timeout` parameter — public client methods take `timeout` and pass it to httpx; removing it would break callers
+    "UP042",    # Class inherits from both `str` and `enum.Enum` — `StrEnum` changes what `str()` and f-strings return for public enum members
 
     ##################################################################################################
     # Rules below needs to be Investigated                                                           #
@@ -582,7 +546,6 @@ max-complexity = 14
     "S106",    # Possible hardcoded password assigned to argument
     "ARG001",  # Unused function argument
     "ARG002",  # Unused method argument
-    "PT011",   # `pytest.raises(ValueError)` is too broad, set the `match` parameter or use a more specific exception
     "PT012",   # `pytest.raises()` block should contain a single simple statement
 ]
 
@@ -664,6 +627,7 @@ exclude = [
     ".claude/skills",
     ".specify/templates",
     ".specify/extensions",
+    ".specify/presets",
 ]
 
 [tool.rumdl.MD025]

@@ -1,5 +1,7 @@
 import inspect
+import re
 from collections.abc import Generator
+from dataclasses import dataclass
 from io import StringIO
 from unittest import mock
 from unittest.mock import MagicMock
@@ -12,7 +14,17 @@ from infrahub_sdk import Config, InfrahubClient, InfrahubClientSync
 from infrahub_sdk.ctl.schema import display_schema_load_errors, valid_error_path
 from infrahub_sdk.exceptions import SchemaNotFoundError, ValidationError
 from infrahub_sdk.protocols import BuiltinIPAddress, BuiltinIPAddressSync, BuiltinTag, BuiltinTagSync
-from infrahub_sdk.schema import BranchSchema, InfrahubSchema, InfrahubSchemaBase, InfrahubSchemaSync, NodeSchemaAPI
+from infrahub_sdk.schema import (
+    BranchSchema,
+    InfrahubSchema,
+    InfrahubSchemaBase,
+    InfrahubSchemaSync,
+    NodeSchemaAPI,
+    SchemaLoadResponse,
+    SchemaWarning,
+    SchemaWarningType,
+    validate_schema,
+)
 from infrahub_sdk.schema.repository import (
     InfrahubCheckDefinitionConfig,
     InfrahubJinja2TransformConfig,
@@ -166,12 +178,12 @@ async def test_add_dropdown_option_raises(
     if client_type == "standard":
         with pytest.raises(SchemaNotFoundError):
             await clients.standard.schema.add_dropdown_option("DoesNotExist", "atribute", "option")
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="Unable to find the attribute attribute"):
             await clients.standard.schema.add_dropdown_option("BuiltinTag", "attribute", "option")
     else:
         with pytest.raises(SchemaNotFoundError):
             clients.sync.schema.add_dropdown_option("DoesNotExist", "atribute", "option")
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="Unable to find the attribute attribute"):
             clients.sync.schema.add_dropdown_option("BuiltinTag", "attribute", "option")
 
 
@@ -180,12 +192,12 @@ async def test_add_enum_option_raises(clients: BothClients, client_type: str, mo
     if client_type == "standard":
         with pytest.raises(SchemaNotFoundError):
             await clients.standard.schema.add_enum_option("DoesNotExist", "atribute", "option")
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="Unable to find the attribute attribute"):
             await clients.standard.schema.add_enum_option("BuiltinTag", "attribute", "option")
     else:
         with pytest.raises(SchemaNotFoundError):
             clients.sync.schema.add_enum_option("DoesNotExist", "atribute", "option")
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="Unable to find the attribute attribute"):
             clients.sync.schema.add_enum_option("BuiltinTag", "attribute", "option")
 
 
@@ -196,12 +208,12 @@ async def test_remove_dropdown_option_raises(
     if client_type == "standard":
         with pytest.raises(SchemaNotFoundError):
             await clients.standard.schema.remove_dropdown_option("DoesNotExist", "atribute", "option")
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="Unable to find the attribute attribute"):
             await clients.standard.schema.remove_dropdown_option("BuiltinTag", "attribute", "option")
     else:
         with pytest.raises(SchemaNotFoundError):
             clients.sync.schema.remove_dropdown_option("DoesNotExist", "atribute", "option")
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="Unable to find the attribute attribute"):
             clients.sync.schema.remove_dropdown_option("BuiltinTag", "attribute", "option")
 
 
@@ -212,13 +224,13 @@ async def test_remove_enum_option_raises(
     if client_type == "standard":
         with pytest.raises(SchemaNotFoundError):
             await clients.standard.schema.remove_enum_option("DoesNotExist", "atribute", "option")
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="Unable to find the attribute attribute"):
             await clients.standard.schema.remove_enum_option("BuiltinTag", "attribute", "option")
     else:
         with pytest.raises(SchemaNotFoundError):
-            clients.sync.schema.add_enum_option("DoesNotExist", "atribute", "option")
-        with pytest.raises(ValueError):
-            clients.sync.schema.add_enum_option("BuiltinTag", "attribute", "option")
+            clients.sync.schema.remove_enum_option("DoesNotExist", "atribute", "option")
+        with pytest.raises(ValueError, match="Unable to find the attribute attribute"):
+            clients.sync.schema.remove_enum_option("BuiltinTag", "attribute", "option")
 
 
 @pytest.mark.parametrize("client_type", client_types)
@@ -316,7 +328,7 @@ async def test_infrahub_repository_config_getters() -> None:
 
 
 async def test_infrahub_repository_config_dups() -> None:
-    with pytest.raises(ValueError) as exc:
+    with pytest.raises(ValueError, match=re.escape("Found multiples element with the same names: ['rfile02']")):
         InfrahubRepositoryConfig(
             jinja2_transforms=[
                 InfrahubJinja2TransformConfig(name="rfile01", query="query01", template_path="."),
@@ -325,9 +337,9 @@ async def test_infrahub_repository_config_dups() -> None:
             ],
         )
 
-    assert "Found multiples element with the same names: ['rfile02']" in str(exc.value)
-
-    with pytest.raises(ValueError) as exc:
+    with pytest.raises(
+        ValueError, match=re.escape("Found multiples element with the same names: ['check01', 'check02']")
+    ):
         InfrahubRepositoryConfig(
             check_definitions=[
                 InfrahubCheckDefinitionConfig(name="check01", file_path=".", parameters={}, class_name="MyClass"),
@@ -338,8 +350,6 @@ async def test_infrahub_repository_config_dups() -> None:
                 InfrahubCheckDefinitionConfig(name="check03", file_path=".", parameters={}, class_name="MyClass"),
             ],
         )
-
-    assert "Found multiples element with the same names: ['check01', 'check02']" in str(exc.value)
 
 
 async def test_python_transform_config_description() -> None:
@@ -568,3 +578,113 @@ async def test_schema_load_surfaces_api_error_on_422(client: InfrahubClient, htt
     assert response.errors
     assert response.errors["errors"][0]["message"] == api_error_message
     assert not response.schema_updated
+
+
+@dataclass
+class SchemaLoadForceCase:
+    name: str
+    force: bool
+    expected_url: str
+
+
+SCHEMA_LOAD_FORCE_CASES = [
+    SchemaLoadForceCase(name="not-forced", force=False, expected_url="http://mock/api/schema/load?branch=main"),
+    SchemaLoadForceCase(name="forced", force=True, expected_url="http://mock/api/schema/load?branch=main&force=true"),
+]
+
+
+@pytest.mark.parametrize("client_type", client_types)
+@pytest.mark.parametrize("case", [pytest.param(case, id=case.name) for case in SCHEMA_LOAD_FORCE_CASES])
+async def test_schema_load_sends_force_only_when_true(
+    clients: BothClients, client_type: str, case: SchemaLoadForceCase, httpx_mock: HTTPXMock
+) -> None:
+    schema_payload = {"version": "1.0", "nodes": [{"name": "Dummy", "namespace": "Test"}]}
+    httpx_mock.add_response(
+        method="POST",
+        url=case.expected_url,
+        json={"hash": "new", "previous_hash": "old", "diff": {}, "schema_updated": True},
+    )
+
+    if client_type == "standard":
+        response = await clients.standard.schema.load(schemas=[schema_payload], force=case.force)
+    else:
+        response = clients.sync.schema.load(schemas=[schema_payload], force=case.force)
+
+    assert response.schema_updated
+    assert str(httpx_mock.get_requests()[0].url) == case.expected_url
+
+
+def test_validate_schema_accepts_infrahub_version() -> None:
+    schema = {
+        "version": "1.0",
+        "infrahub_version": "1.0.0",
+        "nodes": [{"name": "Device", "namespace": "Infra", "attributes": [{"name": "hostname", "kind": "Text"}]}],
+    }
+
+    result = validate_schema(schema=schema)
+
+    assert result.valid is True
+    assert result.errors == []
+    assert result.warnings == []
+
+
+def test_schema_load_response_parses_ignored_and_kept_value_warnings() -> None:
+    response = SchemaLoadResponse(
+        hash="new",
+        previous_hash="old",
+        warnings=[
+            {
+                "type": "ignored_value",
+                "kinds": [{"kind": "InfraDevice", "field": "name"}],
+                "message": "'branch' cannot be cleared with null, the submitted value is ignored",
+            },
+            {
+                "type": "kept_value",
+                "kinds": [{"kind": "InfraDevice", "field": "name"}],
+                "message": "'parameters.regex' is not in the file and keeps its stored value, set it to null to remove it",
+            },
+        ],
+    )
+
+    assert [warning.type for warning in response.warnings] == [
+        SchemaWarningType.IGNORED_VALUE,
+        SchemaWarningType.KEPT_VALUE,
+    ]
+    assert [warning.kinds[0].display for warning in response.warnings] == ["InfraDevice.name", "InfraDevice.name"]
+
+
+RENAME_AND_UNKNOWN_WARNINGS = [
+    {
+        "type": "renamed",
+        "kinds": [{"kind": "DcimDevice"}],
+        "message": "Renamed from 'InfraDevice' through 'migrate'",
+    },
+    {
+        "type": "migrate_not_found",
+        "kinds": [{"kind": "DcimDevice"}, {"kind": "DcimDevice", "field": "hostname"}],
+        "message": "No stored schema matches a 'migrate' entry",
+    },
+    {"type": "future_type", "kinds": [], "message": "A warning type this client does not know"},
+]
+
+
+def test_schema_load_response_parses_rename_warnings_and_keeps_an_unknown_type_as_text() -> None:
+    response = SchemaLoadResponse(hash="new", previous_hash="old", warnings=RENAME_AND_UNKNOWN_WARNINGS)
+
+    assert [warning.type for warning in response.warnings] == [
+        SchemaWarningType.RENAMED,
+        SchemaWarningType.MIGRATE_NOT_FOUND,
+        "future_type",
+    ]
+    assert not isinstance(response.warnings[2].type, SchemaWarningType)
+
+
+def test_schema_check_warnings_parse_rename_warnings_and_keep_an_unknown_type_as_text() -> None:
+    warnings = [SchemaWarning.model_validate(warning) for warning in RENAME_AND_UNKNOWN_WARNINGS]
+
+    assert [warning.type for warning in warnings] == [
+        SchemaWarningType.RENAMED,
+        SchemaWarningType.MIGRATE_NOT_FOUND,
+        "future_type",
+    ]
+    assert not isinstance(warnings[2].type, SchemaWarningType)

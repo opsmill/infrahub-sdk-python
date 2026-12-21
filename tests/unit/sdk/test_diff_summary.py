@@ -1,5 +1,5 @@
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 from pytest_httpx import HTTPXMock
@@ -348,8 +348,8 @@ async def test_get_diff_tree_with_parameters(
     clients: BothClients, mock_diff_tree_with_params: HTTPXMock, client_type: str
 ) -> None:
     """Test get_diff_tree with name and time range parameters."""
-    from_time = datetime(2025, 11, 14, 12, 0, 0, tzinfo=timezone.utc)
-    to_time = datetime(2025, 11, 14, 18, 0, 0, tzinfo=timezone.utc)
+    from_time = datetime(2025, 11, 14, 12, 0, 0, tzinfo=UTC)
+    to_time = datetime(2025, 11, 14, 18, 0, 0, tzinfo=UTC)
 
     if client_type == "standard":
         diff_tree = await clients.standard.get_diff_tree(
@@ -378,8 +378,8 @@ async def test_get_diff_tree_with_parameters(
 @pytest.mark.parametrize("client_type", client_types)
 async def test_get_diff_tree_time_validation(clients: BothClients, client_type: str) -> None:
     """Test get_diff_tree raises error when from_time > to_time."""
-    from_time = datetime(2025, 11, 14, 18, 0, 0, tzinfo=timezone.utc)
-    to_time = datetime(2025, 11, 14, 12, 0, 0, tzinfo=timezone.utc)  # Earlier than from_time
+    from_time = datetime(2025, 11, 14, 18, 0, 0, tzinfo=UTC)
+    to_time = datetime(2025, 11, 14, 12, 0, 0, tzinfo=UTC)  # Earlier than from_time
 
     with pytest.raises(ValueError, match="from_time must be <= to_time"):
         if client_type == "standard":

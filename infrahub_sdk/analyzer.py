@@ -1,14 +1,19 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
 from typing import Any
 
 from graphql import (
     DocumentNode,
     FieldNode,
+    FragmentDefinitionNode,
+    FragmentSpreadNode,
     GraphQLError,
     GraphQLSchema,
+    InlineFragmentNode,
     OperationDefinitionNode,
     OperationType,
+    SelectionSetNode,
     parse,
     validate,
 )
@@ -53,16 +58,54 @@ class GraphQLQueryAnalyzer:
 
     @property
     def operations(self) -> list[GraphQLOperation]:
-        operations = []
+        """Every top-level operation field, resolved through inline fragments and fragment spreads.
+
+        A field selected through ``... on Type { field }``, ``... { field }`` or a fragment spread is
+        executed as if it were a direct child of the operation, so it is reported here too.
+        """
+        operations: list[GraphQLOperation] = []
         for definition in self.document.definitions:
             if not isinstance(definition, OperationDefinitionNode):
                 continue
             operation_type = definition.operation
-            for field_node in definition.selection_set.selections:
-                if not isinstance(field_node, FieldNode):
-                    continue
-                operations.append(GraphQLOperation(operation_type=operation_type, name=field_node.name.value))
+            operations.extend(
+                GraphQLOperation(operation_type=operation_type, name=field_node.name.value)
+                for field_node in self._iter_operation_fields(selection_set=definition.selection_set)
+            )
         return operations
+
+    def _iter_operation_fields(
+        self, selection_set: SelectionSetNode, visited_fragments: set[str] | None = None
+    ) -> Iterator[FieldNode]:
+        """Yield the field nodes of a selection set, descending into inline fragments and fragment spreads.
+
+        A fragment is expanded once per operation, so a fragment reached through two paths -- a cycle or
+        a diamond -- neither loops nor repeats its fields.
+        """
+        if visited_fragments is None:
+            visited_fragments = set()
+        for selection in selection_set.selections:
+            if isinstance(selection, FieldNode):
+                yield selection
+            elif isinstance(selection, InlineFragmentNode):
+                yield from self._iter_operation_fields(
+                    selection_set=selection.selection_set, visited_fragments=visited_fragments
+                )
+            elif isinstance(selection, FragmentSpreadNode) and selection.name.value not in visited_fragments:
+                visited_fragments.add(selection.name.value)
+                fragment = self._fragment_definition_by_name.get(selection.name.value)
+                if fragment is not None:
+                    yield from self._iter_operation_fields(
+                        selection_set=fragment.selection_set, visited_fragments=visited_fragments
+                    )
+
+    @property
+    def _fragment_definition_by_name(self) -> dict[str, FragmentDefinitionNode]:
+        return {
+            definition.name.value: definition
+            for definition in self.document.definitions
+            if isinstance(definition, FragmentDefinitionNode)
+        }
 
     @property
     def contains_mutation(self) -> bool:

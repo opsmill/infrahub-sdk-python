@@ -198,6 +198,7 @@ class CoreKeyValue(CoreNode):
 
 
 class CoreMenu(CoreNode):
+    collapsed: Boolean
     description: StringOptional
     icon: StringOptional
     kind: StringOptional
@@ -370,6 +371,7 @@ class CoreAccountRole(CoreNode):
 class CoreArtifact(CoreTaskTarget):
     checksum: StringOptional
     content_type: String
+    encryption: String
     name: String
     parameters: JSONAttributeOptional
     status: String
@@ -729,6 +731,7 @@ class CoreIPPrefixPool(CoreResourcePool, LineageSource, CoreIPPool):
 
 
 class CoreMenuItem(CoreMenu):
+    collapsed: Boolean
     description: StringOptional
     icon: StringOptional
     kind: StringOptional
@@ -1341,6 +1344,7 @@ class CoreKeyValueSync(CoreNodeSync):
 
 
 class CoreMenuSync(CoreNodeSync):
+    collapsed: Boolean
     description: StringOptional
     icon: StringOptional
     kind: StringOptional
@@ -1513,6 +1517,7 @@ class CoreAccountRoleSync(CoreNodeSync):
 class CoreArtifactSync(CoreTaskTargetSync):
     checksum: StringOptional
     content_type: String
+    encryption: String
     name: String
     parameters: JSONAttributeOptional
     status: String
@@ -1872,6 +1877,7 @@ class CoreIPPrefixPoolSync(CoreResourcePoolSync, LineageSourceSync, CoreIPPoolSy
 
 
 class CoreMenuItemSync(CoreMenuSync):
+    collapsed: Boolean
     description: StringOptional
     icon: StringOptional
     kind: StringOptional

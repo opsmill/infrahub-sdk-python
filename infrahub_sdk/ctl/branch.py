@@ -1,6 +1,6 @@
 import logging
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import typer
@@ -40,7 +40,7 @@ def format_timestamp(timestamp: str) -> str:
         Any execptions returned from formatting the timestamp are propogated to the caller
 
     """
-    dt = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+    dt = datetime.fromisoformat(timestamp)
     return dt.strftime("%Y-%m-%d %H:%M:%S")
 
 
@@ -250,7 +250,7 @@ async def merge(branch_name: str, _: str = CONFIG_PARAM) -> None:
 @app.command()
 @catch_exception(console=console)
 async def validate(branch_name: str, _: str = CONFIG_PARAM) -> None:
-    """Validate if a branch has some conflict and is passing all the tests (NOT IMPLEMENTED YET)."""
+    """Validate that a branch has no conflicts."""
     client = initialize_client()
     await client.branch.validate(branch_name=branch_name)
     console.print(f"Branch '{branch_name}' is valid.")
@@ -277,8 +277,8 @@ async def report(
     if update_diff:
         console.print("Updating diff...")
         # Create diff from branch creation to now
-        from_time = datetime.fromisoformat(branch.branched_from.replace("Z", "+00:00"))
-        to_time = datetime.now(timezone.utc)
+        from_time = datetime.fromisoformat(branch.branched_from)
+        to_time = datetime.now(UTC)
         await client.create_diff(
             branch=branch_name,
             name=f"report-{branch_name}",

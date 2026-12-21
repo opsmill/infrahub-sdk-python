@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import pytest
@@ -491,8 +491,8 @@ async def test_override_on_diff_method(client_type: str, clients: BothClients, h
         match_headers={"X-Priority": "high"},
     )
 
-    from_time = datetime(2024, 1, 1, tzinfo=timezone.utc)
-    to_time = datetime(2024, 1, 2, tzinfo=timezone.utc)
+    from_time = datetime(2024, 1, 1, tzinfo=UTC)
+    to_time = datetime(2024, 1, 2, tzinfo=UTC)
     client = getattr(clients, client_type)
     if client_type == "standard":
         await client.create_diff(
@@ -730,9 +730,9 @@ async def test_resolution_truth_table_parity(case: ResolutionCase, client_type: 
     kwargs = {} if case.per_request is None else {"priority": case.per_request}
 
     if client_type == "standard":
-        await client.execute_graphql(query=query, **kwargs)  # type: ignore[misc]
+        await client.execute_graphql(query=query, **kwargs)
     else:
-        client.execute_graphql(query=query, **kwargs)  # type: ignore[union-attr]
+        client.execute_graphql(query=query, **kwargs)
 
     requests = [r for r in httpx_mock.get_requests() if r.method == "POST"]
     assert len(requests) == 1
@@ -817,10 +817,10 @@ async def test_related_node_fetch_forwards_priority(
     client = getattr(clients, client_type)
     if client_type == "standard":
         node = InfrahubNode(client=client, schema=location_schema, data=location_data01)
-        await node.primary_tag.fetch(priority=Priority.HIGH)  # type: ignore[attr-defined]
+        await node.primary_tag.fetch(priority=Priority.HIGH)
     else:
         node = InfrahubNodeSync(client=client, schema=location_schema, data=location_data01)
-        node.primary_tag.fetch(priority=Priority.HIGH)  # type: ignore[attr-defined]
+        node.primary_tag.fetch(priority=Priority.HIGH)
 
     tag_requests = [
         r
@@ -978,9 +978,9 @@ async def test_request_context_precedence_parity(
     kwargs = {} if case.per_request is None else {"priority": case.per_request}
 
     if client_type == "standard":
-        await client.execute_graphql(query=query, **kwargs)  # type: ignore[misc]
+        await client.execute_graphql(query=query, **kwargs)
     else:
-        client.execute_graphql(query=query, **kwargs)  # type: ignore[union-attr]
+        client.execute_graphql(query=query, **kwargs)
 
     requests = [r for r in httpx_mock.get_requests() if r.method == "POST"]
     assert len(requests) == 1

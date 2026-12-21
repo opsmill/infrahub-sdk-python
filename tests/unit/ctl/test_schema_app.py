@@ -1,3 +1,6 @@
+import json
+from pathlib import Path
+
 import yaml
 from pytest_httpx import HTTPXMock
 from typer.testing import CliRunner
@@ -81,6 +84,31 @@ def test_schema_load_multiple(httpx_mock: HTTPXMock) -> None:
     assert content_json == {"schemas": [fixture_file1_content, fixture_file2_content]}
 
 
+def test_schema_load_with_force_sends_force(httpx_mock: HTTPXMock) -> None:
+    fixture_file = get_fixtures_dir() / "models" / "valid_model_01.json"
+    httpx_mock.add_response(
+        method="POST",
+        url="http://mock/api/schema/load?branch=main&force=true",
+        status_code=200,
+        json={
+            "hash": "497c17fbe915062c8c5a698be62130e4",
+            "previous_hash": "d3f7f4e7161f0ae6538a01d5a42dc661",
+            "diff": {
+                "added": {"InfraDevice": {"added": {}, "changed": {}, "removed": {}}},
+                "changed": {},
+                "removed": {},
+            },
+            "schema_updated": True,
+        },
+    )
+
+    result = runner.invoke(app=app, args=["load", "--force", str(fixture_file)])
+
+    assert result.exit_code == 0
+    assert f"schema '{fixture_file}' loaded successfully" in remove_ansi_color(result.stdout.replace("\n", ""))
+    assert str(httpx_mock.get_requests()[0].url) == "http://mock/api/schema/load?branch=main&force=true"
+
+
 def test_schema_load_notvalid_namespace() -> None:
     """An invalid namespace is now rejected client-side by the write contract.
 
@@ -143,3 +171,97 @@ def test_load_valid_generic_schema(httpx_mock: HTTPXMock) -> None:
     sent_generics = content_json["schemas"][0]["generics"]
     assert len(sent_generics) == 1
     assert sent_generics[0]["restricted_namespaces"] == ["Dog"]
+
+
+def test_schema_load_leaves_out_keys_with_no_value(httpx_mock: HTTPXMock, tmp_path: Path) -> None:
+    schema_file = tmp_path / "schema.yml"
+    schema_file.write_text(
+        """\
+version: "1.0"
+nodes:
+  - name: Device
+    namespace: Infra
+    attributes:
+      - name: name
+        kind: Text
+        parameters:
+      - name: serial
+        kind: Text
+        parameters:
+          regex: null
+          min_length:
+""",
+        encoding="utf-8",
+    )
+    httpx_mock.add_response(
+        method="POST",
+        url="http://mock/api/schema/load?branch=main",
+        status_code=200,
+        json={"hash": "497c17fbe915062c8c5a698be62130e4", "previous_hash": "", "diff": {}, "schema_updated": True},
+    )
+
+    result = runner.invoke(app=app, args=["load", str(schema_file)])
+
+    assert result.exit_code == 0
+    sent = json.loads(httpx_mock.get_requests()[0].content)
+    attributes = sent["schemas"][0]["nodes"][0]["attributes"]
+    assert attributes == [
+        {"name": "name", "kind": "Text"},
+        {"name": "serial", "kind": "Text", "parameters": {"regex": None}},
+    ]
+
+
+def test_schema_load_prints_known_and_unknown_warning_types(httpx_mock: HTTPXMock) -> None:
+    fixture_file = get_fixtures_dir() / "models" / "valid_model_01.json"
+    httpx_mock.add_response(
+        method="POST",
+        url="http://mock/api/schema/load?branch=main",
+        status_code=200,
+        json={
+            "hash": "497c17fbe915062c8c5a698be62130e4",
+            "previous_hash": "d3f7f4e7161f0ae6538a01d5a42dc661",
+            "diff": {"added": {}, "changed": {}, "removed": {}},
+            "schema_updated": True,
+            "warnings": [
+                {
+                    "type": "renamed",
+                    "kinds": [{"kind": "DcimDevice"}],
+                    "message": "Renamed from 'InfraDevice' through 'migrate'",
+                },
+                {
+                    "type": "future_type",
+                    "kinds": [{"kind": "DcimDevice", "field": "hostname"}],
+                    "message": "Something new",
+                },
+            ],
+        },
+    )
+
+    result = runner.invoke(app=app, args=["load", str(fixture_file)])
+
+    assert result.exit_code == 0
+    clean_output = remove_ansi_color(result.stdout.replace("\n", ""))
+    assert "renamed: Renamed from 'InfraDevice' through 'migrate' [DcimDevice]" in clean_output
+    assert "future_type: Something new [DcimDevice.hostname]" in clean_output
+
+
+def test_schema_load_prints_a_warning_type_with_brackets_as_text(httpx_mock: HTTPXMock) -> None:
+    fixture_file = get_fixtures_dir() / "models" / "valid_model_01.json"
+    httpx_mock.add_response(
+        method="POST",
+        url="http://mock/api/schema/load?branch=main",
+        status_code=200,
+        json={
+            "hash": "497c17fbe915062c8c5a698be62130e4",
+            "previous_hash": "d3f7f4e7161f0ae6538a01d5a42dc661",
+            "diff": {"added": {}, "changed": {}, "removed": {}},
+            "schema_updated": True,
+            "warnings": [{"type": "[bold]future[/bold]", "kinds": [], "message": "Something new"}],
+        },
+    )
+
+    result = runner.invoke(app=app, args=["load", str(fixture_file)])
+
+    assert result.exit_code == 0
+    clean_output = remove_ansi_color(result.stdout.replace("\n", ""))
+    assert "[bold]future[/bold]: Something new" in clean_output

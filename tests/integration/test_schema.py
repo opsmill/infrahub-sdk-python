@@ -47,6 +47,8 @@ class TestInfrahubSchemaLoad(TestInfrahubDockerClient):
         schema_nodes = await client.schema.all(refresh=True)
         assert "InfraRack" in schema_nodes
         assert "ProcurementContract" in schema_nodes
+        assert "contracts" in schema_nodes["InfraRack"].relationship_names
+        assert "racks" in schema_nodes["ProcurementContract"].relationship_names
 
 
 class TestInfrahubSchemaLoadErrorRendering(TestInfrahubDockerClient):

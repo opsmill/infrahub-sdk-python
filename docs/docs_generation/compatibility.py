@@ -74,6 +74,7 @@ class FeatureRequirement:
 # Mapping of Infrahub minor version series to minimum SDK versions.
 # Auto-updated by update_compatibility.py.
 VERSION_RANGES: list[VersionRange] = [
+    VersionRange(infrahub="1.12.x", min_sdk="1.24.0", date="November 2026"),
     VersionRange(infrahub="1.11.x", min_sdk="1.23.0", date="August 2026"),
     VersionRange(infrahub="1.10.x", min_sdk="1.22.0", date="June 2026"),
     VersionRange(infrahub="1.9.x", min_sdk="1.20.0", date="April 2026"),
@@ -92,6 +93,20 @@ VERSION_RANGES: list[VersionRange] = [
 # Detailed mapping of every Infrahub release to its pinned SDK version.
 # Auto-updated by update_compatibility.py.
 RELEASE_MAPPINGS: list[ReleaseMapping] = [
+    ReleaseMapping(infrahub="1.12.5", sdk="1.24.0", date="2026-12-02"),
+    ReleaseMapping(infrahub="1.12.4", sdk="1.24.0", date="2026-11-27"),
+    ReleaseMapping(infrahub="1.12.3", sdk="1.24.0", date="2026-11-25"),
+    ReleaseMapping(infrahub="1.12.2", sdk="1.24.0", date="2026-11-20"),
+    ReleaseMapping(infrahub="1.12.1", sdk="1.24.0", date="2026-11-12"),
+    ReleaseMapping(infrahub="1.12.0", sdk="1.24.0", date="2026-11-10"),
+    ReleaseMapping(infrahub="1.11.14", sdk="1.23.2", date="2026-11-27"),
+    ReleaseMapping(infrahub="1.11.13", sdk="1.23.2", date="2026-11-20"),
+    ReleaseMapping(infrahub="1.11.12", sdk="1.23.2", date="2026-11-10"),
+    ReleaseMapping(infrahub="1.11.11", sdk="1.23.2", date="2026-11-06"),
+    ReleaseMapping(infrahub="1.11.10", sdk="1.23.2", date="2026-10-30"),
+    ReleaseMapping(infrahub="1.11.9", sdk="1.23.2", date="2026-10-22"),
+    ReleaseMapping(infrahub="1.11.8", sdk="1.23.2", date="2026-10-19"),
+    ReleaseMapping(infrahub="1.11.7", sdk="1.23.2", date="2026-10-14"),
     ReleaseMapping(infrahub="1.11.6", sdk="1.23.2", date="2026-10-13"),
     ReleaseMapping(infrahub="1.11.5", sdk="1.23.2", date="2026-10-08"),
     ReleaseMapping(infrahub="1.11.4", sdk="1.23.2", date="2026-10-01"),
@@ -99,6 +114,7 @@ RELEASE_MAPPINGS: list[ReleaseMapping] = [
     ReleaseMapping(infrahub="1.11.2", sdk="1.23.1", date="2026-09-03"),
     ReleaseMapping(infrahub="1.11.1", sdk="1.23.1", date="2026-08-31"),
     ReleaseMapping(infrahub="1.11.0", sdk="1.23.0", date="2026-08-19"),
+    ReleaseMapping(infrahub="1.10.12", sdk="1.22.3", date="2026-11-27"),
     ReleaseMapping(infrahub="1.10.11", sdk="1.22.3", date="2026-10-01"),
     ReleaseMapping(infrahub="1.10.10", sdk="1.22.3", date="2026-08-31"),
     ReleaseMapping(infrahub="1.10.9", sdk="1.22.3", date="2026-08-19"),
@@ -214,7 +230,9 @@ RELEASE_MAPPINGS: list[ReleaseMapping] = [
 
 # Python version support by SDK version range.
 PYTHON_SUPPORT: list[PythonSupport] = [
-    PythonSupport(sdk_range=">= 1.17.0", python_versions="3.10, 3.11, 3.12, 3.13, 3.14"),
+    PythonSupport(sdk_range="> 1.24.0", python_versions="3.11, 3.12, 3.13, 3.14, 3.15"),
+    PythonSupport(sdk_range="1.24.0", python_versions="3.10, 3.11, 3.12, 3.13, 3.14, 3.15"),
+    PythonSupport(sdk_range="1.17.0 - 1.23.x", python_versions="3.10, 3.11, 3.12, 3.13, 3.14"),
     PythonSupport(sdk_range="1.16.0", python_versions="3.10, 3.11, 3.12, 3.13"),
     PythonSupport(sdk_range="1.13.0 - 1.15.x", python_versions="3.9, 3.10, 3.11, 3.12, 3.13"),
 ]

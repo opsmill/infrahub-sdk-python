@@ -59,7 +59,7 @@ class InfrahubYamlFile(pytest.File):
 
         resource_config = None
         if resource_config_function is not None:
-            func = getattr(self.session.infrahub_repo_config, resource_config_function)  # type:ignore[attr-defined]
+            func = getattr(self.session.infrahub_repo_config, resource_config_function)
             with contextlib.suppress(KeyError):
                 resource_config = func(group.resource_name)
 
@@ -82,7 +82,7 @@ class InfrahubYamlFile(pytest.File):
                 resource_name=group.resource_name,
                 resource_config=resource_config,
                 test=test,
-            )  # type: ignore[assignment]
+            )
 
             # If item does not pass validation, mark it to be skipped
             try:

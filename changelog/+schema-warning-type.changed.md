@@ -1,0 +1,1 @@
+`SchemaWarning.type` is now `SchemaWarningType | str`. A warning type that this SDK version knows is a `SchemaWarningType` member, and a type added by a newer Infrahub server stays a string instead of failing validation. Code that reads `warning.type.value` must first check that `warning.type` is a `SchemaWarningType`.

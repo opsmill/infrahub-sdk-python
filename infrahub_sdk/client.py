@@ -5,17 +5,16 @@ import copy
 import logging
 import shutil
 import tempfile
-from collections.abc import AsyncIterator, Callable, Coroutine, Iterable, Iterator, Mapping, MutableMapping
+from collections.abc import AsyncGenerator, Callable, Coroutine, Generator, Iterable, Mapping, MutableMapping
 from contextlib import AsyncExitStack, ExitStack, asynccontextmanager, contextmanager, suppress
 from datetime import datetime
 from enum import Enum
 from functools import wraps
-from typing import TYPE_CHECKING, Any, BinaryIO, Literal, TypedDict, TypeVar, cast, overload
+from typing import TYPE_CHECKING, Any, BinaryIO, Literal, Self, TypedDict, TypeVar, cast, overload
 from urllib.parse import quote, urlencode
 
 import httpx
 import ujson
-from typing_extensions import Self
 
 from .batch import InfrahubBatch, InfrahubBatchSync
 from .branch import MUTATION_QUERY_TASK, BranchData, InfrahubBranchManager, InfrahubBranchManagerSync
@@ -107,7 +106,7 @@ def _is_rewindable(file_content: BinaryIO) -> bool:
 
 
 @contextmanager
-def _seekable_upload(file_content: BinaryIO | None) -> Iterator[BinaryIO | None]:
+def _seekable_upload(file_content: BinaryIO | None) -> Generator[BinaryIO | None, None, None]:
     """Yield ``file_content`` when it can be rewound, otherwise a seekable copy that is closed afterwards.
 
     A retried upload re-sends the file from the start, which a pipe, a socket or another non-seekable
@@ -126,7 +125,7 @@ def _seekable_upload(file_content: BinaryIO | None) -> Iterator[BinaryIO | None]
 
 
 @asynccontextmanager
-async def _aseekable_upload(file_content: BinaryIO | None) -> AsyncIterator[BinaryIO | None]:
+async def _aseekable_upload(file_content: BinaryIO | None) -> AsyncGenerator[BinaryIO | None, None]:
     """Async counterpart of :func:`_seekable_upload`.
 
     The copy runs in a worker thread, so draining a slow or large stream does not block the event loop
@@ -1572,7 +1571,7 @@ class InfrahubClient(BaseClient):
         return nodes
 
     def clone(self, branch: str | None = None) -> InfrahubClient:
-        """Return a new client with a copy of this client's configuration.
+        """Return a new client with a copy of this client's configuration and request context.
 
         Args:
             branch: Branch that the new client targets by default. When set, it takes
@@ -1580,7 +1579,9 @@ class InfrahubClient(BaseClient):
                 read its branch from the local Git repository. When not set, the new
                 client finds its default branch the same way this client did.
         """
-        return InfrahubClient(config=self.config.clone(branch=branch))
+        clone = InfrahubClient(config=self.config.clone(branch=branch))
+        clone._request_context = self._request_context.model_copy(deep=True) if self._request_context else None
+        return clone
 
     async def execute_graphql(
         self,
@@ -1938,7 +1939,7 @@ class InfrahubClient(BaseClient):
         headers: dict | None = None,
         timeout: int | None = None,
         retry_state: RetryState | None = None,
-    ) -> AsyncIterator[httpx.Response]:
+    ) -> AsyncGenerator[httpx.Response, None]:
         """Execute a streaming HTTP GET with HTTPX.
 
         Returns an async context manager that yields the streaming response.
@@ -2490,7 +2491,7 @@ class InfrahubClient(BaseClient):
         for branch_name, branch in branches.items():
             batch.add(
                 task=self.all,
-                node=branch,  # type: ignore[arg-type]
+                node=branch,
                 kind=kind,
                 branch=branch_name,
                 fragment=True,
@@ -2667,7 +2668,7 @@ class InfrahubClientSync(BaseClient):
         node.delete()
 
     def clone(self, branch: str | None = None) -> InfrahubClientSync:
-        """Return a new client with a copy of this client's configuration.
+        """Return a new client with a copy of this client's configuration and request context.
 
         Args:
             branch: Branch that the new client targets by default. When set, it takes
@@ -2675,7 +2676,9 @@ class InfrahubClientSync(BaseClient):
                 read its branch from the local Git repository. When not set, the new
                 client finds its default branch the same way this client did.
         """
-        return InfrahubClientSync(config=self.config.clone(branch=branch))
+        clone = InfrahubClientSync(config=self.config.clone(branch=branch))
+        clone._request_context = self._request_context.model_copy(deep=True) if self._request_context else None
+        return clone
 
     def execute_graphql(
         self,
@@ -4320,7 +4323,7 @@ class InfrahubClientSync(BaseClient):
         headers: dict | None = None,
         timeout: int | None = None,
         retry_state: RetryState | None = None,
-    ) -> Iterator[httpx.Response]:
+    ) -> Generator[httpx.Response, None, None]:
         """Execute a streaming HTTP GET with HTTPX.
 
         Returns a context manager that yields the streaming response.

@@ -120,6 +120,33 @@ class DropdownChoiceWrite(BaseModel):
         default=None,
         description="Human friendly representation of the choice.",
     )
+    state: SchemaState = Field(
+        default=SchemaState.PRESENT,
+        description="Expected state of the choice after loading the schema",
+    )
+
+
+class KindMigrateEntryWrite(BaseModel):
+    model_config = ConfigDict(extra="ignore", use_enum_values=True)
+    name: str | None = Field(
+        default=None,
+        description="Previous name of the node or generic; defaults to the current name when not set.",
+        pattern=r"^[A-Z][a-zA-Z0-9]+$",
+    )
+    namespace: str | None = Field(
+        default=None,
+        description="Previous namespace of the node or generic; defaults to the current namespace when not set.",
+        pattern=r"^[A-Z][a-z0-9]+$",
+    )
+
+
+class ElementMigrateEntryWrite(BaseModel):
+    model_config = ConfigDict(extra="ignore", use_enum_values=True)
+    name: str = Field(
+        ...,
+        description="Previous name of the attribute or relationship.",
+        pattern=r"^[a-z0-9\_]+$",
+    )
 
 
 class ContainerSchemaWrite(BaseModel):
@@ -288,6 +315,10 @@ class AttributeSchemaBaseWrite(BaseModel):
     container: str | None = Field(
         default=None,
         description="Section that shows this attribute: a name from the node's 'containers'. Unset, it shows in the main section.",
+    )
+    migrate: list[ElementMigrateEntryWrite] | None = Field(
+        default=None,
+        description="Previous names; a schema load renames the matching stored attribute to the attribute that lists them.",
     )
 
 
@@ -484,6 +515,10 @@ class RelationshipSchemaWrite(BaseModel):
         default=None,
         description="Section that shows this relationship: a name from the node's 'containers'. Unset, it shows in the main section.",
     )
+    migrate: list[ElementMigrateEntryWrite] | None = Field(
+        default=None,
+        description="Previous names; a schema load renames the matching stored relationship to the relationship that lists them.",
+    )
 
 
 class BaseNodeSchemaWrite(BaseModel):
@@ -605,6 +640,10 @@ class NodeSchemaWrite(BaseNodeSchemaWrite):
         default=None,
         description="Expected Kind for the children nodes in a Hierarchy, default to the main generic defined if not defined.",
     )
+    migrate: list[KindMigrateEntryWrite] | None = Field(
+        default=None,
+        description="Previous names or namespaces; a schema load renames the matching stored node or generic to the one that lists them.",
+    )
 
 
 class GenericSchemaWrite(BaseNodeSchemaWrite):
@@ -620,6 +659,10 @@ class GenericSchemaWrite(BaseNodeSchemaWrite):
     restricted_namespaces: list[str] | None = Field(
         default=None,
         description="Nodes inheriting from this Generic schema must belong to one of the listed namespaces",
+    )
+    migrate: list[KindMigrateEntryWrite] | None = Field(
+        default=None,
+        description="Previous names or namespaces; a schema load renames the matching stored node or generic to the one that lists them.",
     )
 
 
@@ -650,6 +693,7 @@ class SchemaExtensionWrite(BaseModel):
 class InfrahubSchemaWrite(BaseModel):
     model_config = ConfigDict(extra="ignore", use_enum_values=True)
     version: str
+    infrahub_version: str | None = None
     nodes: list[NodeSchemaWrite] = Field(default_factory=list)
     generics: list[GenericSchemaWrite] = Field(default_factory=list)
     extensions: SchemaExtensionWrite | None = None

@@ -110,7 +110,7 @@ class InfrahubIntegrationTest(InfrahubInputOutputTest):
 
         if self.variables and not isinstance(self.variables, dict) and not self.variables.is_file():
             search_variables: Path | str = self.variables or "variables.*"
-            results = list(self.directory.rglob(str(search_variables)))  # type: ignore[union-attr]
+            results = list(self.directory.rglob(str(search_variables)))
 
             if not results:
                 raise FileNotFoundError(self.variables)

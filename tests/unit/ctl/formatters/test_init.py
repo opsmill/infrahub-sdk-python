@@ -52,4 +52,4 @@ class TestGetFormatter:
 
     def test_raises_for_invalid_format(self) -> None:
         with pytest.raises(ValueError, match="Unsupported output format"):
-            get_formatter("invalid")  # type: ignore[arg-type]
+            get_formatter("invalid")

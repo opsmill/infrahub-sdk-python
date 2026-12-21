@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+from pydantic import ValidationError
 
 from infrahub_sdk.schema import InfrahubSchemaRead, InfrahubSchemaWrite
 from infrahub_sdk.schema.generated import enums as enums_module
@@ -181,6 +182,32 @@ _EXPECTED_ENUM_VALUES = {
     "SchemaState": ["present", "absent"],
     "SchemaAttributeDisplay": ["default", "extra"],
     "ComputedAttributeKind": ["User", "Jinja2", "TransformPython"],
+    # The deprecated "String" kind is dropped from the generated enum.
+    "AttributeKind": [
+        "ID",
+        "Dropdown",
+        "Text",
+        "TextArea",
+        "DateTime",
+        "Email",
+        "Password",
+        "HashedPassword",
+        "URL",
+        "File",
+        "MacAddress",
+        "Color",
+        "Number",
+        "NumberPool",
+        "Bandwidth",
+        "IPHost",
+        "IPNetwork",
+        "IPAddress",
+        "Boolean",
+        "Checkbox",
+        "List",
+        "JSON",
+        "Any",
+    ],
 }
 
 
@@ -190,15 +217,6 @@ def test_generated_enums_are_str_enum_classes_with_expected_values(enum_name: st
     assert issubclass(enum_cls, Enum), f"{enum_name} must be an Enum class"
     assert issubclass(enum_cls, str), f"{enum_name} must be a str-backed enum"
     assert [member.value for member in enum_cls] == _EXPECTED_ENUM_VALUES[enum_name]
-
-
-def test_attribute_kind_enum_present_without_deprecated_string_member() -> None:
-    assert issubclass(enums_module.AttributeKind, Enum)
-    assert issubclass(enums_module.AttributeKind, str)
-    values = [member.value for member in enums_module.AttributeKind]
-    # The deprecated "String" kind is dropped from the generated enum.
-    assert "String" not in values
-    assert "Text" in values
 
 
 def test_constrained_fields_are_typed_with_generated_enums() -> None:
@@ -220,7 +238,7 @@ def test_use_enum_values_keeps_runtime_field_values_as_plain_strings() -> None:
     # both the raw string and the enum member holds and serialization is unchanged.
     # Passing the raw string is intentional here: the field is typed as the enum, but the point of
     # this test is that pydantic coerces a plain string at runtime, so the static complaint is expected.
-    relationship = write_module.RelationshipSchemaWrite(name="interfaces", peer="InfraInterface", cardinality="one")  # ty: ignore[invalid-argument-type]
+    relationship = write_module.RelationshipSchemaWrite(name="interfaces", peer="InfraInterface", cardinality="one")
     assert relationship.cardinality == "one"
     assert relationship.cardinality == enums_module.RelationshipCardinality.ONE
     assert isinstance(relationship.cardinality, str)
@@ -238,3 +256,58 @@ def test_profile_template_read_models_present_on_read_variant_only(name: str) ->
     assert not hasattr(write_module, name.replace("Read", "Write")), (
         f"profile/template models are read-only; write variant must not define {name.replace('Read', 'Write')}"
     )
+
+
+def _schema_with_migrate(attribute_migrate: list[dict[str, str]]) -> dict:
+    return {
+        "version": "1.0",
+        "generics": [
+            {
+                "name": "Endpoint",
+                "namespace": "Dcim",
+                "migrate": [{"name": "Interface", "namespace": "Infra"}],
+                "attributes": [{"name": "label", "kind": "Text"}],
+            }
+        ],
+        "nodes": [
+            {
+                "name": "Device",
+                "namespace": "Dcim",
+                "migrate": [{"namespace": "Infra"}],
+                "attributes": [{"name": "hostname", "kind": "Text", "migrate": attribute_migrate}],
+                "relationships": [
+                    {"name": "endpoints", "peer": "DcimEndpoint", "migrate": [{"name": "interfaces"}]},
+                ],
+            }
+        ],
+    }
+
+
+def test_write_models_accept_migrate_on_nodes_generics_attributes_and_relationships() -> None:
+    schema = InfrahubSchemaWrite.model_validate(_schema_with_migrate(attribute_migrate=[{"name": "name"}]))
+
+    node = schema.nodes[0]
+    assert node.migrate == [write_module.KindMigrateEntryWrite(namespace="Infra")]
+    assert schema.generics[0].migrate == [write_module.KindMigrateEntryWrite(name="Interface", namespace="Infra")]
+    assert node.attributes[0].migrate == [write_module.ElementMigrateEntryWrite(name="name")]
+    assert node.relationships[0].migrate == [write_module.ElementMigrateEntryWrite(name="interfaces")]
+
+
+def test_write_models_reject_an_attribute_migrate_entry_without_name() -> None:
+    with pytest.raises(ValidationError, match=r"migrate\.0\.name"):
+        InfrahubSchemaWrite.model_validate(_schema_with_migrate(attribute_migrate=[{}]))
+
+
+@pytest.mark.parametrize(
+    ("model", "entry", "field"),
+    [
+        pytest.param(write_module.KindMigrateEntryWrite, {"name": "device"}, "name", id="kind_name"),
+        pytest.param(write_module.KindMigrateEntryWrite, {"namespace": "infra"}, "namespace", id="kind_namespace"),
+        pytest.param(write_module.ElementMigrateEntryWrite, {"name": "Host-Name"}, "name", id="element_name"),
+    ],
+)
+def test_write_models_reject_a_migrate_entry_that_is_not_a_valid_name(
+    model: type[BaseModel], entry: dict[str, str], field: str
+) -> None:
+    with pytest.raises(ValidationError, match=field):
+        model.model_validate(entry)
