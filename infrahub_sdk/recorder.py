@@ -52,7 +52,7 @@ class CountingRecorder:
     def record(self, response: httpx.Response) -> None:
         with self._lock:
             self.http_requests += 1
-            if re.search(r"/graphql(?:/[^/]+)?\Z", response.request.url.path):
+            if re.search(rb"/graphql(?:/[^/?]+)?(?:\?|\Z)", response.request.url.raw_path):
                 self.graphql_requests += 1
         self._inner.record(response)
 

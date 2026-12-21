@@ -53,6 +53,7 @@ async def execute_query(client: InfrahubClient | InfrahubClientSync, branch: str
         for case in (
             GraphQLCase(name="unbranched", branch=None, path="/graphql"),
             GraphQLCase(name="branched", branch="branch1", path="/graphql/branch1"),
+            GraphQLCase(name="branch-with-slash", branch="feature/x", path="/graphql/feature%2Fx"),
         )
     ],
 )

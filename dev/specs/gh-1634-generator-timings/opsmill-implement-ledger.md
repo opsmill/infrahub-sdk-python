@@ -726,3 +726,48 @@ Supervisor
     Before merging:
     - Commit the regenerated `.mdx` with the feature.
     - Fix the lint findings in the critique file in a separate change, or leave it out of lint-docs.
+
+## Review
+
+Review mode: plugin (pr-review-toolkit)
+Why not a full review: n/a
+Simplification pass: ran, 3 findings
+
+Five agents reviewed `88eb89b4..95fb13f4` in parallel: code-reviewer, pr-test-analyzer, silent-failure-hunter, type-design-analyzer and comment-analyzer. Then code-simplifier ran alone on a clean tree; its edits were recorded below and discarded with `git restore --staged --worktree` on the two files it changed. Three agents reported the same high finding on their own; it is one row.
+
+| Severity | File | Line | Summary | Fixed or deferred |
+|----------|------|------|---------|-------------------|
+| high | infrahub_sdk/recorder.py | 55 | A GraphQL request to a branch whose name contains `/` (sent as `%2F`) was not counted as GraphQL, because `url.path` decodes it and the pattern did not match | Fixed: the pattern now matches `url.raw_path`, with a new `branch-with-slash` test case (async and sync) |
+| medium | infrahub_sdk/ctl/generator.py | 165-176 | When a target fails, an error while writing its timing line (full disk, closed pipe) replaces the generator's own error | Deferred |
+| medium | infrahub_sdk/ctl/generator.py | 174-176 | When a target succeeds, a failed write to the `--timings-json` file stops the run and the later targets | Deferred |
+| medium | infrahub_sdk/recorder.py, docs/docs/python-sdk/guides/client.mdx | 44, 525 | "A retried request counts once" holds for the retry handler only; a request sent again after a token refresh counts twice | Deferred |
+| medium | docs/docs/python-sdk/guides/client.mdx | 483, 523 | Streamed file downloads (`_get_streaming`) are not recorded, so they are not counted; the guide does not say so | Deferred |
+| medium | tests/unit/ctl/test_generator.py | n/a | No test for a target that fails before it makes any request (failed line with zero counts) | Deferred |
+| medium | tests/unit/ctl/test_generator.py | n/a | No command-level test that a recorder already set on the client keeps receiving responses | Deferred |
+| medium | tests/unit/ctl/test_generator.py | n/a | No `CliRunner` test of a failing target with `--timings` (line, then the error message and a non-zero exit code) | Deferred |
+| medium | tests/integration/test_infrahub_client.py | 78-89 | After the GraphQL query, the test asserts `graphql_requests` only, not `http_requests` | Deferred |
+| medium | tests/unit/ctl/test_generator.py | n/a | No test that requests made before the target loop are left out of the first target's counts | Deferred |
+| low | infrahub_sdk/ctl/generator.py | 44 | The `--timings-json` file is opened and emptied before the generator name and module are checked | Deferred |
+| low | infrahub_sdk/ctl/generator.py | 44 | A missing parent folder for the `--timings-json` path fails with a raw `FileNotFoundError` | Deferred |
+| low | infrahub_sdk/ctl/generator.py | 107 | The target label is built outside the timed block; `display_label` can raise `FieldNotLoadedError` | Deferred |
+| low | infrahub_sdk/ctl/generator.py | 152-163 | `KeyboardInterrupt`, `CancelledError` and `typer.Exit` are all recorded as `failed` | Deferred |
+| low | infrahub_sdk/ctl/generator.py | 162-163 | The record reads the two counts one after the other without the lock | Deferred |
+| low | infrahub_sdk/ctl/generator.py | 140-143, 157-164 | `label` is typed `str \| None` and the record is an untyped dict, so the JSON fields are not in the type | Deferred |
+| low | infrahub_sdk/recorder.py | 49-50 | The counts are public attributes that code can assign without the lock (matches the contract) | Deferred |
+| low | infrahub_sdk/ctl/client.py | 13 | `initialize_client()` (async) has no `recorder` argument, while `initialize_client_sync()` does | Deferred |
+| low | dev/knowledge/request-recording.md | 4-12 | Cites code by line number, which will go stale; one generator call of two is cited | Deferred |
+| low | docs/docs/python-sdk/guides/client.mdx | 516, 523, 525, 527 | Wording: "already has a recorder" (every client has one), the `http_requests` sentence, clones made before the counter is set, "elapsed time" vs "wall time" | Deferred |
+| low | infrahub_sdk/ctl/cli_commands.py | n/a | `--timings-json` help says "the same values", but the JSON line also has `generator` | Deferred |
+| low | tests/unit/ctl/test_utils.py | 62 | Asserts `graphql_requests` only, not `http_requests` | Deferred |
+| low | tests/unit/ctl/test_generator.py | n/a | No test for a `--timings-json` path that cannot be opened; the failed-target JSON test and the default-off test check little | Deferred |
+| low | tests/unit/sdk/test_recorder.py | 68 | Few negative path cases; wrapped `JSONRecorder` file contents and `reset()` leaving the inner recorder alone are not checked; the unbranched case patches `default_branch` | Deferred |
+| low | infrahub_sdk/ctl/generator.py | 63, 71, 113 | Simplification: set `console if timings else None` once instead of in both calls | Deferred |
+| low | infrahub_sdk/ctl/generator.py | 167-170 | Simplification: print from the local values instead of reading them back from `record` | Deferred |
+| low | tests/unit/ctl/test_generator.py | 257-258 | Simplification: pass `timings` and `timings_json` directly instead of conditional `**{...}` | Deferred |
+
+Tests after the fixes: `uv run pytest tests/unit -q -p no:cacheprovider` exited 0 with `3205 passed, 2 skipped, 1 xfailed, 17 warnings in 31.81s`; `uv run invoke format lint-code` passed (ruff, ty, mypy).
+
+| Test id | Type (unit/integration/e2e) | Run command | Passed at (ISO 8601) | Environment context | Verbatim pass line |
+|---------|-----------------------------|-------------|----------------------|---------------------|--------------------|
+| tests/unit/sdk/test_recorder.py::test_count_graphql_requests[standard-branch-with-slash] | unit | `uv run pytest "tests/unit/sdk/test_recorder.py::test_count_graphql_requests" -q -p no:cacheprovider` | 2026-12-21T14:42:39Z | macOS, Python 3.13.12 via uv | `6 passed in 0.08s` |
+| tests/unit/sdk/test_recorder.py::test_count_graphql_requests[sync-branch-with-slash] | unit | `uv run pytest "tests/unit/sdk/test_recorder.py::test_count_graphql_requests" -q -p no:cacheprovider` | 2026-12-21T14:42:39Z | macOS, Python 3.13.12 via uv | `6 passed in 0.08s` |
