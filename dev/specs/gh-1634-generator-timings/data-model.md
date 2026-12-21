@@ -35,6 +35,6 @@ Lifecycle for each target:
 
 1. Reset the counter and start the timer.
 2. Run every step of the target: extract parameters, build the generator, query the data, load the schema, run the generator.
-3. Stop the timer and read the counter, whether the run succeeded or raised.
+3. Stop the timer and read the counter in a `finally` block, so it runs on every exit, including `KeyboardInterrupt` and `asyncio.CancelledError`. A `succeeded` flag set as the last statement of the `try` block gives the status.
 4. Print the line (`--timings`) and write the JSON line (`--timings-json`).
-5. If the run raised, raise the same exception again, so the command fails as it does today.
+5. Do not catch the exception. It propagates unchanged after the `finally` block, so the command fails as it does today.

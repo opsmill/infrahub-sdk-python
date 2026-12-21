@@ -17,7 +17,7 @@ Printed through the command's Rich console after each target finishes, successfu
 Timing  target=<label>  time=<seconds with 3 decimals>s  http_requests=<int>  graphql_requests=<int>  status=<succeeded|failed>
 ```
 
-The label is printed as given, without Rich markup.
+Printed with `markup=False`, `highlight=False` and `soft_wrap=True`, so a label with square brackets is printed as given and a long line is not wrapped. Scripts should read `--timings-json` rather than this line.
 
 ## JSON line (`--timings-json`)
 
@@ -29,6 +29,7 @@ One object per target, keys in this order, followed by `\n`:
 
 - The file is opened for writing at the start of the command, so an earlier file at PATH is replaced.
 - Each line is flushed when written, so the lines of finished targets are in the file even if a later target fails.
+- If the target group has no members, the file is created and left empty.
 - If PATH cannot be opened, the command fails before running any target, with the error from opening the file.
 
 ## Exit behavior
@@ -46,3 +47,8 @@ Not counted:
 - the target group lookup before the first target
 - extra attempts of a retried request (the client records only the final response)
 - requests that end without a response
+
+Counted, and easy to overlook:
+
+- login and token refresh requests; with username and password authentication, the data-query client is new for each target and logs in each time
+- schema loading, because each target's generator clones the client and the clone loads the schema again

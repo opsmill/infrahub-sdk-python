@@ -93,17 +93,18 @@ A developer who runs generators from their own Python code, outside `infrahubctl
 
 ### Measurable Outcomes
 
-- **SC-001**: For a run against a test server, the HTTP request count on each target's line equals the number of requests the server received for that target, with no difference.
-- **SC-002**: The GraphQL request count on each line equals the number of GraphQL queries and mutations the server received for that target.
+- **SC-001**: In a run against a test server where no request is retried, the HTTP request count on each target's line equals the number of requests the server answered for that target, with no difference.
+- **SC-002**: In the same run, the GraphQL request count on each line equals the number of GraphQL queries and mutations the server answered for that target.
 - **SC-003**: A generator author can get per-target run time and request counts with one command option, without writing any counting code.
 - **SC-004**: A script can read the JSON output of two runs and match each line by target without parsing terminal text.
-- **SC-005**: With the options off, the existing generator command tests pass without changes.
+- **SC-005**: With the options off, the existing generator command tests pass with their assertions unchanged.
 
 ## Assumptions
 
 - Targets run one after another, as they do today, so each request belongs to the target that is running when the response arrives.
 - A GraphQL request is a request to the server's GraphQL endpoint, with or without a branch in the path.
-- The command keeps today's behavior of stopping at the first failed target. Continuing with the remaining targets after a failure is out of scope.
+- The command keeps today's behavior of stopping at the first failed target. Continuing with the remaining targets after a failure, which would help compare two generator versions across all targets, is out of scope and possible later work.
+- Requests the client makes to log in or refresh its token are counted, because they are requests the run made.
 - The JSON option writes to a file rather than to standard output, so terminal output from the generator cannot mix with the JSON lines.
 - Wall time is measured in seconds with millisecond precision.
 - The same options for `infrahubctl check` and `infrahubctl transform` are out of scope. The issue names them as possible later work.

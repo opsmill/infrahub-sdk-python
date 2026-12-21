@@ -35,7 +35,7 @@ Generator authors cannot view how many requests each target's run makes or how l
 | Principle | Result | How the plan meets it |
 |-----------|--------|-----------------------|
 | I. Async/sync parity | Pass | `CountingRecorder` is set on `Config`, which both clients use. Tests run it on both clients with `BothClients`. No client method is added. |
-| II. Backward compatibility | Pass | Additions only: a new class and optional keyword arguments with defaults. No guaranteed surface changes. |
+| II. Backward compatibility | Pass | Additions only: a new class and optional keyword arguments with defaults. No guaranteed surface changes. `infrahub_sdk.recorder` is a deep import, as for `JSONRecorder`, but the client guide documents `CountingRecorder`, so treat it as a surface to keep stable. |
 | III. Layered architecture | Pass | Counting rules live in the SDK (`recorder.py`). The CLI only times, prints through Rich and writes the file. No `print()`, and the client still comes from `initialize_client()`. |
 | IV. Type safety | Pass | All signatures typed. No new exception class: failures re-raise the original exception, and a file-open error is an `OSError` from the standard library, which `@catch_exception` reports. |
 | V. Test-first | Pass | Tasks write failing tests before the code, assert exact counts, and cover both clients. |
@@ -62,7 +62,7 @@ Post-design re-check: Pass. No violations, so Complexity Tracking is empty.
 
 | File | Update needed | Reason |
 |------|---------------|--------|
-| `dev/knowledge/request-recording.md` (new) | Yes | Records three facts this feature depends on that no file states: the client records only the final response of a retried request, `Config.clone()` shares the recorder, and `infrahubctl` commands query generator, check and transform data with a separate sync client. Reuse when the options are added to `check` and `transform`. |
+| `dev/knowledge/request-recording.md` (new) | Yes | Records facts this feature depends on that no file states: the client records only the final response of a retried request, `Config.clone()` shares the recorder, and `infrahubctl` commands query the data for generators, checks and transforms with a separate sync client (`execute_graphql_query`), and login and token refresh requests are recorded like any other request. Reuse when the options are added to `check` and `transform`. |
 | `infrahub_sdk/ctl/AGENTS.md` | No | The feature follows its existing command pattern. |
 | `tests/AGENTS.md`, `.agents/rules/*` | No | No new test pattern or rule. |
 | `docs/AGENTS.md` | No | The feature follows its existing patterns. |
@@ -101,6 +101,8 @@ tests/unit/
 ├── sdk/test_recorder.py         # new: CountingRecorder on both clients
 └── ctl/test_generator.py        # + timing tests; harness stubs accept the new arguments
 
+tests/integration/test_infrahub_client.py  # + one counting test in the existing class
+
 docs/docs/
 ├── infrahubctl/infrahubctl-generator.mdx   # regenerated
 └── python-sdk/guides/client.mdx            # + section on counting requests
@@ -110,6 +112,28 @@ changelog/1634.added.md                     # new
 ```
 
 **Structure Decision**: Single library project. The SDK change goes in the existing recorder module and the CLI change in the existing generator command, following `dev/knowledge/cli-architecture.md`.
+
+## Test approach
+
+**SDK counter** (`tests/unit/sdk/test_recorder.py`, new): `httpx_mock` and the `BothClients` fixture, parametrized over `standard` and `sync`. Cases as a dataclass with `name` first:
+
+- one GraphQL query: 1 HTTP, 1 GraphQL
+- one GraphQL query on a branch (`/graphql/<branch>`): 1 HTTP, 1 GraphQL
+- one schema load: HTTP equals the number of schema requests, 0 GraphQL
+- a request from `client.clone()`: counted by the same counter
+- `reset()`: both counts back to 0
+- a wrapped `JSONRecorder` with `INFRAHUB_RECORDER=json` settings: it still writes one file per response (FR-010)
+
+**CLI** (`tests/unit/ctl/test_generator.py`): extend the existing `CliHarness` so responses reach the recorder.
+
+- `StubClient` gets a real `Config(address="http://mock")`, so the command can wrap `client.config.custom_recorder`.
+- The stub `_execute_graphql_query` accepts `recorder` and, when it is given, records one response for `POST http://mock/graphql/<branch>`.
+- The stub `_initialize_client` keeps its signature.
+- `RecordingGenerator.run` records a fixed number of responses through `client.config.custom_recorder` of the `client` passed to its constructor, for example one schema GET and two GraphQL POSTs, and can be told to raise for a chosen member.
+- Responses are `httpx.Response(200, request=httpx.Request(method, url))`. No `unittest.mock`.
+- Tests assert exact counts per target, the text line, the JSON lines, the failed line before the original error (`pytest.raises(..., match=...)`), and no lines without the options. Rich settings come from `tests/conftest.py`.
+
+**Integration** (`tests/integration/test_infrahub_client.py`): add one test to the existing class that already holds the recorder test, so no new Infrahub instance starts. It runs one GraphQL query and one schema load against the real server and asserts the exact counts.
 
 ## Implementation phases
 
