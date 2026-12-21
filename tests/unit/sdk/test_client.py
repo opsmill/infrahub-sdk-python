@@ -6,6 +6,7 @@ import ssl
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
@@ -1049,3 +1050,33 @@ async def test_both_clients_raise_the_same_catalogued_exception(
     assert exc_info.value.code == case.code
     for attribute, value in case.expected_attributes.items():
         assert getattr(exc_info.value, attribute) == value
+
+
+@pytest.mark.parametrize("client_type", client_types)
+@pytest.mark.parametrize(("limit", "offset"), [(1, None), (None, 4), (2, 4)])
+async def test_method_filters_parallel_with_limit_or_offset_is_single_request(
+    httpx_mock: HTTPXMock,
+    clients: BothClients,
+    mock_schema_query_01: HTTPXMock,
+    client_type: str,
+    limit: int | None,
+    offset: int | None,
+) -> None:
+    page = json.loads(read_fixture("mock_query_location_page1.json", "batch"))
+    httpx_mock.add_response(method="POST", url="http://mock/graphql/main", json=page, is_reusable=True)
+
+    if client_type == "standard":
+        with patch.object(InfrahubClient, "count", new=AsyncMock(return_value=100)):
+            await clients.standard.filters(
+                kind="BuiltinLocation", parallel=True, populate_store=False, limit=limit, offset=offset
+            )
+    else:
+        with patch.object(InfrahubClientSync, "count", new=Mock(return_value=100)):
+            clients.sync.filters(
+                kind="BuiltinLocation", parallel=True, populate_store=False, limit=limit, offset=offset
+            )
+
+    payloads = [json.loads(request.content) for request in httpx_mock.get_requests() if request.method == "POST"]
+    assert len(payloads) == 1
+    assert payloads[0]["variables"]["offset"] == (offset or 0)
+    assert payloads[0]["variables"]["limit"] == (limit or clients.standard.pagination_size)
