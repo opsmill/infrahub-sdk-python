@@ -149,8 +149,9 @@ async def generator(
         debug=debug,
         list_available=list_available,
         variables=variables,
-        timings=timings,
-        timings_json=timings_json,
+        # Direct Python calls leave omitted options as Typer metadata.
+        timings=timings is True,
+        timings_json=timings_json if isinstance(timings_json, Path) else None,
     )
 
 

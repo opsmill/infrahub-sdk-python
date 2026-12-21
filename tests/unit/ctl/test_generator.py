@@ -17,6 +17,7 @@ from infrahub_sdk.client import InfrahubClient
 from infrahub_sdk.config import Config
 from infrahub_sdk.ctl import generator as generator_module
 from infrahub_sdk.ctl.cli import app
+from infrahub_sdk.ctl.cli_commands import generator
 from infrahub_sdk.node import InfrahubNode
 from infrahub_sdk.schema import AttributeSchemaAPI, NodeSchemaAPI
 from infrahub_sdk.schema.main import AttributeKind
@@ -508,3 +509,10 @@ async def test_timing_flush_and_close_errors_allow_remaining_targets(
     errors = capsys.readouterr().err
     assert "flush failed" in errors
     assert "close failed" in errors
+
+
+async def test_direct_command_call_defaults_to_no_timings(cli: CliHarness, console_output: StringIO) -> None:
+    await generator(generator_name="process_pending_rules", variables=["rule_id=12345"], list_available=False, path=".")
+
+    assert len(cli.runs) == 1
+    assert timing_lines(console_output) == []
