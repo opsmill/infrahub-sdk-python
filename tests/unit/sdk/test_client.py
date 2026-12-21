@@ -760,6 +760,31 @@ async def test_clone_keeps_request_context(clients: BothClients, client_type: st
     assert clone.request_context == RequestContext(account=ContextAccount(id="account-1"))
 
 
+@dataclass
+class CloneRelationshipInputCase:
+    name: str
+    answer: bool | None
+
+
+CLONE_RELATIONSHIP_INPUT_CASES = [
+    CloneRelationshipInputCase(name="server-not-asked-yet", answer=None),
+    CloneRelationshipInputCase(name="server-takes-lists", answer=False),
+    CloneRelationshipInputCase(name="server-takes-objects", answer=True),
+]
+
+
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in CLONE_RELATIONSHIP_INPUT_CASES])
+@pytest.mark.parametrize("client_type", client_types)
+async def test_clone_keeps_the_relationship_input_of_the_server(
+    clients: BothClients, client_type: str, case: CloneRelationshipInputCase
+) -> None:
+    client = getattr(clients, client_type)
+    client._relationship_input_object = case.answer
+
+    # The clone talks to the same server, so it does not ask again.
+    assert client.clone()._relationship_input_object is case.answer
+
+
 @pytest.mark.parametrize("client_type", client_types)
 async def test_clone_request_context_is_independent(clients: BothClients, client_type: str) -> None:
     """Changing the account of a cloned client does not change the account of the original client."""

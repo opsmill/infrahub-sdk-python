@@ -1589,6 +1589,7 @@ class InfrahubClient(BaseClient):
         """
         clone = InfrahubClient(config=self.config.clone(branch=branch))
         clone._request_context = self._request_context.model_copy(deep=True) if self._request_context else None
+        clone._relationship_input_object = self._relationship_input_object
         return clone
 
     async def execute_graphql(
@@ -2693,6 +2694,7 @@ class InfrahubClientSync(BaseClient):
         """
         clone = InfrahubClientSync(config=self.config.clone(branch=branch))
         clone._request_context = self._request_context.model_copy(deep=True) if self._request_context else None
+        clone._relationship_input_object = self._relationship_input_object
         return clone
 
     def execute_graphql(
