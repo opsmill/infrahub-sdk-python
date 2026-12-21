@@ -88,11 +88,12 @@ ATTRIBUTE_VALUE_KEYS = {"value", "from_pool"}
 def is_metadata_node_reference(value: Any) -> bool:
     """Return whether ``value`` is an owner or a source: a name, or a ``{"kind": ..., "hfid": ...}`` reference."""
     if isinstance(value, str):
-        return True
-    if not isinstance(value, dict) or set(value) != {"kind", "hfid"} or not isinstance(value["kind"], str):
+        return bool(value)
+    if not isinstance(value, dict) or set(value) != {"kind", "hfid"}:
         return False
     hfid = value["hfid"]
-    return isinstance(hfid, str) or (isinstance(hfid, list) and bool(hfid) and all(isinstance(p, str) for p in hfid))
+    parts = hfid if isinstance(hfid, list) else [hfid]
+    return bool(parts) and all(isinstance(part, str) and part for part in [value["kind"], *parts])
 
 
 def validate_metadata_nodes(value: Any, position: list[int | str], key: str) -> list[ObjectValidationError]:

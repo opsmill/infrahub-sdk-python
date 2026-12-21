@@ -1281,6 +1281,26 @@ OWNER_VALIDATION_CASES = [
         expected_errors=["1.serial: owners cannot be set on serial, which is read-only"],
     ),
     OwnerValidationCase(
+        name="empty-name-kind-and-hfid",
+        kind="TestingServer",
+        data={
+            "name": "srv",
+            "node_metadata": {
+                "owners": [
+                    "",
+                    {"kind": "", "hfid": "jdoe"},
+                    {"kind": "CoreAccount", "hfid": ""},
+                    {"kind": "CoreAccount", "hfid": ["jdoe", ""]},
+                    {"kind": "CoreAccount", "hfid": "jdoe"},
+                ]
+            },
+        },
+        expected_errors=[
+            f"1.node_metadata.owners.{idx}: an owner or a source must be a name or a dict with only kind and hfid"
+            for idx in (1, 2, 3, 4)
+        ],
+    ),
+    OwnerValidationCase(
         name="valid-owners-next-to-from-pool",
         kind="TestingServer",
         data={"name": "srv", "description": {"from_pool": {"id": "pool-1"}, "owners": ["net"]}},
