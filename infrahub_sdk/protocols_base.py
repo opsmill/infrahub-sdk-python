@@ -395,6 +395,9 @@ class CoreNode(CoreNodeBase):
 
     async def remove_relationships(self, relation_to_update: str, related_nodes: list[str]) -> None: ...
 
+    async def extract(self, params: dict[str, str]) -> dict[str, Any]:
+        raise NotImplementedError
+
 
 class CoreNodeSync(CoreNodeBase):
     @overload
@@ -556,3 +559,6 @@ class CoreNodeSync(CoreNodeBase):
     def add_relationships(self, relation_to_update: str, related_nodes: list[str]) -> None: ...
 
     def remove_relationships(self, relation_to_update: str, related_nodes: list[str]) -> None: ...
+
+    def extract(self, params: dict[str, str]) -> dict[str, Any]:
+        raise NotImplementedError
