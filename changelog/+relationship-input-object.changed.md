@@ -1,1 +1,1 @@
-The client now sends a GraphQL introspection query before the first mutation that sets a relationship, and sends each relationship as an object with its peers and owners when the Infrahub server takes that form.
+The client now sends one GraphQL introspection query before the first mutation that sets a relationship, to find which relationship input the Infrahub server takes, and does not send the mutation when the server refuses that query.
