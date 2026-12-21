@@ -141,6 +141,49 @@ def has_field_metadata(schema: MainSchemaTypesAPI, name: str, value: Any) -> boo
     return name in schema.attribute_names and ("value" in value or schema.get_attribute(name).kind != "JSON")
 
 
+def has_misplaced_sources(schema: MainSchemaTypesAPI, name: str, value: Any) -> bool:
+    """Return whether a field gives `sources` without a value or peers, on a kind that takes no sources on a field."""
+    if gives_owners_to_nodes(schema) or not isinstance(value, dict) or SOURCES_KEY not in value:
+        return False
+    if not set(value) <= {OWNERS_KEY, SOURCES_KEY}:
+        return False
+    if name in schema.relationship_names:
+        return True
+    # A dict without `value` is the value of a JSON attribute, so `sources` is a key of that value.
+    return name in schema.attribute_names and schema.get_attribute(name).kind != "JSON"
+
+
+def validate_field_metadata(
+    schema: MainSchemaTypesAPI, name: str, value: Any, position: list[int | str]
+) -> tuple[list[ObjectValidationError], bool]:
+    """Check the owners and the sources of a field.
+
+    Returns:
+        The errors, and whether the field needs no other check: it gives only owners or sources, or is refused.
+
+    """
+    if has_misplaced_sources(schema=schema, name=name, value=value):
+        message = f"{SOURCES_KEY} is valid only on a profile or an object template"
+        return [ObjectValidationError(position=position, message=message)], True
+    if not has_field_metadata(schema=schema, name=name, value=value):
+        return [], False
+
+    errors: list[ObjectValidationError] = []
+    given = sorted(field_metadata_keys(schema) & set(value))
+    for given_key in given:
+        errors.extend(validate_metadata_nodes(value[given_key], position=[*position, given_key], key=given_key))
+    other_keys = set(value) - set(given)
+    if name in schema.relationship_names:
+        if other_keys:
+            message = f"{' and '.join(given)} cannot be next to the peers of a relationship"
+            errors.append(ObjectValidationError(position=position, message=message))
+        return errors, True
+    if other_keys and not other_keys & ATTRIBUTE_VALUE_KEYS:
+        message = f"{' and '.join(given)} next to {', '.join(sorted(other_keys))} needs value or from_pool"
+        errors.append(ObjectValidationError(position=position, message=message))
+    return errors, False
+
+
 def split_field_metadata(
     schema: MainSchemaTypesAPI, data: dict[str, Any]
 ) -> tuple[dict[str, Any], dict[str, list[dict[str, Any]] | None], dict[str, list[dict[str, Any]] | None]]:
@@ -471,21 +514,12 @@ class InfrahubObjectFileData(BaseModel):
             if key == NODE_METADATA_KEY:
                 continue
 
-            if has_field_metadata(schema=schema, name=key, value=value):
-                given = sorted(field_metadata_keys(schema) & set(value))
-                for given_key in given:
-                    errors.extend(
-                        validate_metadata_nodes(value[given_key], position=[*position, key, given_key], key=given_key)
-                    )
-                if key in schema.relationship_names:
-                    if set(value) != set(given):
-                        message = f"{' and '.join(given)} cannot be next to the peers of a relationship"
-                        errors.append(ObjectValidationError(position=[*position, key], message=message))
-                    continue
-                other_keys = set(value) - set(given)
-                if other_keys and not other_keys & ATTRIBUTE_VALUE_KEYS:
-                    message = f"{' and '.join(given)} next to {', '.join(sorted(other_keys))} needs value or from_pool"
-                    errors.append(ObjectValidationError(position=[*position, key], message=message))
+            metadata_errors, is_metadata_only = validate_field_metadata(
+                schema=schema, name=key, value=value, position=[*position, key]
+            )
+            errors.extend(metadata_errors)
+            if is_metadata_only:
+                continue
 
             if key not in schema.attribute_names and key not in schema.relationship_names:
                 errors.append(

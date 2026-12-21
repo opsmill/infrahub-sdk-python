@@ -290,7 +290,7 @@ The owners and the sources of a field follow these rules:
 - On an attribute, put `owners` next to `value` or `from_pool`. For an attribute with `owners` alone, the SDK sends only the owners. `infrahubctl object validate` refuses `owners` next to another key, such as `is_protected`, without `value` or `from_pool`.
 - On a relationship, put `owners` alone. The SDK refuses `owners` next to the peers of a relationship.
 - On a JSON attribute, put `owners` or `sources` next to `value`. Without `value`, the dict is the value of the attribute.
-- `sources` on an attribute is read only on a profile or an object template. On other kinds, `infrahubctl object load` does not send it.
+- `sources` on an attribute or a relationship is valid only on a profile or an object template. On other kinds, `infrahubctl object load` does not send `sources` given next to `value`, and `infrahubctl object validate` refuses `sources` given without `value` or peers.
 
 #### Owners and sources given by profiles and object templates
 
@@ -327,6 +327,7 @@ spec:
 
 - A key under `node_metadata` other than `owners`, `sources`, `target_owners` and `target_sources`.
 - `target_owners` or `target_sources` on a kind that is not a profile or an object template.
+- `sources` on an attribute without `value`, or on a relationship without peers, on a kind that is not a profile or an object template.
 - A value of `owners`, `sources`, `target_owners` or `target_sources` that is not a list or `null`.
 - An owner or a source that is not a name or a `{kind, hfid}` reference.
 - `owners` next to the peers of a relationship, and on a profile or an object template, `sources` next to the peers of a relationship.

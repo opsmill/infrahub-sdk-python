@@ -1240,6 +1240,24 @@ OWNER_VALIDATION_CASES = [
         expected_errors=["1.rack: owners cannot be next to the peers of a relationship"],
     ),
     OwnerValidationCase(
+        name="sources-alone-on-an-attribute-of-a-node",
+        kind="TestingServer",
+        data={"name": "srv", "description": {"sources": ["cmdb"]}},
+        expected_errors=["1.description: sources is valid only on a profile or an object template"],
+    ),
+    OwnerValidationCase(
+        name="owners-and-sources-on-a-relationship-of-a-node",
+        kind="TestingServer",
+        data={"name": "srv", "rack": {"owners": [], "sources": []}},
+        expected_errors=["1.rack: sources is valid only on a profile or an object template"],
+    ),
+    OwnerValidationCase(
+        name="valid-sources-key-in-the-value-of-a-json-attribute",
+        kind="TestingServer",
+        data={"name": "srv", "config": {"sources": ["cmdb"]}},
+        expected_errors=[],
+    ),
+    OwnerValidationCase(
         name="valid-owners-next-to-from-pool",
         kind="TestingServer",
         data={"name": "srv", "description": {"from_pool": {"id": "pool-1"}, "owners": ["net"]}},
