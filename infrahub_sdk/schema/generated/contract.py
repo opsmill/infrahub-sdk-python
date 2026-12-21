@@ -20,7 +20,6 @@ READ_ONLY_FIELDS: dict[str, frozenset[str]] = {
     "ComputedAttributeJinja2Write": frozenset({"id", "state", "transform"}),
     "ComputedAttributeTransformPythonWrite": frozenset({"id", "jinja2_template", "state"}),
     "ComputedAttributeUserWrite": frozenset({"id", "jinja2_template", "state", "transform"}),
-    "ContainerSchemaWrite": frozenset({"id", "inherited"}),
     "DropdownChoiceWrite": frozenset({"id"}),
     "GenericAttributeWrite": frozenset({"inherited"}),
     "GenericSchemaWrite": frozenset({"hash", "kind", "used_by"}),
@@ -36,6 +35,7 @@ READ_ONLY_FIELDS: dict[str, frozenset[str]] = {
     "NumberPoolRangeWrite": frozenset({"id", "state"}),
     "RelationshipSchemaWrite": frozenset({"hierarchical", "inherited"}),
     "SchemaExtensionWrite": frozenset({"id", "state"}),
+    "SectionSchemaWrite": frozenset({"builtin", "id", "inherited"}),
     "TextAttributeParametersWrite": frozenset({"id", "state"}),
     "TextAttributeWrite": frozenset({"inherited"}),
 }

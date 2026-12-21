@@ -135,10 +135,10 @@ def test_valid_payload_passes() -> None:
     result.raise_for_status()
 
 
-def test_valid_payload_with_containers_passes() -> None:
+def test_valid_payload_with_sections_passes() -> None:
     schema = _valid_schema()
     node = schema["nodes"][0]
-    node["containers"] = [
+    node["sections"] = [
         {
             "name": "inventory",
             "label": "Inventory",
@@ -148,14 +148,26 @@ def test_valid_payload_with_containers_passes() -> None:
         },
         {"name": "monitoring", "label": "Monitoring", "collapsed": True},
     ]
-    node["attributes"][0]["container"] = "inventory"
-    node["relationships"][0]["container"] = "monitoring"
+    node["attributes"][0]["section"] = "inventory"
+    node["relationships"][0]["section"] = "monitoring"
 
     result = validate_schema(schema=schema)
 
     assert result.valid is True, result.messages
     assert result.errors == []
     assert result.warnings == []
+
+
+def test_builtin_flag_of_a_section_is_reported_as_read_only() -> None:
+    schema = _valid_schema()
+    schema["nodes"][0]["sections"] = [{"name": "inventory", "label": "Inventory", "builtin": True}]
+    schema["nodes"][0]["attributes"][0]["section"] = "details"
+
+    result = validate_schema(schema=schema)
+
+    assert result.valid is True, result.messages
+    assert result.errors == []
+    assert [warning.field for warning in result.warnings] == ["nodes[0].sections[0].builtin"]
 
 
 def test_valid_payload_with_extensions_block_passes() -> None:
@@ -547,9 +559,9 @@ class OutOfEnumCase:
     name: str
     schema: dict
     # Exact dotted path expected among the reported error fields. For a discriminated union the
-    # unknown discriminator is reported against the container (attribute), not a leaf field.
+    # unknown discriminator is reported against the section (attribute), not a leaf field.
     expected_field: str
-    # Exact value reported as received. For a discriminated union this is the whole container.
+    # Exact value reported as received. For a discriminated union this is the whole section.
     expected_input: object
     # Start of the reported reason. For a literal enum it is the whole reason. For a discriminated
     # union pydantic then lists every accepted tag in the union's order, which is not pinned here.

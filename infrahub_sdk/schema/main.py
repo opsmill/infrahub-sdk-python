@@ -21,21 +21,21 @@ from .generated.read import (
     AttributeSchemaBaseRead,
     BaseNodeSchemaRead,
     ComputedAttributeRead,  # noqa: F401  (re-exported here to resolve the inherited forward reference)
-    ContainerSchemaRead,
     GenericSchemaRead,
     NodeSchemaRead,
     ProfileSchemaRead,
     RelationshipSchemaRead,
+    SectionSchemaRead,
     TemplateSchemaRead,
 )
 from .generated.write import (
     AttributeSchemaBaseWrite,
     ComputedAttributeWrite,  # noqa: F401  (re-exported here to resolve the inherited forward reference)
-    ContainerSchemaWrite,
     GenericSchemaWrite,
     NodeSchemaWrite,
     RelationshipSchemaWrite,
     SchemaExtensionWrite,
+    SectionSchemaWrite,
 )
 
 if TYPE_CHECKING:
@@ -55,8 +55,6 @@ __all__ = [
     "BranchSchema",
     "BranchSupportType",
     "ComputedAttributeKind",
-    "ContainerSchemaRead",
-    "ContainerSchemaWrite",
     "GenericSchema",
     "GenericSchemaAPI",
     "NodeSchema",
@@ -72,6 +70,8 @@ __all__ = [
     "SchemaRoot",
     "SchemaRootAPI",
     "SchemaState",
+    "SectionSchemaRead",
+    "SectionSchemaWrite",
     "TemplateSchemaAPI",
 ]
 

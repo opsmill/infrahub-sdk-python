@@ -149,7 +149,7 @@ class ElementMigrateEntryWrite(BaseModel):
     )
 
 
-class ContainerSchemaWrite(BaseModel):
+class SectionSchemaWrite(BaseModel):
     model_config = ConfigDict(extra="ignore", use_enum_values=True)
     name: str = Field(
         ...,
@@ -168,7 +168,7 @@ class ContainerSchemaWrite(BaseModel):
     )
     order_weight: int | None = Field(
         default=None,
-        description="Position of the section among the sections of the node, lowest first. A negative weight places the section above Details.",
+        description="Position of the section among the sections of the node, lowest first. A weight below 1 places the section before Details.",
     )
     collapsible: bool = Field(
         default=True,
@@ -180,7 +180,7 @@ class ContainerSchemaWrite(BaseModel):
     )
     state: SchemaState = Field(
         default=SchemaState.PRESENT,
-        description="Expected state of the container after loading the schema",
+        description="Expected state of the section after loading the schema",
     )
 
 
@@ -312,9 +312,9 @@ class AttributeSchemaBaseWrite(BaseModel):
         default=SchemaAttributeDisplay.DEFAULT,
         description="Controls where the attribute is displayed. 'default' shows in the main view, 'extra' shows in an expanded/secondary section.",
     )
-    container: str | None = Field(
-        default=None,
-        description="Section that shows this attribute: a name from the node's 'containers'. Unset, it shows in the main section.",
+    section: str = Field(
+        default="details",
+        description="Section that shows this attribute: a name from the node's 'sections', or 'details', the default.",
     )
     migrate: list[ElementMigrateEntryWrite] | None = Field(
         default=None,
@@ -511,9 +511,9 @@ class RelationshipSchemaWrite(BaseModel):
         default=SchemaAttributeDisplay.DEFAULT,
         description="Controls where the relationship is displayed. 'default' shows in the main view, 'extra' shows in an expanded/secondary section.",
     )
-    container: str | None = Field(
-        default=None,
-        description="Section that shows this relationship: a name from the node's 'containers'. Unset, it shows in the main section.",
+    section: str = Field(
+        default="details",
+        description="Section that shows this relationship: a name from the node's 'sections', or 'details', the default.",
     )
     migrate: list[ElementMigrateEntryWrite] | None = Field(
         default=None,
@@ -588,9 +588,9 @@ class BaseNodeSchemaWrite(BaseModel):
         default=None,
         description="List of entries to order results by. Supports attributes, relationship attributes, and node_metadata with __asc/__desc.",
     )
-    containers: list[ContainerSchemaWrite] = Field(
+    sections: list[SectionSchemaWrite] = Field(
         default_factory=list,
-        description="Named sections that group the attributes and relationships of this node in the UI; a field joins one through 'container'.",
+        description="Named sections that group the attributes and relationships of this node in the UI; a field joins one through 'section'.",
     )
     uniqueness_constraints: list[list[str]] | None = Field(
         default=None,

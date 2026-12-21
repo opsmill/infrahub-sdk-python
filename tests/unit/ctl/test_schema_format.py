@@ -24,11 +24,11 @@ nodes:
   - generate_profile: false
     relationships:
       - peer: BuiltinTag
-        container: inventory
+        section: inventory
         name: tags
     attributes:
       - order_weight: 1500
-        container: inventory
+        section: inventory
         optional: true
         name: status
         kind: Dropdown
@@ -37,7 +37,7 @@ nodes:
             name: active
             label: Active
     namespace: Dcim
-    containers:
+    sections:
       - state: present
         collapsed: true
         collapsible: true
@@ -83,7 +83,7 @@ def test_node_key_order_is_canonical() -> None:
         "description",
         "label",
         "uniqueness_constraints",
-        "containers",
+        "sections",
         "generate_profile",
         "attributes",
         "relationships",
@@ -111,17 +111,17 @@ def test_attribute_relationship_and_choice_inner_order() -> None:
     text = format_schema_text(NODE_DOC)
 
     attr_keys = _keys_of(text, ["nodes", 0, "attributes", 0])
-    assert attr_keys == ["name", "kind", "choices", "optional", "container", "order_weight"]
+    assert attr_keys == ["name", "kind", "choices", "optional", "section", "order_weight"]
     assert attr_keys[-1] == "order_weight"
 
     assert _keys_of(text, ["nodes", 0, "attributes", 0, "choices", 0]) == ["name", "label", "color"]
-    assert _keys_of(text, ["nodes", 0, "relationships", 0]) == ["name", "peer", "container"]
+    assert _keys_of(text, ["nodes", 0, "relationships", 0]) == ["name", "peer", "section"]
 
 
-def test_container_item_key_order_is_canonical() -> None:
+def test_section_item_key_order_is_canonical() -> None:
     text = format_schema_text(NODE_DOC)
 
-    assert _keys_of(text, ["nodes", 0, "containers", 0]) == [
+    assert _keys_of(text, ["nodes", 0, "sections", 0]) == [
         "name",
         "label",
         "description",
@@ -130,7 +130,7 @@ def test_container_item_key_order_is_canonical() -> None:
         "collapsed",
         "state",
     ]
-    assert _keys_of(text, ["nodes", 0, "containers", 1]) == ["name", "label"]
+    assert _keys_of(text, ["nodes", 0, "sections", 1]) == ["name", "label"]
 
 
 def test_choice_state_follows_the_known_keys() -> None:
