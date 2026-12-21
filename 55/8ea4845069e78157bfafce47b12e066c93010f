@@ -1,0 +1,27 @@
+changelog/+object-file-given-sources.added.md
+  s_e29b07241619ed::t_4ae9378ac31be6 1
+changelog/+object-file-field-owners.added.md
+  s_e29b07241619ed::t_4ae9378ac31be6 1
+changelog/+object-file-owners.added.md
+  s_e29b07241619ed::t_4ae9378ac31be6 1
+changelog/+object-file-given-owners.added.md
+  s_e29b07241619ed::t_4ae9378ac31be6 1
+changelog/+relationship-input-object.changed.md
+  s_e29b07241619ed::t_4ae9378ac31be6 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "558ea4845069e78157bfafce47b12e066c93010f",
+  "prompts": {},
+  "sessions": {
+    "s_e29b07241619ed": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e145957f-4444-4f92-9dbe-0eac1f93cc45",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    }
+  }
+}
