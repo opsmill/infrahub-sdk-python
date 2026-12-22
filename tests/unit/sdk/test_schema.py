@@ -1,4 +1,5 @@
 import inspect
+import json
 import re
 from collections.abc import Generator
 from dataclasses import dataclass
@@ -6,13 +7,15 @@ from io import StringIO
 from unittest import mock
 from unittest.mock import MagicMock
 
+import httpx
 import pytest
 from pytest_httpx import HTTPXMock
 from rich.console import Console
 
 from infrahub_sdk import Config, InfrahubClient, InfrahubClientSync
 from infrahub_sdk.ctl.schema import display_schema_load_errors, valid_error_path
-from infrahub_sdk.exceptions import SchemaNotFoundError, ValidationError
+from infrahub_sdk.ctl.utils import get_fixtures_dir
+from infrahub_sdk.exceptions import SchemaNotFoundError, ValidationError, VersionNotSupportedError
 from infrahub_sdk.protocols import BuiltinIPAddress, BuiltinIPAddressSync, BuiltinTag, BuiltinTagSync
 from infrahub_sdk.schema import (
     BranchSchema,
@@ -20,8 +23,11 @@ from infrahub_sdk.schema import (
     InfrahubSchemaBase,
     InfrahubSchemaSync,
     NodeSchemaAPI,
+    SchemaDiff,
     SchemaLoadResponse,
+    SchemaStageResponse,
     SchemaWarning,
+    SchemaWarningKind,
     SchemaWarningType,
     validate_schema,
 )
@@ -612,6 +618,121 @@ async def test_schema_load_sends_force_only_when_true(
 
     assert response.schema_updated
     assert str(httpx_mock.get_requests()[0].url) == case.expected_url
+
+
+STAGE_URL = "http://mock/api/schema/stage?branch=main"
+STAGE_SCHEMA = json.loads((get_fixtures_dir() / "models" / "valid_model_01.json").read_text(encoding="utf-8"))
+
+
+@dataclass
+class SchemaStageBranchCase:
+    name: str
+    branch: str | None
+    expected_branch: str
+
+
+SCHEMA_STAGE_BRANCH_CASES: list[SchemaStageBranchCase] = [
+    SchemaStageBranchCase(name="default-branch", branch=None, expected_branch="main"),
+    SchemaStageBranchCase(name="reserved-url-characters", branch="feature/a&b", expected_branch="feature/a&b"),
+]
+
+
+@pytest.mark.parametrize("client_type", client_types)
+@pytest.mark.parametrize("case", [pytest.param(case, id=case.name) for case in SCHEMA_STAGE_BRANCH_CASES])
+async def test_schema_stage(
+    clients: BothClients, client_type: str, case: SchemaStageBranchCase, httpx_mock: HTTPXMock
+) -> None:
+    httpx_mock.add_response(
+        method="POST",
+        status_code=202,
+        json={
+            "schema_change_id": "change-1",
+            "task_id": "task-1",
+            "diff": {
+                "added": {},
+                "changed": {
+                    "InfraDevice": {"added": {}, "changed": {"attributes": None}, "removed": {}},
+                },
+                "removed": {"InfraRack": None},
+            },
+            "warnings": [{"type": "renamed", "kinds": [{"kind": "InfraDevice"}], "message": "Renamed"}],
+        },
+    )
+
+    if client_type == "standard":
+        response = await clients.standard.schema.stage(schemas=[STAGE_SCHEMA], branch=case.branch)
+    else:
+        response = clients.sync.schema.stage(schemas=[STAGE_SCHEMA], branch=case.branch)
+
+    assert response == SchemaStageResponse(
+        schema_change_id="change-1",
+        task_id="task-1",
+        diff=SchemaDiff(
+            changed={"InfraDevice": SchemaDiff(changed={"attributes": None})},
+            removed={"InfraRack": None},
+        ),
+        warnings=[
+            SchemaWarning(
+                type=SchemaWarningType.RENAMED, kinds=[SchemaWarningKind(kind="InfraDevice")], message="Renamed"
+            )
+        ],
+    )
+    assert response.is_schema_staged
+    [request] = httpx_mock.get_requests()
+    assert request.url.path == "/api/schema/stage"
+    assert dict(request.url.params) == {"branch": case.expected_branch}
+    assert json.loads(request.content) == {"schemas": [STAGE_SCHEMA]}
+
+
+async def test_schema_stage_without_change(clients: BothClients, httpx_mock: HTTPXMock) -> None:
+    httpx_mock.add_response(
+        method="POST",
+        url=STAGE_URL,
+        status_code=202,
+        json={
+            "schema_change_id": None,
+            "task_id": None,
+            "diff": {"added": {}, "changed": {}, "removed": {}},
+            "warnings": [],
+        },
+    )
+
+    response = await clients.standard.schema.stage(schemas=[STAGE_SCHEMA])
+
+    assert response == SchemaStageResponse()
+    assert not response.is_schema_staged
+
+
+@pytest.mark.parametrize("status_code", [400, 401, 403, 422])
+async def test_schema_stage_returns_the_errors_of_a_refusal(
+    clients: BothClients, status_code: int, httpx_mock: HTTPXMock
+) -> None:
+    body = {"data": None, "errors": [{"message": "Refused", "extensions": {"code": status_code}}]}
+    httpx_mock.add_response(method="POST", url=STAGE_URL, status_code=status_code, json=body)
+
+    response = await clients.standard.schema.stage(schemas=[STAGE_SCHEMA])
+
+    assert response == SchemaStageResponse(errors=body)
+    assert not response.is_schema_staged
+
+
+async def test_schema_stage_names_the_required_infrahub_version(clients: BothClients, httpx_mock: HTTPXMock) -> None:
+    httpx_mock.add_response(method="POST", url=STAGE_URL, status_code=405, json={"detail": "Method Not Allowed"})
+
+    with pytest.raises(
+        VersionNotSupportedError, match=r"^Staging a schema change requires Infrahub 1\.13\.0 or later\.$"
+    ):
+        await clients.standard.schema.stage(schemas=[STAGE_SCHEMA])
+
+
+async def test_schema_stage_raises_on_a_server_error(clients: BothClients, httpx_mock: HTTPXMock) -> None:
+    httpx_mock.add_response(method="POST", url=STAGE_URL, status_code=503, json={"errors": [{"message": "Failed"}]})
+
+    with pytest.raises(
+        httpx.HTTPStatusError,
+        match=r"^Server error '503 Service Unavailable' for url 'http://mock/api/schema/stage\?branch=main'",
+    ):
+        await clients.standard.schema.stage(schemas=[STAGE_SCHEMA])
 
 
 def test_validate_schema_accepts_infrahub_version() -> None:
