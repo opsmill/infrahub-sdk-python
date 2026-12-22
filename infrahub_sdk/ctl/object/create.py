@@ -10,13 +10,15 @@ from pathlib import Path
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 
 from infrahub_sdk.ctl.client import initialize_client
 from infrahub_sdk.ctl.object.inline_peers import raise_if_set_names_inline_peers_by_reference
 from infrahub_sdk.ctl.object.utils import prepare_relationship_data
 from infrahub_sdk.ctl.parameters import CONFIG_PARAM
 from infrahub_sdk.ctl.parsers import parse_set_args, validate_set_fields
-from infrahub_sdk.ctl.utils import catch_exception
+from infrahub_sdk.ctl.utils import catch_exception, load_yamlfile_from_disk_and_exit
+from infrahub_sdk.exceptions import ValidationError
 from infrahub_sdk.spec.object import ObjectFile
 
 console = Console()
@@ -52,7 +54,16 @@ async def create_command(
     client = initialize_client(branch=branch)
 
     if file:
-        files = ObjectFile.load_from_disk(paths=[file])
+        # Load each file's data before reading its spec; without this the lazy
+        # ``ObjectFile.spec`` property raises ``_data hasn't been initialized yet``.
+        # Report a readable error instead of a traceback when the file is invalid.
+        try:
+            files = load_yamlfile_from_disk_and_exit(paths=[file], file_type=ObjectFile, console=console)
+            for obj_file in files:
+                obj_file.validate_content()
+        except (ValidationError, ValueError) as exc:
+            console.print(f"[red]Error: {escape(str(exc))}")
+            raise typer.Exit(code=1) from exc
 
         # Validate all files before processing any to avoid partial application
         for obj_file in files:

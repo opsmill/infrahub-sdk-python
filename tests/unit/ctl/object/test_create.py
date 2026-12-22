@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import textwrap
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -116,6 +118,7 @@ def test_create_with_file_multiple_files() -> None:
 
     def make_obj_file(kind: str, count: int) -> MagicMock:
         obj = MagicMock()
+        obj.location = Path("multi.yml")
         obj.spec.data = [{"name": f"item-{i}"} for i in range(count)]
         obj.spec.kind = kind
         obj.validate_format = AsyncMock()
@@ -218,3 +221,139 @@ def test_create_malformed_set_arg(bad_arg: str) -> None:
         result = runner.invoke(app, ["object", "create", "InfraDevice", "--set", bad_arg])
 
     assert result.exit_code != 0
+
+
+# Regression tests for issue #1398 — see github.com/opsmill/infrahub-sdk-python/issues/1398.
+#
+# These use a real ObjectFile (not a MagicMock), because the bug lives in the
+# `_data`-initialization property of ObjectFile and a bare MagicMock bypasses it.
+
+
+def _write_tags_yaml(tmp_path: Path, kind: str = "BuiltinTag") -> str:
+    path = tmp_path / "tags.yml"
+    path.write_text(
+        textwrap.dedent(
+            f"""\
+            ---
+            apiVersion: infrahub.app/v1
+            kind: Object
+            spec:
+              kind: {kind}
+              data:
+                - name: alpha
+                - name: beta
+            """
+        )
+    )
+    return str(path)
+
+
+def test_create_with_real_file_validates_content_before_spec(tmp_path: Path) -> None:
+    """A valid ``--file`` call must not crash with ``_data hasn't been initialized yet``.
+
+    Regression for https://github.com/opsmill/infrahub-sdk-python/issues/1398.
+    """
+    file_path = _write_tags_yaml(tmp_path, kind="BuiltinTag")
+
+    async def _noop_validate_format(self: object, client: object, branch: str | None = None) -> None:
+        return None
+
+    async def _noop_process(self: object, client: object, branch: str | None = None) -> None:
+        return None
+
+    mock_client = MagicMock()
+
+    with (
+        patch("infrahub_sdk.ctl.object.create.initialize_client", return_value=mock_client),
+        patch("infrahub_sdk.spec.object.ObjectFile.validate_format", _noop_validate_format),
+        patch("infrahub_sdk.spec.object.ObjectFile.process", _noop_process),
+    ):
+        result = runner.invoke(app, ["object", "create", "BuiltinTag", "--file", file_path])
+
+    assert "_data hasn't been initialized yet" not in result.stdout, result.stdout
+    assert result.exit_code == 0, result.stdout
+    assert "Saved 2 objects of kind BuiltinTag" in result.stdout
+
+
+def test_create_with_real_file_kind_mismatch_reaches_mismatch_check(tmp_path: Path) -> None:
+    """Report kind mismatch instead of the ``_data`` traceback.
+
+    A real file whose ``spec.kind`` differs from the positional argument must
+    print the mismatch error, not crash in ``obj_file.spec``. Regression for
+    https://github.com/opsmill/infrahub-sdk-python/issues/1398.
+    """
+    file_path = _write_tags_yaml(tmp_path, kind="BuiltinTag")
+
+    mock_client = MagicMock()
+
+    with patch("infrahub_sdk.ctl.object.create.initialize_client", return_value=mock_client):
+        result = runner.invoke(app, ["object", "create", "InfraDevice", "--file", file_path])
+
+    assert result.exit_code != 0, result.stdout
+    assert "_data hasn't been initialized yet" not in result.stdout, result.stdout
+    assert "does not match positional kind 'InfraDevice'" in result.stdout
+
+
+def test_create_with_real_file_invalid_object_file_handles_cleanly(tmp_path: Path) -> None:
+    """An invalid object file must exit cleanly, with no unhandled traceback.
+
+    Regression for https://github.com/opsmill/infrahub-sdk-python/issues/1398.
+    """
+    file_path = tmp_path / "bad.yml"
+    # Missing required ``kind`` field triggers ValidationError during validate_content().
+    file_path.write_text(
+        textwrap.dedent(
+            """\
+            ---
+            apiVersion: infrahub.app/v1
+            spec:
+              kind: BuiltinTag
+              data:
+                - name: alpha
+            """
+        )
+    )
+
+    mock_client = MagicMock()
+
+    with patch("infrahub_sdk.ctl.object.create.initialize_client", return_value=mock_client):
+        result = runner.invoke(app, ["object", "create", "BuiltinTag", "--file", str(file_path)])
+
+    assert result.exit_code != 0, result.stdout
+    assert "Traceback" not in result.stdout, result.stdout
+    assert "Error:" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        pytest.param("", "Invalid YAML/JSON file", id="empty"),
+        pytest.param("kind: [Object\n", "Invalid YAML/JSON file", id="malformed"),
+        pytest.param("- name: alpha\n", "Input should be a valid dictionary", id="not-a-mapping"),
+    ],
+)
+def test_create_with_unloadable_file_reports_readable_error(tmp_path: Path, content: str, expected: str) -> None:
+    """A file with no usable content must name the problem instead of printing a traceback."""
+    file_path = tmp_path / "bad.yml"
+    file_path.write_text(content)
+
+    with patch("infrahub_sdk.ctl.object.create.initialize_client", return_value=MagicMock()):
+        result = runner.invoke(app, ["object", "create", "BuiltinTag", "--file", str(file_path)])
+
+    assert result.exit_code == 1, result.stdout
+    assert "Traceback" not in result.stdout, result.stdout
+    assert expected in result.stdout
+
+
+@pytest.mark.parametrize("value", ["[prod]", "[/bold]"])
+def test_create_with_invalid_file_prints_bracketed_value_verbatim(tmp_path: Path, value: str) -> None:
+    """Rich must not drop ``[prod]`` as a style tag, nor fail on ``[/bold]`` as an unmatched closing tag."""
+    file_path = tmp_path / "bad.yml"
+    file_path.write_text(f'apiVersion: infrahub.app/v1\nkind: "{value}"\nspec: {{}}\n')
+
+    with patch("infrahub_sdk.ctl.object.create.initialize_client", return_value=MagicMock()):
+        result = runner.invoke(app, ["object", "create", "BuiltinTag", "--file", str(file_path)])
+
+    assert result.exit_code == 1, result.stdout
+    assert "Traceback" not in result.stdout, result.stdout
+    assert f"'{value}'" in result.stdout
