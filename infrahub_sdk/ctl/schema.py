@@ -7,7 +7,7 @@ import time
 from datetime import UTC, datetime
 from enum import Enum
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import typer
 import yaml
@@ -31,6 +31,7 @@ from ..queries import SCHEMA_HASH_SYNC_STATUS
 from ..schema import (
     NodeSchemaAPI,
     SchemaExportMode,
+    SchemaStageResponse,
     SchemaWarning,
     SchemaWarningType,
     split_by_namespace,
@@ -47,6 +48,9 @@ from .schema_format import (
     is_schema_document,
 )
 from .utils import load_yamlfile_from_disk_and_exit
+
+if TYPE_CHECKING:
+    from ..client import InfrahubClient
 
 SchemaContainer = Literal["nodes", "generics", "relationships"]
 
@@ -109,10 +113,13 @@ def validate_schema_content_and_exit(schemas: list[SchemaFile]) -> None:
 
 
 def display_schema_load_errors(
-    response: dict[str, Any], schemas_data: list[SchemaFile], output: Console | None = None
+    response: dict[str, Any],
+    schemas_data: list[SchemaFile],
+    output: Console | None = None,
+    action: Literal["load", "stage"] = "load",
 ) -> None:
     out = output or console
-    out.print("[red]Unable to load the schema:")
+    out.print(f"[red]Unable to {action} the schema:")
     if "detail" not in response:
         handle_non_detail_errors(response=response, output=out)
         return
@@ -240,15 +247,31 @@ async def load(
     branch: str = typer.Option(None, help="Branch on which to load the schema."),
     wait: int = typer.Option(0, help="Time in seconds to wait until the schema has converged across all workers"),
     force: bool = typer.Option(False, help="Load the schema even when a schema change is staged on the branch."),
+    do_stage: bool = typer.Option(
+        False,
+        "--stage",
+        help=(
+            "Stage the schema files instead of loading them: Infrahub stores the change and calculates its impact, "
+            "without changing the schema or the data. Replaces a schema change already staged on the branch."
+        ),
+    ),
     _: str = CONFIG_PARAM,
 ) -> None:
     """Load one or multiple schema files into Infrahub."""
     init_logging(debug=debug)
 
+    if do_stage and (force or wait > 0):
+        console.print("[red]Error: --stage cannot be combined with --force or --wait.")
+        raise typer.Exit(code=2)
+
     schemas_data = load_yamlfile_from_disk_and_exit(paths=schemas, file_type=SchemaFile, console=console)
     schema_definition = "schema" if len(schemas_data) == 1 else "schemas"
     client = initialize_client()
     validate_schema_content_and_exit(schemas=schemas_data)
+
+    if do_stage:
+        await _stage_schemas(client=client, schemas_data=schemas_data, branch=branch or client.default_branch)
+        return
 
     start_time = time.time()
     response = await client.schema.load(schemas=[item.payload for item in schemas_data], branch=branch, force=force)
@@ -283,6 +306,43 @@ async def load(
                 console.print("[yellow] Waiting for schema to sync across all workers")
                 waited += 1
                 await asyncio.sleep(delay=1)
+
+
+async def _stage_schemas(client: InfrahubClient, schemas_data: list[SchemaFile], branch: str) -> None:
+    try:
+        response = await client.schema.stage(schemas=[item.payload for item in schemas_data], branch=branch)
+    except VersionNotSupportedError as exc:
+        console.print(f"[red]Error: {escape(str(exc))}")
+        raise typer.Exit(code=1) from exc
+
+    if response.errors:
+        display_schema_load_errors(response=response.errors, schemas_data=schemas_data, action="stage")
+        raise typer.Exit(code=1)
+
+    _display_stage_result(response=response, schemas_data=schemas_data, branch=branch)
+
+
+def _display_stage_result(response: SchemaStageResponse, schemas_data: list[SchemaFile], branch: str) -> None:
+    branch_name = escape(branch)
+    if response.is_schema_staged:
+        for schema_file in schemas_data:
+            location = escape(str(schema_file.location))
+            console.print(f"[green] schema '{location}' staged successfully on branch '{branch_name}'")
+        if response.task_id:
+            console.print(f"[green] Infrahub is calculating the impact (task {escape(response.task_id)})")
+            console.print("[green] Review the staged schema change in Infrahub, then apply or discard it.")
+        else:
+            console.print(
+                "[yellow] Infrahub could not start the calculation of the impact: "
+                "recalculate it before you apply the staged schema change."
+            )
+    else:
+        console.print(
+            f"[green] The schema files change nothing on branch '{branch_name}': nothing was staged, "
+            "and a schema change already staged on the branch is kept."
+        )
+
+    _display_schema_warnings(console=console, warnings=response.warnings)
 
 
 @app.command(short_help="Check if schema files are valid and their impact on Infrahub.")

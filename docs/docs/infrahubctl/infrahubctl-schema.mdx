@@ -43,6 +43,7 @@ $ infrahubctl schema load [OPTIONS] SCHEMAS...
 * `--branch TEXT`: Branch on which to load the schema.
 * `--wait INTEGER`: Time in seconds to wait until the schema has converged across all workers  [default: 0]
 * `--force / --no-force`: Load the schema even when a schema change is staged on the branch.  [default: no-force]
+* `--stage`: Stage the schema files instead of loading them: Infrahub stores the change and calculates its impact, without changing the schema or the data. Replaces a schema change already staged on the branch.
 * `--config-file TEXT`: [env var: INFRAHUBCTL_CONFIG; default: infrahubctl.toml]
 * `--help`: Show this message and exit.
 
