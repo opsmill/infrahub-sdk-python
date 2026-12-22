@@ -377,7 +377,17 @@ def test_schema_load_stage_prints_the_errors_of_a_refusal(httpx_mock: HTTPXMock)
 
 
 def test_schema_load_stage_names_the_required_infrahub_version(httpx_mock: HTTPXMock) -> None:
-    httpx_mock.add_response(method="POST", url=STAGE_URL, status_code=405)
+    httpx_mock.add_response(
+        method="POST",
+        url=STAGE_URL,
+        status_code=404,
+        json={
+            "data": None,
+            "errors": [
+                {"message": "The requested endpoint /api/schema/stage does not exist", "extensions": {"code": 404}}
+            ],
+        },
+    )
 
     exit_code, lines = run_load_stage(str(VALID_SCHEMA))
 

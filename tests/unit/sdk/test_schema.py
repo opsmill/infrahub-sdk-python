@@ -621,6 +621,10 @@ async def test_schema_load_sends_force_only_when_true(
 
 
 STAGE_URL = "http://mock/api/schema/stage?branch=main"
+STAGE_ENDPOINT_MISSING_BODY = {
+    "data": None,
+    "errors": [{"message": "The requested endpoint /api/schema/stage does not exist", "extensions": {"code": 404}}],
+}
 STAGE_SCHEMA = json.loads((get_fixtures_dir() / "models" / "valid_model_01.json").read_text(encoding="utf-8"))
 
 
@@ -717,10 +721,20 @@ async def test_schema_stage_returns_the_errors_of_a_refusal(
 
 
 async def test_schema_stage_names_the_required_infrahub_version(clients: BothClients, httpx_mock: HTTPXMock) -> None:
-    httpx_mock.add_response(method="POST", url=STAGE_URL, status_code=405, json={"detail": "Method Not Allowed"})
+    httpx_mock.add_response(method="POST", url=STAGE_URL, status_code=404, json=STAGE_ENDPOINT_MISSING_BODY)
 
     with pytest.raises(
         VersionNotSupportedError, match=r"^Staging a schema change requires Infrahub 1\.13\.0 or later\.$"
+    ):
+        await clients.standard.schema.stage(schemas=[STAGE_SCHEMA])
+
+
+async def test_schema_stage_raises_on_a_url_that_is_not_infrahub(clients: BothClients, httpx_mock: HTTPXMock) -> None:
+    httpx_mock.add_response(method="POST", url=STAGE_URL, status_code=404, text="<html>Not Found</html>")
+
+    with pytest.raises(
+        httpx.HTTPStatusError,
+        match=r"^Client error '404 Not Found' for url 'http://mock/api/schema/stage\?branch=main'",
     ):
         await clients.standard.schema.stage(schemas=[STAGE_SCHEMA])
 

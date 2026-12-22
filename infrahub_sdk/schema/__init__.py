@@ -111,6 +111,18 @@ _SCHEMA_REFUSAL_STATUS_CODES = frozenset(
 # An older server routes the export URL as a request for a schema kind named "export".
 _SCHEMA_EXPORT_MISSING_MESSAGE = "Unable to find the schema 'export' in the registry"
 
+# An older server answers any unknown API path with this message.
+_SCHEMA_STAGE_MISSING_MESSAGE = "The requested endpoint /api/schema/stage does not exist"
+
+
+def _response_errors(response: httpx.Response) -> list[dict[str, Any]]:
+    try:
+        body = response.json()
+    except json.decoder.JSONDecodeError:
+        return []
+    errors = body.get("errors") if isinstance(body, dict) else None
+    return [error for error in errors if isinstance(error, dict)] if isinstance(errors, list) else []
+
 
 def _error_namespace(error: dict[str, Any]) -> str | None:
     """Return the namespace a schema export error names in its extensions, if any."""
@@ -234,12 +246,7 @@ class InfrahubSchemaBase:
                 identifier=branch, message=f"The requested branch was not found on the server [{branch}]"
             )
 
-        try:
-            body = response.json()
-        except json.decoder.JSONDecodeError:
-            body = None
-        errors = body.get("errors") if isinstance(body, dict) else None
-        error_list = [error for error in errors if isinstance(error, dict)] if isinstance(errors, list) else []
+        error_list = _response_errors(response=response)
         messages = [error["message"] for error in error_list if isinstance(error.get("message"), str)]
 
         if response.status_code == httpx.codes.UNPROCESSABLE_ENTITY and _SCHEMA_EXPORT_MISSING_MESSAGE in messages:
@@ -372,7 +379,9 @@ class InfrahubSchemaBase:
         if response.status_code in _SCHEMA_REFUSAL_STATUS_CODES:
             return SchemaStageResponse(errors=response.json())
 
-        if response.status_code == httpx.codes.METHOD_NOT_ALLOWED:
+        if response.status_code == httpx.codes.NOT_FOUND and any(
+            error.get("message") == _SCHEMA_STAGE_MISSING_MESSAGE for error in _response_errors(response=response)
+        ):
             raise VersionNotSupportedError(
                 feature="Staging a schema change", required_version=SCHEMA_STAGE_MIN_INFRAHUB_VERSION
             )
