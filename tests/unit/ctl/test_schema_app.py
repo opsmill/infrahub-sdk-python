@@ -415,3 +415,28 @@ def test_schema_load_stage_does_not_send_an_invalid_file(httpx_mock: HTTPXMock) 
     assert exit_code == 1
     assert lines[0] == f"Schema not valid, found '1' error(s) in {invalid_schema}"
     assert httpx_mock.get_requests() == []
+
+
+def test_schema_load_stage_prints_the_path_of_an_invalid_file_unchanged(tmp_path: Path) -> None:
+    directory = tmp_path / "[red]"
+    directory.mkdir()
+    schema_file = directory / "device.json"
+    invalid_schema = get_fixtures_dir() / "models" / "non_valid_namespace.json"
+    schema_file.write_text(invalid_schema.read_text(encoding="utf-8"), encoding="utf-8")
+
+    exit_code, lines = run_load_stage(str(schema_file))
+
+    assert exit_code == 1
+    assert lines[0] == f"Schema not valid, found '1' error(s) in {schema_file}"
+
+
+@pytest.mark.parametrize("message", ["The value does not match [a-z]", "The value [/red] is not valid"])
+def test_schema_load_stage_prints_the_message_of_a_refusal_unchanged(message: str, httpx_mock: HTTPXMock) -> None:
+    httpx_mock.add_response(
+        method="POST", url=STAGE_URL, status_code=422, json={"data": None, "errors": [{"message": message}]}
+    )
+
+    exit_code, lines = run_load_stage(str(VALID_SCHEMA))
+
+    assert exit_code == 1
+    assert lines == ["Unable to stage the schema:", f"  {message}"]

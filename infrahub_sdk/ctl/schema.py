@@ -104,7 +104,9 @@ def validate_schema_content_and_exit(schemas: list[SchemaFile]) -> None:
         if result.valid:
             continue
         has_error = True
-        console.print(f"[red]Schema not valid, found '{len(result.errors)}' error(s) in {schema_file.location}")
+        console.print(
+            f"[red]Schema not valid, found '{len(result.errors)}' error(s) in {escape(str(schema_file.location))}"
+        )
         for error in result.errors:
             console.print(f"  {escape(error.message)}")
 
@@ -203,12 +205,12 @@ def _resolve_attribute_label(error_data: list[dict[str, Any]], attribute: Any) -
 def handle_non_detail_errors(response: dict[str, Any], output: Console | None = None) -> None:
     out = output or console
     if "error" in response:
-        out.print(f"  {response.get('error')}")
+        out.print(f"  {response.get('error')}", markup=False)
     elif "errors" in response:
         for error in response["errors"]:
-            out.print(f"  {error.get('message')}")
+            out.print(f"  {error.get('message')}", markup=False)
     else:
-        out.print(f"  '{response}'")
+        out.print(f"  '{response}'", markup=False)
 
 
 def valid_error_path(loc_path: list[Any]) -> bool:

@@ -1,0 +1,1 @@
+Fixed `infrahubctl schema load` and `infrahubctl schema check` losing text in square brackets, or printing a traceback, when an error message or the path of an invalid schema file contained square brackets.
