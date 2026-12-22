@@ -118,6 +118,7 @@ def test_create_with_file_multiple_files() -> None:
 
     def make_obj_file(kind: str, count: int) -> MagicMock:
         obj = MagicMock()
+        obj.location = Path("multi.yml")
         obj.spec.data = [{"name": f"item-{i}"} for i in range(count)]
         obj.spec.kind = kind
         obj.validate_format = AsyncMock()
@@ -321,3 +322,38 @@ def test_create_with_real_file_invalid_object_file_handles_cleanly(tmp_path: Pat
     assert result.exit_code != 0, result.stdout
     assert "Traceback" not in result.stdout, result.stdout
     assert "Error:" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        pytest.param("", "Invalid YAML/JSON file", id="empty"),
+        pytest.param("kind: [Object\n", "Invalid YAML/JSON file", id="malformed"),
+        pytest.param("- name: alpha\n", "Input should be a valid dictionary", id="not-a-mapping"),
+    ],
+)
+def test_create_with_unloadable_file_reports_readable_error(tmp_path: Path, content: str, expected: str) -> None:
+    """A file with no usable content must name the problem instead of printing a traceback."""
+    file_path = tmp_path / "bad.yml"
+    file_path.write_text(content)
+
+    with patch("infrahub_sdk.ctl.object.create.initialize_client", return_value=MagicMock()):
+        result = runner.invoke(app, ["object", "create", "BuiltinTag", "--file", str(file_path)])
+
+    assert result.exit_code == 1, result.stdout
+    assert "Traceback" not in result.stdout, result.stdout
+    assert expected in result.stdout
+
+
+@pytest.mark.parametrize("value", ["[prod]", "[/bold]"])
+def test_create_with_invalid_file_prints_bracketed_value_verbatim(tmp_path: Path, value: str) -> None:
+    """Rich must not drop ``[prod]`` as a style tag, nor fail on ``[/bold]`` as an unmatched closing tag."""
+    file_path = tmp_path / "bad.yml"
+    file_path.write_text(f'apiVersion: infrahub.app/v1\nkind: "{value}"\nspec: {{}}\n')
+
+    with patch("infrahub_sdk.ctl.object.create.initialize_client", return_value=MagicMock()):
+        result = runner.invoke(app, ["object", "create", "BuiltinTag", "--file", str(file_path)])
+
+    assert result.exit_code == 1, result.stdout
+    assert "Traceback" not in result.stdout, result.stdout
+    assert f"'{value}'" in result.stdout
