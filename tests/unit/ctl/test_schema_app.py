@@ -450,3 +450,45 @@ def test_schema_load_stage_prints_the_message_of_a_refusal_unchanged(message: st
 
     assert exit_code == 1
     assert lines == ["Unable to stage the schema:", f"  {message}"]
+
+
+@pytest.mark.parametrize("command", ["load", "check"])
+def test_schema_command_prints_the_path_of_an_unreadable_file_unchanged(command: str, tmp_path: Path) -> None:
+    schema_file = tmp_path / "bad[dcim].yml"
+    schema_file.write_text("nodes: [", encoding="utf-8")
+
+    result = runner.invoke(app=app, args=[command, str(schema_file)])
+
+    assert result.exit_code == 1
+    assert str(schema_file) in remove_ansi_color(result.stdout)
+
+
+def test_schema_load_prints_the_path_of_a_loaded_file_unchanged(httpx_mock: HTTPXMock, tmp_path: Path) -> None:
+    schema_file = tmp_path / "ok[dcim].json"
+    schema_file.write_text(VALID_SCHEMA.read_text(encoding="utf-8"), encoding="utf-8")
+    httpx_mock.add_response(
+        method="POST",
+        url="http://mock/api/schema/load?branch=main",
+        json={"hash": "new", "previous_hash": "old", "warnings": []},
+    )
+
+    result = runner.invoke(app=app, args=["load", str(schema_file)])
+
+    assert result.exit_code == 0
+    assert remove_ansi_color(result.stdout).splitlines()[0] == f" schema '{schema_file}' loaded successfully"
+
+
+def test_schema_check_prints_the_path_of_a_valid_file_unchanged(httpx_mock: HTTPXMock, tmp_path: Path) -> None:
+    schema_file = tmp_path / "ok[dcim].json"
+    schema_file.write_text(VALID_SCHEMA.read_text(encoding="utf-8"), encoding="utf-8")
+    httpx_mock.add_response(
+        method="POST",
+        url="http://mock/api/schema/check?branch=main",
+        status_code=202,
+        json={"diff": {"added": {}, "changed": {}, "removed": {}}, "warnings": []},
+    )
+
+    result = runner.invoke(app=app, args=["check", str(schema_file)])
+
+    assert result.exit_code == 0
+    assert str(schema_file) in remove_ansi_color(result.stdout)

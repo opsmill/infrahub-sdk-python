@@ -15,7 +15,7 @@ from rich.console import Console
 from infrahub_sdk import Config, InfrahubClient, InfrahubClientSync
 from infrahub_sdk.ctl.schema import display_schema_load_errors, valid_error_path
 from infrahub_sdk.ctl.utils import get_fixtures_dir
-from infrahub_sdk.exceptions import SchemaNotFoundError, ValidationError, VersionNotSupportedError
+from infrahub_sdk.exceptions import JsonDecodeError, SchemaNotFoundError, ValidationError, VersionNotSupportedError
 from infrahub_sdk.protocols import BuiltinIPAddress, BuiltinIPAddressSync, BuiltinTag, BuiltinTagSync
 from infrahub_sdk.schema import (
     BranchSchema,
@@ -736,6 +736,16 @@ async def test_schema_stage_raises_on_a_url_that_is_not_infrahub(clients: BothCl
         httpx.HTTPStatusError,
         match=r"^Client error '404 Not Found' for url 'http://mock/api/schema/stage\?branch=main'",
     ):
+        await clients.standard.schema.stage(schemas=[STAGE_SCHEMA])
+
+
+@pytest.mark.parametrize("status_code", [202, 403])
+async def test_schema_stage_raises_an_sdk_error_on_a_body_that_is_not_json(
+    clients: BothClients, status_code: int, httpx_mock: HTTPXMock
+) -> None:
+    httpx_mock.add_response(method="POST", url=STAGE_URL, status_code=status_code, text="<html>Proxy</html>")
+
+    with pytest.raises(JsonDecodeError, match=r"http://mock/api/schema/stage\?branch=main"):
         await clients.standard.schema.stage(schemas=[STAGE_SCHEMA])
 
 

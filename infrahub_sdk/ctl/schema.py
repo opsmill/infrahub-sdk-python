@@ -254,7 +254,9 @@ async def load(
         "--stage",
         help=(
             "Stage the schema files instead of loading them: Infrahub stores the change and calculates its impact, "
-            "without changing the schema or the data. Replaces a schema change already staged on the branch."
+            "without changing the schema or the data. Replaces a schema change already staged on the branch, "
+            "unless the files change nothing. Cannot be combined with --force or --wait. "
+            "Requires Infrahub 1.13.0 or later."
         ),
     ),
     _: str = CONFIG_PARAM,
@@ -285,7 +287,7 @@ async def load(
 
     if response.schema_updated:
         for schema_file in schemas_data:
-            console.print(f"[green] schema '{schema_file.location}' loaded successfully")
+            console.print(f"[green] schema '{escape(str(schema_file.location))}' loaded successfully")
     else:
         console.print("[green] The schema in Infrahub was already up to date, no changes were required")
 
@@ -369,7 +371,7 @@ async def check(
         return
 
     for schema_file in schemas_data:
-        console.print(f"[green] schema '{schema_file.location}' is Valid!")
+        console.print(f"[green] schema '{escape(str(schema_file.location))}' is Valid!")
 
     warnings = response.pop("warnings", [])
     schema_warnings = [SchemaWarning.model_validate(warning) for warning in warnings]

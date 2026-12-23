@@ -286,13 +286,13 @@ def load_yamlfile_from_disk_and_exit(
             console.print("[red]No valid files found to load.")
             raise typer.Exit(1)
     except FileNotValidError as exc:
-        console.print(f"[red]{exc.message}")
+        console.print(f"[red]{escape(str(exc.message))}")
         raise typer.Exit(1) from exc
 
     for data_file in data_files:
         if data_file.valid and data_file.content:
             continue
-        console.print(f"[red]{data_file.error_message} ({data_file.location})")
+        console.print(f"[red]{escape(str(data_file.error_message))} ({escape(str(data_file.location))})")
         has_error = True
 
     if has_error:

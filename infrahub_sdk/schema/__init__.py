@@ -29,6 +29,7 @@ from ..exceptions import (
 from ..graphql import Mutation
 from ..protocols_base import CoreNodeBase
 from ..queries import SCHEMA_HASH_SYNC_STATUS
+from ..utils import decode_json
 from .export import SchemaExportDocument, SchemaExportMode, split_by_namespace
 from .generated.read import InfrahubSchemaRead
 from .generated.write import InfrahubSchemaWrite
@@ -368,7 +369,7 @@ class InfrahubSchemaBase:
 
     def _parse_stage_response(self, response: httpx.Response) -> SchemaStageResponse:
         if response.status_code == httpx.codes.ACCEPTED:
-            body = response.json()
+            body = decode_json(response=response)
             return SchemaStageResponse(
                 schema_change_id=body["schema_change_id"],
                 task_id=body["task_id"],
@@ -377,7 +378,7 @@ class InfrahubSchemaBase:
             )
 
         if response.status_code in _SCHEMA_REFUSAL_STATUS_CODES:
-            return SchemaStageResponse(errors=response.json())
+            return SchemaStageResponse(errors=decode_json(response=response))
 
         if response.status_code == httpx.codes.NOT_FOUND and any(
             error.get("message") == _SCHEMA_STAGE_MISSING_MESSAGE for error in _response_errors(response=response)
@@ -533,6 +534,9 @@ class InfrahubSchema(InfrahubSchemaBase):
 
         Args:
             branch: the branch to stage them on, the default branch when not set.
+
+        Returns:
+            The staged schema change. When Infrahub refuses the schemas, only `errors` is set.
 
         Raises:
             VersionNotSupportedError: When the server is older than the first release that can stage a schema change.
@@ -1132,6 +1136,9 @@ class InfrahubSchemaSync(InfrahubSchemaBase):
 
         Args:
             branch: the branch to stage them on, the default branch when not set.
+
+        Returns:
+            The staged schema change. When Infrahub refuses the schemas, only `errors` is set.
 
         Raises:
             VersionNotSupportedError: When the server is older than the first release that can stage a schema change.
