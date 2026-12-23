@@ -1,0 +1,26 @@
+docs/docs/python-sdk/sdk_ref/infrahub_sdk/node/ownership.mdx
+  s_cbc9f6490a2862::t_f8b3d277b3b61a 50
+infrahub_sdk/node/node.py
+  s_cbc9f6490a2862::t_45d03c4df5cdcb 1297-1300,2927-2930
+infrahub_sdk/node/ownership.py
+  s_cbc9f6490a2862::t_45d03c4df5cdcb 132
+tests/unit/sdk/test_node_owners.py
+  s_cbc9f6490a2862::t_f8b3d277b3b61a 354
+  s_cbc9f6490a2862::t_45d03c4df5cdcb 310-353,355-356
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "64b93e56b57845d974af84b5b02d626126159322",
+  "prompts": {},
+  "sessions": {
+    "s_cbc9f6490a2862": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a37774b8-b921-4670-b7fd-8c0046a96fdc",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    }
+  }
+}
