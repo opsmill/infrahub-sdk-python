@@ -395,6 +395,36 @@ def test_schema_load_stage_names_the_required_infrahub_version(httpx_mock: HTTPX
     assert lines == ["Error: Staging a schema change requires Infrahub 1.13.0 or later."]
 
 
+def test_schema_load_stage_prints_the_message_of_a_server_error(httpx_mock: HTTPXMock) -> None:
+    message = (
+        "Could not submit the impact calculation of the schema change staged on the branch 'main'. "
+        "Recalculate the impact to replace it."
+    )
+    httpx_mock.add_response(
+        method="POST",
+        url=STAGE_URL,
+        status_code=503,
+        json={"data": None, "errors": [{"message": message, "extensions": {"code": 503}}]},
+    )
+
+    exit_code, lines = run_load_stage(str(VALID_SCHEMA))
+
+    assert exit_code == 1
+    assert lines == [f"Error: {message}"]
+
+
+def test_schema_load_stage_prints_the_http_error_without_a_server_message(httpx_mock: HTTPXMock) -> None:
+    httpx_mock.add_response(method="POST", url=STAGE_URL, status_code=503, text="<html>Unavailable</html>")
+
+    exit_code, lines = run_load_stage(str(VALID_SCHEMA))
+
+    assert exit_code == 1
+    assert lines[0] == (
+        "HTTP communication failure: Server error '503 Service Unavailable' "
+        "for url 'http://mock/api/schema/stage?branch=main'"
+    )
+
+
 @pytest.mark.parametrize("other_option", [["--force"], ["--wait", "10"]], ids=["force", "wait"])
 def test_schema_load_stage_refuses_the_options_of_a_direct_load(other_option: list[str], httpx_mock: HTTPXMock) -> None:
     exit_code, lines = run_load_stage(*other_option, str(VALID_SCHEMA))

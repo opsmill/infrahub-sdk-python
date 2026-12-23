@@ -98,6 +98,16 @@ def decode_json(response: httpx.Response) -> dict:
         raise JsonDecodeError(content=response.text, url=str(response.url)) from exc
 
 
+def response_errors(response: httpx.Response) -> list[dict[str, Any]]:
+    """Read the errors that Infrahub reports in a response, or none when its body holds none."""
+    try:
+        body = response.json()
+    except json.decoder.JSONDecodeError:
+        return []
+    errors = body.get("errors") if isinstance(body, dict) else None
+    return [error for error in errors if isinstance(error, dict)] if isinstance(errors, list) else []
+
+
 def generate_uuid() -> str:
     return str(uuid4())
 

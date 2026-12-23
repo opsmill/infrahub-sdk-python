@@ -9,6 +9,7 @@ from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
+import httpx
 import typer
 import yaml
 from rich.console import Console
@@ -38,6 +39,7 @@ from ..schema import (
     validate_schema,
 )
 from ..schema.export import EXPORT_ELEMENT_SECTIONS
+from ..utils import response_errors
 from ..yaml import SchemaFile
 from .parameters import CONFIG_PARAM
 from .schema_format import (
@@ -317,6 +319,13 @@ async def _stage_schemas(client: InfrahubClient, schemas_data: list[SchemaFile],
         response = await client.schema.stage(schemas=[item.payload for item in schemas_data], branch=branch)
     except VersionNotSupportedError as exc:
         console.print(f"[red]Error: {escape(str(exc))}")
+        raise typer.Exit(code=1) from exc
+    except httpx.HTTPStatusError as exc:
+        messages = [error["message"] for error in response_errors(response=exc.response) if error.get("message")]
+        if not messages:
+            raise
+        for message in messages:
+            console.print(f"[red]Error: {escape(str(message))}")
         raise typer.Exit(code=1) from exc
 
     if response.errors:

@@ -29,7 +29,7 @@ from ..exceptions import (
 from ..graphql import Mutation
 from ..protocols_base import CoreNodeBase
 from ..queries import SCHEMA_HASH_SYNC_STATUS
-from ..utils import decode_json
+from ..utils import decode_json, response_errors
 from .export import SchemaExportDocument, SchemaExportMode, split_by_namespace
 from .generated.read import InfrahubSchemaRead
 from .generated.write import InfrahubSchemaWrite
@@ -114,15 +114,6 @@ _SCHEMA_EXPORT_MISSING_MESSAGE = "Unable to find the schema 'export' in the regi
 
 # An older server answers any unknown API path with this message.
 _SCHEMA_STAGE_MISSING_MESSAGE = "The requested endpoint /api/schema/stage does not exist"
-
-
-def _response_errors(response: httpx.Response) -> list[dict[str, Any]]:
-    try:
-        body = response.json()
-    except json.decoder.JSONDecodeError:
-        return []
-    errors = body.get("errors") if isinstance(body, dict) else None
-    return [error for error in errors if isinstance(error, dict)] if isinstance(errors, list) else []
 
 
 def _error_namespace(error: dict[str, Any]) -> str | None:
@@ -247,7 +238,7 @@ class InfrahubSchemaBase:
                 identifier=branch, message=f"The requested branch was not found on the server [{branch}]"
             )
 
-        error_list = _response_errors(response=response)
+        error_list = response_errors(response=response)
         messages = [error["message"] for error in error_list if isinstance(error.get("message"), str)]
 
         if response.status_code == httpx.codes.UNPROCESSABLE_ENTITY and _SCHEMA_EXPORT_MISSING_MESSAGE in messages:
@@ -381,7 +372,7 @@ class InfrahubSchemaBase:
             return SchemaStageResponse(errors=decode_json(response=response))
 
         if response.status_code == httpx.codes.NOT_FOUND and any(
-            error.get("message") == _SCHEMA_STAGE_MISSING_MESSAGE for error in _response_errors(response=response)
+            error.get("message") == _SCHEMA_STAGE_MISSING_MESSAGE for error in response_errors(response=response)
         ):
             raise VersionNotSupportedError(
                 feature="Staging a schema change", required_version=SCHEMA_STAGE_MIN_INFRAHUB_VERSION
