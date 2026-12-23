@@ -1,0 +1,27 @@
+docs/docs/infrahubctl/infrahubctl-schema.mdx
+  s_883804e97e491a::t_1b7a3763f9b3e2 46
+infrahub_sdk/ctl/schema.py
+  s_883804e97e491a::t_1b7a3763f9b3e2 10,34,52-54,116-119,122,250-257,263-266,272-275,311-345
+  s_883804e97e491a::t_63bfad7a98ed87 346-347
+tests/unit/ctl/test_schema_app.py
+  s_883804e97e491a::t_4d5c5331bde7ce 2,4,6,271-413
+  s_883804e97e491a::t_78480ca6831cdb 414-417
+changelog/+schema-stage.added.md
+  s_883804e97e491a::t_1b7a3763f9b3e2 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2622641e67ad419fae9816296d48364b117276c4",
+  "prompts": {},
+  "sessions": {
+    "s_883804e97e491a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d54aba6e-394c-48ec-ba3c-b77ae36beb97",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aaron McCarty <19253956+ajtmccarty@users.noreply.github.com>"
+    }
+  }
+}

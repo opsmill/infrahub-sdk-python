@@ -1,0 +1,24 @@
+tests/unit/sdk/test_schema.py
+  s_883804e97e491a::t_7c27d30e1d6fc4 624-627,724,732-737
+  s_883804e97e491a::t_0d4a022517568c 738-741
+tests/unit/ctl/test_schema_app.py
+  s_883804e97e491a::t_7c27d30e1d6fc4 380-390
+infrahub_sdk/schema/__init__.py
+  s_883804e97e491a::t_54bce9dbdcbbd0 114-125,249,382-384
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7e1f9d225badbab1245e225bac86c552b248ba18",
+  "prompts": {},
+  "sessions": {
+    "s_883804e97e491a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d54aba6e-394c-48ec-ba3c-b77ae36beb97",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aaron McCarty <19253956+ajtmccarty@users.noreply.github.com>"
+    }
+  }
+}

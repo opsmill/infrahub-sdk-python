@@ -1,0 +1,65 @@
+infrahub_sdk/node/ownership.py
+  s_1bdebc09672c52::t_1bebe24540ff0f 1-246
+  s_1bdebc09672c52::t_2b54b31a5657e5 247-254
+tests/unit/sdk/test_node_owners.py
+  s_1bdebc09672c52::t_735c1f183c962b 1-583
+  s_1bdebc09672c52::t_bc7487b486c913 584-609
+changelog/+owners-and-sources.added.md
+  s_1bdebc09672c52::t_b733dbc4543fde 1
+docs/docs/python-sdk/guides/create_update_delete.mdx
+  s_1bdebc09672c52::t_43d4a22aed0415 310-435
+docs/docs/python-sdk/guides/query_data.mdx
+  s_1bdebc09672c52::t_a2fc296ff0445c 900-969
+docs/docs/python-sdk/sdk_ref/infrahub_sdk/client.mdx
+  s_1bdebc09672c52::t_83af52ad230387 19,28,34,40,46,52,58,80-81,278,287,293,316-317,338,347,353,377-378,619,628,634,640,646,652,658,680-681,930,939,945,968-969,990,999,1005,1029-1030
+docs/docs/python-sdk/sdk_ref/infrahub_sdk/node/attribute.mdx
+  s_1bdebc09672c52::t_e899b34c831ddd 33-38
+docs/docs/python-sdk/sdk_ref/infrahub_sdk/node/metadata.mdx
+  s_1bdebc09672c52::t_6dc1006bbbb56a 15,24-27
+docs/docs/python-sdk/sdk_ref/infrahub_sdk/node/node.mdx
+  s_1bdebc09672c52::t_d652f4ae6d0f25 380,408-409,421,434-435,1091,1119-1120,1132,1145-1146,1597-1638,1784,1805-1806
+docs/docs/python-sdk/sdk_ref/infrahub_sdk/node/ownership.mdx
+  s_1bdebc09672c52::t_f6114b56dda304 1-156
+docs/docs/python-sdk/sdk_ref/infrahub_sdk/node/related_node.mdx
+  s_1bdebc09672c52::t_a7fad1a3e7eb88 27-33
+docs/docs/python-sdk/sdk_ref/infrahub_sdk/node/relationship.mdx
+  s_1bdebc09672c52::t_de7fc4a1b146d8 29-34
+infrahub_sdk/client.py
+  s_1bdebc09672c52::t_3932376b2724ff 95,669,693,717,741,765,789,812,836-837,895,925,946,1273,1297,1320,1344-1345,1378,1403,1429,1454,1480-1481,1521,3227,3251,3274,3298-3299,3332,3352,3373,3467,3493,3518,3544-3545,3585,3689,3713,3737,3761,3785,3809,3832,3856-3857,3915
+infrahub_sdk/node/__init__.py
+  s_1bdebc09672c52::t_0707043c0e68df 19,49,53
+infrahub_sdk/node/attribute.py
+  s_1bdebc09672c52::t_3776638643d68e 16,53,74-79,94,149-151,312-314,330-332
+infrahub_sdk/node/metadata.py
+  s_1bdebc09672c52::t_6e13f473ab815c 3,11,19-22,39-40,43-45
+infrahub_sdk/node/node.py
+  s_1bdebc09672c52::t_b9c547b0f209bd 52,391-437,733-742,747-761,774-776,941,960-961,980-981,1012,1022,1029,1032-1034,1141,1145,1158,1209-1211,1327,1822,1848-1849,1867,1877,1902,1919,1930-1931,1949-1951,1983,1986,2018,2034,2044,2054,2066,2070-2073,2083,2085,2098,2117,2126,2193,2236-2237,2834-2836,2953,3441,3467-3468,3486,3496,3520,3537,3548-3549,3567-3569,3601,3604,3636,3652,3662,3672,3684,3688-3691,3701,3703,3716,3735,3743-3745,3815,3858-3859
+infrahub_sdk/node/related_node.py
+  s_1bdebc09672c52::t_ea1e242c95afff 17,68,83-89,102-103,131,174-185,413-417,427,451-453
+infrahub_sdk/node/relationship.py
+  s_1bdebc09672c52::t_988f833f9ba479 21,30,47-52,235-239,248,272-274,310-311,322-324,331-333,541-542,553-555,562-564
+infrahub_sdk/protocols_base.py
+  s_1bdebc09672c52::t_e984d021f601e8 7,12,66,71-82,251-254
+infrahub_sdk/spec/object.py
+  s_1bdebc09672c52::t_a93cd203da7cdc 261-262
+tests/unit/sdk/spec/test_object.py
+  s_1bdebc09672c52::t_f1a1d34287ed9c 1409
+tests/unit/sdk/test_node_relationship_input.py
+  s_1bdebc09672c52::t_052359f084fb23 101-102
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a400d3ffae6b14bd656b57adfd8e6eaf276c3596",
+  "prompts": {},
+  "sessions": {
+    "s_1bdebc09672c52": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "742c928b-642f-4bc0-b3ff-f66ace531271",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    }
+  }
+}
