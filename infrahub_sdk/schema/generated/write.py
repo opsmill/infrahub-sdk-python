@@ -149,6 +149,41 @@ class ElementMigrateEntryWrite(BaseModel):
     )
 
 
+class SectionSchemaWrite(BaseModel):
+    model_config = ConfigDict(extra="ignore", use_enum_values=True)
+    name: str = Field(
+        ...,
+        description="Name of the section, must be unique within the node. 'details' and names that start with 'builtin_' are reserved.",
+        pattern=r"^[a-z0-9\_]+$",
+        min_length=3,
+        max_length=64,
+    )
+    label: str = Field(
+        ...,
+        description="Title of the section.",
+    )
+    description: str | None = Field(
+        default=None,
+        description="Description shown under the title of the section.",
+    )
+    order_weight: int | None = Field(
+        default=None,
+        description="Position of the section among the sections of the node, lowest first. A weight below 1 places the section before Details.",
+    )
+    collapsible: bool = Field(
+        default=True,
+        description="Whether the section can be collapsed on the detail page.",
+    )
+    collapsed: bool = Field(
+        default=False,
+        description="Whether the section starts collapsed on the detail page. Requires collapsible.",
+    )
+    state: SchemaState = Field(
+        default=SchemaState.PRESENT,
+        description="Expected state of the section after loading the schema",
+    )
+
+
 class ComputedAttributeUserWrite(BaseModel):
     model_config = ConfigDict(extra="ignore", use_enum_values=True)
     kind: Literal[ComputedAttributeKind.USER] = Field(
@@ -276,6 +311,10 @@ class AttributeSchemaBaseWrite(BaseModel):
     display: SchemaAttributeDisplay = Field(
         default=SchemaAttributeDisplay.DEFAULT,
         description="Controls where the attribute is displayed. 'default' shows in the main view, 'extra' shows in an expanded/secondary section.",
+    )
+    section: str = Field(
+        default="details",
+        description="Section that shows this attribute: a name from the node's 'sections', or 'details', the default.",
     )
     migrate: list[ElementMigrateEntryWrite] | None = Field(
         default=None,
@@ -472,6 +511,10 @@ class RelationshipSchemaWrite(BaseModel):
         default=SchemaAttributeDisplay.DEFAULT,
         description="Controls where the relationship is displayed. 'default' shows in the main view, 'extra' shows in an expanded/secondary section.",
     )
+    section: str = Field(
+        default="details",
+        description="Section that shows this relationship: a name from the node's 'sections', or 'details', the default.",
+    )
     migrate: list[ElementMigrateEntryWrite] | None = Field(
         default=None,
         description="Previous names; a schema load renames the matching stored relationship to the relationship that lists them.",
@@ -544,6 +587,10 @@ class BaseNodeSchemaWrite(BaseModel):
     order_by: list[str] | None = Field(
         default=None,
         description="List of entries to order results by. Supports attributes, relationship attributes, and node_metadata with __asc/__desc.",
+    )
+    sections: list[SectionSchemaWrite] = Field(
+        default_factory=list,
+        description="Named sections that group the attributes and relationships of this node in the UI; a field joins one through 'section'.",
     )
     uniqueness_constraints: list[list[str]] | None = Field(
         default=None,

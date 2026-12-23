@@ -25,6 +25,7 @@ from .generated.read import (
     NodeSchemaRead,
     ProfileSchemaRead,
     RelationshipSchemaRead,
+    SectionSchemaRead,
     TemplateSchemaRead,
 )
 from .generated.write import (
@@ -34,6 +35,7 @@ from .generated.write import (
     NodeSchemaWrite,
     RelationshipSchemaWrite,
     SchemaExtensionWrite,
+    SectionSchemaWrite,
 )
 
 if TYPE_CHECKING:
@@ -68,6 +70,8 @@ __all__ = [
     "SchemaRoot",
     "SchemaRootAPI",
     "SchemaState",
+    "SectionSchemaRead",
+    "SectionSchemaWrite",
     "TemplateSchemaAPI",
 ]
 

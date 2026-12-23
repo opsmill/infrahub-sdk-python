@@ -35,6 +35,7 @@ READ_ONLY_FIELDS: dict[str, frozenset[str]] = {
     "NumberPoolRangeWrite": frozenset({"id", "state"}),
     "RelationshipSchemaWrite": frozenset({"hierarchical", "inherited"}),
     "SchemaExtensionWrite": frozenset({"id", "state"}),
+    "SectionSchemaWrite": frozenset({"builtin", "id", "inherited"}),
     "TextAttributeParametersWrite": frozenset({"id", "state"}),
     "TextAttributeWrite": frozenset({"inherited"}),
 }
