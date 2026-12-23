@@ -29,6 +29,7 @@ from ..exceptions import (
 from ..graphql import Mutation
 from ..protocols_base import CoreNodeBase
 from ..queries import SCHEMA_HASH_SYNC_STATUS
+from ..utils import decode_json, response_errors
 from .export import SchemaExportDocument, SchemaExportMode, split_by_namespace
 from .generated.read import InfrahubSchemaRead
 from .generated.write import InfrahubSchemaWrite
@@ -94,8 +95,25 @@ __all__ = [
 SCHEMA_EXPORT_MIN_INFRAHUB_VERSION = "1.13.0"
 """First Infrahub release that serves the schema export endpoint."""
 
+SCHEMA_STAGE_MIN_INFRAHUB_VERSION = "1.13.0"
+"""First Infrahub release that can stage a schema change."""
+
+SCHEMA_REQUEST_MIN_TIMEOUT_SECONDS = 120
+
+_SCHEMA_REFUSAL_STATUS_CODES = frozenset(
+    {
+        httpx.codes.BAD_REQUEST,
+        httpx.codes.UNPROCESSABLE_ENTITY,
+        httpx.codes.UNAUTHORIZED,
+        httpx.codes.FORBIDDEN,
+    }
+)
+
 # An older server routes the export URL as a request for a schema kind named "export".
 _SCHEMA_EXPORT_MISSING_MESSAGE = "Unable to find the schema 'export' in the registry"
+
+# An older server answers any unknown API path with this message.
+_SCHEMA_STAGE_MISSING_MESSAGE = "The requested endpoint /api/schema/stage does not exist"
 
 
 def _error_namespace(error: dict[str, Any]) -> str | None:
@@ -103,6 +121,23 @@ def _error_namespace(error: dict[str, Any]) -> str | None:
     extensions = error.get("extensions")
     namespace = extensions.get("namespace") if isinstance(extensions, dict) else None
     return namespace if isinstance(namespace, str) else None
+
+
+def _refusal_errors(response: httpx.Response) -> dict[str, Any]:
+    """Return the errors of a response that refuses the schemas.
+
+    Raises:
+        JsonDecodeError: When the server refuses the schemas with a body that is not JSON.
+        HTTPStatusError: When the server returns any other error.
+        InvalidResponseError: When the response is neither a refusal nor an error.
+
+    """
+    if response.status_code in _SCHEMA_REFUSAL_STATUS_CODES:
+        return decode_json(response=response)
+
+    response.raise_for_status()
+
+    raise InvalidResponseError(message=f"Invalid response received from server HTTP {response.status_code}")
 
 
 class DropdownMutationOptionalArgs(TypedDict):
@@ -167,6 +202,9 @@ class InfrahubSchemaBase:
             url_parts.append(("force", "true"))
         return f"{self.client.address}/api/schema/load?{urlencode(url_parts)}"
 
+    def _stage_url(self, branch: str) -> str:
+        return f"{self.client.address}/api/schema/stage?{urlencode({'branch': branch})}"
+
     def _export_url(self, branch: str, namespaces: list[str] | None, mode: SchemaExportMode) -> str:
         url_parts = [("branch", branch)]
         if namespaces:
@@ -217,12 +255,7 @@ class InfrahubSchemaBase:
                 identifier=branch, message=f"The requested branch was not found on the server [{branch}]"
             )
 
-        try:
-            body = response.json()
-        except json.decoder.JSONDecodeError:
-            body = None
-        errors = body.get("errors") if isinstance(body, dict) else None
-        error_list = [error for error in errors if isinstance(error, dict)] if isinstance(errors, list) else []
+        error_list = response_errors(response=response)
         messages = [error["message"] for error in error_list if isinstance(error.get("message"), str)]
 
         if response.status_code == httpx.codes.UNPROCESSABLE_ENTITY and _SCHEMA_EXPORT_MISSING_MESSAGE in messages:
@@ -330,22 +363,31 @@ class InfrahubSchemaBase:
     @staticmethod
     def _validate_load_schema_response(response: httpx.Response) -> SchemaLoadResponse:
         if response.status_code == httpx.codes.OK:
-            status = response.json()
+            status = decode_json(response=response)
             return SchemaLoadResponse(
                 hash=status["hash"], previous_hash=status["previous_hash"], warnings=status.get("warnings") or []
             )
 
-        if response.status_code in {
-            httpx.codes.BAD_REQUEST,
-            httpx.codes.UNPROCESSABLE_ENTITY,
-            httpx.codes.UNAUTHORIZED,
-            httpx.codes.FORBIDDEN,
-        }:
-            return SchemaLoadResponse(errors=response.json())
+        return SchemaLoadResponse(errors=_refusal_errors(response=response))
 
-        response.raise_for_status()
+    def _parse_stage_response(self, response: httpx.Response) -> SchemaStageResponse:
+        if response.status_code == httpx.codes.ACCEPTED:
+            body = decode_json(response=response)
+            return SchemaStageResponse(
+                schema_change_id=body["schema_change_id"],
+                task_id=body["task_id"],
+                diff=body["diff"],
+                warnings=body.get("warnings") or [],
+            )
 
-        raise InvalidResponseError(message=f"Invalid response received from server HTTP {response.status_code}")
+        if response.status_code == httpx.codes.NOT_FOUND and any(
+            error.get("message") == _SCHEMA_STAGE_MISSING_MESSAGE for error in response_errors(response=response)
+        ):
+            raise VersionNotSupportedError(
+                feature="Staging a schema change", required_version=SCHEMA_STAGE_MIN_INFRAHUB_VERSION
+            )
+
+        return SchemaStageResponse(errors=_refusal_errors(response=response))
 
     @staticmethod
     def _get_schema_name(schema: type[SchemaType | SchemaTypeSync] | str) -> str:
@@ -473,7 +515,7 @@ class InfrahubSchema(InfrahubSchemaBase):
         url = self._load_url(branch=branch, force=force)
         response = await self.client._post(
             url=url,
-            timeout=max(120, self.client.default_timeout),
+            timeout=max(SCHEMA_REQUEST_MIN_TIMEOUT_SECONDS, self.client.default_timeout),
             payload={"schemas": schemas},
         )
 
@@ -481,6 +523,30 @@ class InfrahubSchema(InfrahubSchemaBase):
             await self.wait_until_converged(branch=branch)
 
         return self._validate_load_schema_response(response=response)
+
+    async def stage(self, schemas: list[dict], branch: str | None = None) -> SchemaStageResponse:
+        """Stage schemas on a branch, without changing its schema or its data.
+
+        Infrahub stores the change and calculates its impact. A schema change already staged on the branch is
+        replaced, unless the schemas change nothing.
+
+        Args:
+            branch: the branch to stage them on, the default branch when not set.
+
+        Returns:
+            The staged schema change. When Infrahub refuses the schemas, only `errors` is set.
+
+        Raises:
+            VersionNotSupportedError: When the server is older than the first release that can stage a schema change.
+
+        """
+        branch = branch or self.client.default_branch
+        response = await self.client._post(
+            url=self._stage_url(branch=branch),
+            timeout=max(SCHEMA_REQUEST_MIN_TIMEOUT_SECONDS, self.client.default_timeout),
+            payload={"schemas": schemas},
+        )
+        return self._parse_stage_response(response=response)
 
     async def wait_until_converged(self, branch: str | None = None) -> None:
         """Wait until the schema has converged on the selected branch or the timeout has been reached."""
@@ -507,7 +573,7 @@ class InfrahubSchema(InfrahubSchemaBase):
         url = f"{self.client.address}/api/schema/check?branch={branch}"
         response = await self.client._post(
             url=url,
-            timeout=max(120, self.client.default_timeout),
+            timeout=max(SCHEMA_REQUEST_MIN_TIMEOUT_SECONDS, self.client.default_timeout),
             payload={"schemas": schemas},
         )
 
@@ -1051,7 +1117,7 @@ class InfrahubSchemaSync(InfrahubSchemaBase):
         url = self._load_url(branch=branch, force=force)
         response = self.client._post(
             url=url,
-            timeout=max(120, self.client.default_timeout),
+            timeout=max(SCHEMA_REQUEST_MIN_TIMEOUT_SECONDS, self.client.default_timeout),
             payload={"schemas": schemas},
         )
 
@@ -1059,6 +1125,30 @@ class InfrahubSchemaSync(InfrahubSchemaBase):
             self.wait_until_converged(branch=branch)
 
         return self._validate_load_schema_response(response=response)
+
+    def stage(self, schemas: list[dict], branch: str | None = None) -> SchemaStageResponse:
+        """Stage schemas on a branch, without changing its schema or its data.
+
+        Infrahub stores the change and calculates its impact. A schema change already staged on the branch is
+        replaced, unless the schemas change nothing.
+
+        Args:
+            branch: the branch to stage them on, the default branch when not set.
+
+        Returns:
+            The staged schema change. When Infrahub refuses the schemas, only `errors` is set.
+
+        Raises:
+            VersionNotSupportedError: When the server is older than the first release that can stage a schema change.
+
+        """
+        branch = branch or self.client.default_branch
+        response = self.client._post(
+            url=self._stage_url(branch=branch),
+            timeout=max(SCHEMA_REQUEST_MIN_TIMEOUT_SECONDS, self.client.default_timeout),
+            payload={"schemas": schemas},
+        )
+        return self._parse_stage_response(response=response)
 
     def wait_until_converged(self, branch: str | None = None) -> None:
         """Wait until the schema has converged on the selected branch or the timeout has been reached."""
@@ -1085,7 +1175,7 @@ class InfrahubSchemaSync(InfrahubSchemaBase):
         url = f"{self.client.address}/api/schema/check?branch={branch}"
         response = self.client._post(
             url=url,
-            timeout=max(120, self.client.default_timeout),
+            timeout=max(SCHEMA_REQUEST_MIN_TIMEOUT_SECONDS, self.client.default_timeout),
             payload={"schemas": schemas},
         )
 
@@ -1108,3 +1198,29 @@ class SchemaLoadResponse(BaseModel):
     @property
     def schema_updated(self) -> bool:
         return bool(self.hash and self.previous_hash and self.hash != self.previous_hash)
+
+
+class SchemaDiff(BaseModel):
+    added: dict[str, SchemaDiff | None] = Field(default_factory=dict, description="What the change adds, by name")
+    changed: dict[str, SchemaDiff | None] = Field(default_factory=dict, description="What the change edits, by name")
+    removed: dict[str, SchemaDiff | None] = Field(default_factory=dict, description="What the change removes, by name")
+
+
+class SchemaStageResponse(BaseModel):
+    schema_change_id: str | None = Field(
+        default=None, description="The ID of the staged schema change; empty when the schemas change nothing"
+    )
+    task_id: str | None = Field(
+        default=None,
+        description=(
+            "The ID of the task that calculates the impact; empty when the schemas change nothing, and when Infrahub "
+            "staged the change but could not start the calculation"
+        ),
+    )
+    diff: SchemaDiff = Field(default_factory=SchemaDiff, description="What the schemas change on the branch")
+    warnings: list[SchemaWarning] = Field(default_factory=list, description="Warnings reported by the server")
+    errors: dict[str, Any] = Field(default_factory=dict, description="Errors reported by the server")
+
+    @property
+    def is_schema_staged(self) -> bool:
+        return self.schema_change_id is not None
