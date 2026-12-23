@@ -123,6 +123,23 @@ def _error_namespace(error: dict[str, Any]) -> str | None:
     return namespace if isinstance(namespace, str) else None
 
 
+def _refusal_errors(response: httpx.Response) -> dict[str, Any]:
+    """Return the errors of a response that refuses the schemas.
+
+    Raises:
+        JsonDecodeError: When the server refuses the schemas with a body that is not JSON.
+        HTTPStatusError: When the server returns any other error.
+        InvalidResponseError: When the response is neither a refusal nor an error.
+
+    """
+    if response.status_code in _SCHEMA_REFUSAL_STATUS_CODES:
+        return decode_json(response=response)
+
+    response.raise_for_status()
+
+    raise InvalidResponseError(message=f"Invalid response received from server HTTP {response.status_code}")
+
+
 class DropdownMutationOptionalArgs(TypedDict):
     color: str | None
     description: str | None
@@ -346,17 +363,12 @@ class InfrahubSchemaBase:
     @staticmethod
     def _validate_load_schema_response(response: httpx.Response) -> SchemaLoadResponse:
         if response.status_code == httpx.codes.OK:
-            status = response.json()
+            status = decode_json(response=response)
             return SchemaLoadResponse(
                 hash=status["hash"], previous_hash=status["previous_hash"], warnings=status.get("warnings") or []
             )
 
-        if response.status_code in _SCHEMA_REFUSAL_STATUS_CODES:
-            return SchemaLoadResponse(errors=response.json())
-
-        response.raise_for_status()
-
-        raise InvalidResponseError(message=f"Invalid response received from server HTTP {response.status_code}")
+        return SchemaLoadResponse(errors=_refusal_errors(response=response))
 
     def _parse_stage_response(self, response: httpx.Response) -> SchemaStageResponse:
         if response.status_code == httpx.codes.ACCEPTED:
@@ -368,9 +380,6 @@ class InfrahubSchemaBase:
                 warnings=body.get("warnings") or [],
             )
 
-        if response.status_code in _SCHEMA_REFUSAL_STATUS_CODES:
-            return SchemaStageResponse(errors=decode_json(response=response))
-
         if response.status_code == httpx.codes.NOT_FOUND and any(
             error.get("message") == _SCHEMA_STAGE_MISSING_MESSAGE for error in response_errors(response=response)
         ):
@@ -378,9 +387,7 @@ class InfrahubSchemaBase:
                 feature="Staging a schema change", required_version=SCHEMA_STAGE_MIN_INFRAHUB_VERSION
             )
 
-        response.raise_for_status()
-
-        raise InvalidResponseError(message=f"Invalid response received from server HTTP {response.status_code}")
+        return SchemaStageResponse(errors=_refusal_errors(response=response))
 
     @staticmethod
     def _get_schema_name(schema: type[SchemaType | SchemaTypeSync] | str) -> str:

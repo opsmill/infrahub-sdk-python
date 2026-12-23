@@ -586,6 +586,17 @@ async def test_schema_load_surfaces_api_error_on_422(client: InfrahubClient, htt
     assert not response.schema_updated
 
 
+@pytest.mark.parametrize("status_code", [200, 403])
+async def test_schema_load_raises_an_sdk_error_on_a_body_that_is_not_json(
+    clients: BothClients, status_code: int, httpx_mock: HTTPXMock
+) -> None:
+    url = "http://mock/api/schema/load?branch=main"
+    httpx_mock.add_response(method="POST", url=url, status_code=status_code, text="<html>Proxy</html>")
+
+    with pytest.raises(JsonDecodeError, match=r"http://mock/api/schema/load\?branch=main"):
+        await clients.standard.schema.load(schemas=[{"version": "1.0"}])
+
+
 @dataclass
 class SchemaLoadForceCase:
     name: str
