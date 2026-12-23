@@ -1,0 +1,23 @@
+docs/docs/python-sdk/topics/object_file.mdx
+  s_e29b07241619ed::t_c8e18221e04d50 290
+tests/unit/sdk/spec/test_object.py
+  s_e29b07241619ed::t_8aa60df12a049e 1242-1247,1279-1290
+infrahub_sdk/spec/object.py
+  s_e29b07241619ed::t_c8e18221e04d50 140-143
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0f6e3f2e025382de9c34e5289817503fe8e4929b",
+  "prompts": {},
+  "sessions": {
+    "s_e29b07241619ed": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e145957f-4444-4f92-9dbe-0eac1f93cc45",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": null
+    }
+  }
+}

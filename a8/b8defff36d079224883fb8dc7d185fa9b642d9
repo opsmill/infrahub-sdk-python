@@ -1,0 +1,23 @@
+docs/docs/python-sdk/topics/object_file.mdx
+  s_e29b07241619ed::t_8aa60df12a049e 290
+tests/unit/sdk/spec/test_object.py
+  s_e29b07241619ed::t_8aa60df12a049e 1242-1259,1291-1302
+infrahub_sdk/spec/object.py
+  s_e29b07241619ed::t_8aa60df12a049e 85,141,485-488
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a8b8defff36d079224883fb8dc7d185fa9b642d9",
+  "prompts": {},
+  "sessions": {
+    "s_e29b07241619ed": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e145957f-4444-4f92-9dbe-0eac1f93cc45",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    }
+  }
+}

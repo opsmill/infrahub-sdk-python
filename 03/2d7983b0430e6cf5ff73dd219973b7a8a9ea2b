@@ -1,0 +1,19 @@
+changelog/+whenever-0-10-5.changed.md
+  s_389036a22a483f::t_9508387e539912 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "032d7983b0430e6cf5ff73dd219973b7a8a9ea2b",
+  "prompts": {},
+  "sessions": {
+    "s_389036a22a483f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3d760073-f1da-470a-8153-605be6d04073",
+        "model": "unknown"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    }
+  }
+}

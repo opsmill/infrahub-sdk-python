@@ -1,0 +1,21 @@
+docs/docs/python-sdk/guides/python-typing.mdx
+  s_a415453bf46703::t_20ee6cdd2f5513 66-98
+changelog/+artifact-check-target-id.added.md
+  s_a415453bf46703::t_20ee6cdd2f5513 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c9c48cc44fd82b0231d4695d2d3d45218a3a01b9",
+  "prompts": {},
+  "sessions": {
+    "s_a415453bf46703": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27059-4d5c-7a20-b638-129fee4b6b34",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Saltaferis Dimitrios <d.saltaferis@gmail.com>"
+    }
+  }
+}

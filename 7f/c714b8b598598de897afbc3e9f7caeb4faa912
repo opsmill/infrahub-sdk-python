@@ -1,0 +1,25 @@
+tests/unit/sdk/test_node_relationship_input.py
+  s_cbc9f6490a2862::t_a86878dba7599c 4,113-243
+  s_cbc9f6490a2862::t_4a5699b863d34b 244-245
+infrahub_sdk/node/node.py
+  s_cbc9f6490a2862::t_b1ae5e5d4be065 3,707-708,715-735
+  s_cbc9f6490a2862::t_a384794ee4f5d9 736
+changelog/+relationship-input-object-link-owner.fixed.md
+  s_cbc9f6490a2862::t_a86878dba7599c 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7fc714b8b598598de897afbc3e9f7caeb4faa912",
+  "prompts": {},
+  "sessions": {
+    "s_cbc9f6490a2862": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a37774b8-b921-4670-b7fd-8c0046a96fdc",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    }
+  }
+}

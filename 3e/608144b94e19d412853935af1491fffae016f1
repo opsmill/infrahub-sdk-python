@@ -1,0 +1,19 @@
+changelog/+relationship-input-object.changed.md
+  s_e29b07241619ed::t_1c8e1ba793a70a 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3e608144b94e19d412853935af1491fffae016f1",
+  "prompts": {},
+  "sessions": {
+    "s_e29b07241619ed": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e145957f-4444-4f92-9dbe-0eac1f93cc45",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    }
+  }
+}

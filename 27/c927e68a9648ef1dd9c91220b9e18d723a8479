@@ -1,0 +1,21 @@
+tests/unit/sdk/test_client.py
+  s_e29b07241619ed::t_5047b5df3c7c29 763-787
+infrahub_sdk/client.py
+  s_e29b07241619ed::t_5047b5df3c7c29 1592,2697
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "27c927e68a9648ef1dd9c91220b9e18d723a8479",
+  "prompts": {},
+  "sessions": {
+    "s_e29b07241619ed": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e145957f-4444-4f92-9dbe-0eac1f93cc45",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    }
+  }
+}

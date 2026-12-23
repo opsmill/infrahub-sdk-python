@@ -1,0 +1,47 @@
+tests/integration/test_node_report_changes_older_server.py
+  s_e29b07241619ed::t_4ee2a2eb70df08 1-56
+tests/unit/sdk/test_node_report_changes.py
+  s_e29b07241619ed::t_4ee2a2eb70df08 1-464
+tests/unit/sdk/test_node_report_changes_typing.py
+  s_e29b07241619ed::t_4ee2a2eb70df08 1-105
+infrahub_sdk/node/__init__.py
+  s_e29b07241619ed::t_4ee2a2eb70df08 17,42,44,48-49,60
+docs/docs/python-sdk/guides/batch.mdx
+  s_e29b07241619ed::t_4ee2a2eb70df08 146-176
+docs/docs/python-sdk/sdk_ref/infrahub_sdk/node/node.mdx
+  s_e29b07241619ed::t_6ccd26f3585485 600,1307
+  s_e29b07241619ed::t_4ee2a2eb70df08 267-287,298-311,319-339,360-375,476-496,516-522,528-532,540-560,580-594,974-994,1005-1018,1026-1046,1067-1082,1183-1203,1223-1229,1235-1239,1247-1267,1287-1301
+  s_e29b07241619ed::t_319c23efe4d117 601,1308
+infrahub_sdk/node/mutation_result.py
+  s_e29b07241619ed::t_4ee2a2eb70df08 1-104
+docs/docs/python-sdk/guides/create_update_delete.mdx
+  s_e29b07241619ed::t_4ee2a2eb70df08 309-426
+changelog/+report-changes.added.md
+  s_e29b07241619ed::t_4ee2a2eb70df08 1
+docs/docs/python-sdk/sdk_ref/infrahub_sdk/node/mutation_result.mdx
+  s_e29b07241619ed::t_4ee2a2eb70df08 1-50
+infrahub_sdk/protocols_base.py
+  s_e29b07241619ed::t_4ee2a2eb70df08 3,10,238,245-246,249-279,281-316,318-323,326-355,357-362,365-393,400,407-408,411-441,443-478,480-485,488-517,519-524,527-554
+  s_e29b07241619ed::t_f920b999ea0d57 555
+infrahub_sdk/node/node.py
+  s_e29b07241619ed::t_4ee2a2eb70df08 7,42-50,417-429,1465,1471-1502,1512-1521,1528-1529,1531,1535,1542,1544,1552-1589,1609-1620,1623-1640,1659-1662,2037,2051-2053,2062-2063,2091-2092,2111,2118-2152,2171-2176,2181-2183,2194,2241-2246,2249,2256-2290,2309-2321,2330,2368-2373,3059,3065-3096,3106-3115,3122-3123,3125,3129,3136,3138,3146-3183,3203-3214,3217-3234,3249-3252,3628,3642-3644,3653-3654,3681-3684,3702,3709-3743,3762-3767,3772-3774,3785,3832-3837,3840,3847-3881,3900-3912,3921,3959-3964
+  s_e29b07241619ed::t_fb26cbeac7789a 2090,2093
+uv.lock
+  s_e29b07241619ed::t_f8bb3216971645 470,474-475,481,483,811,821,823,1246,1253,1291,1293,1731,1736,1738
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2a7c5c70bc8305467d32417db17b870653db8a33",
+  "prompts": {},
+  "sessions": {
+    "s_e29b07241619ed": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e145957f-4444-4f92-9dbe-0eac1f93cc45",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    }
+  }
+}

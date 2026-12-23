@@ -1,0 +1,31 @@
+dev/specs/004-clone-keeps-request-context/plan.md
+  s_a8cb021601d946::t_696cf398c34b9a 1,7-11,16
+  s_a8cb021601d946::t_ae036360946979 120-124
+  s_a8cb021601d946::t_198f4f78a2b3f2 98
+  s_a8cb021601d946::t_72dc9db5ff146f 57
+  s_d264278dbcd065::t_cae3688f51d43e 17,125
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4372d9ddbe9f817e65c0faf20c576ead55f11875",
+  "prompts": {},
+  "sessions": {
+    "s_a8cb021601d946": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8a16415e-0e8b-4e48-b2da-c0dd5ec6fa74",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    },
+    "s_d264278dbcd065": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1f92d-5ec5-7551-9306-53590df78076",
+        "model": "gpt-6-luna"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    }
+  }
+}

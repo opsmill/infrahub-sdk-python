@@ -1,0 +1,19 @@
+tests/unit/sdk/test_query_analyzer.py
+  s_524263752b5183::t_47f7ccb3c6d01e 1-2,180-191,194-197,199-201,203-206,208-210,214-217,219-221,223-225,228-230,237-238,240
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "684cb6a23f2da5a2e4be404bf6a90e6e8c4ec355",
+  "prompts": {},
+  "sessions": {
+    "s_524263752b5183": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b261feb8-b271-4233-9a8d-24af6e585371",
+        "model": "claude-opus-5"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    }
+  }
+}
