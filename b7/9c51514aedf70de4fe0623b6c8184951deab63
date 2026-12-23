@@ -1,0 +1,34 @@
+infrahub_sdk/ctl/schema.py
+  s_883804e97e491a::t_02f81228bee521 257-259,290,374
+tests/unit/sdk/test_schema.py
+  s_883804e97e491a::t_1285d79cd59de2 18,742-748
+  s_883804e97e491a::t_5502aaf74169ad 749-751
+changelog/+schema-error-brackets.fixed.md
+  s_883804e97e491a::t_c889ae6f3faf0c 1
+infrahub_sdk/ctl/utils.py
+  s_883804e97e491a::t_c889ae6f3faf0c 289
+  s_883804e97e491a::t_02f81228bee521 295
+infrahub_sdk/schema/__init__.py
+  s_883804e97e491a::t_02f81228bee521 32,372,381,538-540,1140-1141
+  s_883804e97e491a::t_36faa5f216cf98 1142
+docs/docs/infrahubctl/infrahubctl-schema.mdx
+  s_883804e97e491a::t_02f81228bee521 46
+tests/unit/ctl/test_schema_app.py
+  s_883804e97e491a::t_1285d79cd59de2 453-494
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b79c51514aedf70de4fe0623b6c8184951deab63",
+  "prompts": {},
+  "sessions": {
+    "s_883804e97e491a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d54aba6e-394c-48ec-ba3c-b77ae36beb97",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aaron McCarty <19253956+ajtmccarty@users.noreply.github.com>"
+    }
+  }
+}
