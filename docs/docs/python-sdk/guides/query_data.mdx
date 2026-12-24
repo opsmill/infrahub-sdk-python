@@ -897,6 +897,78 @@ The `RelationshipMetadata` object contains:
 Relationship metadata tracks changes to the relationship edge itself (for example, when the relationship was created or when its properties were modified), not changes to the connected nodes. For node-level metadata, use `get_node_metadata()` on the node itself.
 :::
 
+## Owners and sources
+
+By default, a query does not include the owners and the sources of a node, of its attributes and of its relationships. To include them, pass `include_owners=True` to the `all`, `filters` or `get` method of the SDK client. This requires an Infrahub server that returns `ownership` and `sources` on nodes, attributes and relationships.
+
+<Tabs groupId="async-sync">
+  <TabItem value="Async" default>
+
+  ```python
+  device = await client.get(kind="TestDevice", name__value="atl1-edge1", include=["tags"], include_owners=True)
+
+  # The node
+  metadata = device.get_node_metadata()
+  print(metadata.ownership.state)   # "OWNERS", "INHERIT" or "NO_OWNER"
+  print([owner.display_label for owner in metadata.ownership.owners])
+  print([source.display_label for source in metadata.sources])
+
+  # An attribute
+  print(device.description.ownership.state)
+  print([owner.id for owner in device.description.owners])
+  print([source.id for source in device.description.sources])
+
+  # A relationship of cardinality one and a relationship of cardinality many
+  print([owner.id for owner in device.asn.owners])
+  print([owner.id for owner in device.tags.owners])
+  ```
+
+  </TabItem>
+  <TabItem value="Sync" default>
+
+  ```python
+  device = client.get(kind="TestDevice", name__value="atl1-edge1", include=["tags"], include_owners=True)
+
+  # The node
+  metadata = device.get_node_metadata()
+  print(metadata.ownership.state)   # "OWNERS", "INHERIT" or "NO_OWNER"
+  print([owner.display_label for owner in metadata.ownership.owners])
+  print([source.display_label for source in metadata.sources])
+
+  # An attribute
+  print(device.description.ownership.state)
+  print([owner.id for owner in device.description.owners])
+  print([source.id for source in device.description.sources])
+
+  # A relationship of cardinality one and a relationship of cardinality many
+  print([owner.id for owner in device.asn.owners])
+  print([owner.id for owner in device.tags.owners])
+  ```
+
+  </TabItem>
+</Tabs>
+
+The node, each attribute and each relationship give the same three values:
+
+- `ownership`: An `Ownership` object, or `None` when the query did not include the owners. For the node, read it from `get_node_metadata()`.
+- `owners`: The owners that apply, own or inherited. It is the same list as `ownership.owners`. For the node, read `get_node_metadata().ownership.owners`.
+- `sources`: The sources.
+
+After you assign `owners` or `sources`, the attribute or the relationship returns the assigned value until you query the node again.
+
+The `Ownership` object contains:
+
+- `state`: What was set on the item itself: `OWNERS`, `INHERIT` or `NO_OWNER`
+- `origin`: Where the owners that apply come from, such as `SELF`, `OBJECT`, `PARENT`, `PROFILE` or `TEMPLATE`. `None` when no owner applies
+- `origin_node`: The node that holds the owners that apply
+- `owners`: The owners that apply
+
+Each owner and each source is a `MetadataNode` object with `id`, `hfid`, `kind`, `display_label` and `is_deleted`.
+
+A relationship of cardinality many is in the query only when `include` names it. The hierarchy fields `ancestors` and `descendants` have no owners and no sources, so the query does not ask for them.
+
+To set the owners and the sources, see [Setting owners and sources](./create_update_delete.mdx#setting-owners-and-sources).
+
 ## Ordering query results
 
 You can control the order in which query results are returned using the `order` argument. Results can be ordered by attributes, related-node attributes, or object metadata such as creation and update timestamps.
