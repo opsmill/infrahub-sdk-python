@@ -1,0 +1,26 @@
+docs/docs/python-sdk/guides/create_update_delete.mdx
+  s_990ac67bff3cd9::t_4d547b233d183d 430
+infrahub_sdk/node/node.py
+  s_990ac67bff3cd9::t_4d547b233d183d 51-58,1191,2820
+infrahub_sdk/node/ownership.py
+  s_990ac67bff3cd9::t_4d547b233d183d 136-149
+tests/unit/sdk/test_node_owners.py
+  s_990ac67bff3cd9::t_4d547b233d183d 686-694
+  s_990ac67bff3cd9::t_f77fed92758c74 685
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "34d08510247da9d1f658c4118df5a19b7e9dc620",
+  "prompts": {},
+  "sessions": {
+    "s_990ac67bff3cd9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "58094c86-0ecf-45f8-9546-2ac64a4bc827",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    }
+  }
+}
