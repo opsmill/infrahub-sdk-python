@@ -14,7 +14,7 @@ import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime
 from typing import TYPE_CHECKING, Any
 
@@ -167,7 +167,7 @@ RETRY_AFTER_CASES = [
     RetryAfterCase(name="delta-seconds", build_header=lambda: "5", lower=5.0, upper=5.0),
     RetryAfterCase(
         name="http-date",
-        build_header=lambda: format_datetime(datetime.now(timezone.utc) + timedelta(seconds=30), usegmt=True),
+        build_header=lambda: format_datetime(datetime.now(UTC) + timedelta(seconds=30), usegmt=True),
         # A few seconds elapse between building the header and the driver parsing it, so the
         # honoured wait lands just under the 30s interval.
         lower=25.0,
@@ -176,7 +176,7 @@ RETRY_AFTER_CASES = [
     RetryAfterCase(name="zero-seconds", build_header=lambda: "0", lower=0.0, upper=0.0),
     RetryAfterCase(
         name="past-date",
-        build_header=lambda: format_datetime(datetime.now(timezone.utc) - timedelta(seconds=30), usegmt=True),
+        build_header=lambda: format_datetime(datetime.now(UTC) - timedelta(seconds=30), usegmt=True),
         lower=0.0,
         upper=0.0,
     ),

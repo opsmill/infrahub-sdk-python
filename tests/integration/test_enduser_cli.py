@@ -200,8 +200,8 @@ class TestEnduserCliWrite(_EnduserCliBase):
     async def test_create_inline_verify(self, base_dataset: None, client: InfrahubClient) -> None:
         """Verify the object created by test_create_inline exists."""
         node = await client.get(kind="TestingPerson", id="Integration Test Person")
-        assert node.name.value == "Integration Test Person"  # type: ignore[union-attr]
-        assert node.height.value == 190  # type: ignore[union-attr]
+        assert node.name.value == "Integration Test Person"
+        assert node.height.value == 190
 
     def test_create_missing_args(self, base_dataset: None) -> None:
         """Create without --set or --file fails."""
@@ -220,7 +220,7 @@ class TestEnduserCliWrite(_EnduserCliBase):
     async def test_update_inline_verify(self, base_dataset: None, client: InfrahubClient) -> None:
         """Verify the update from test_update_inline persisted."""
         node = await client.get(kind="TestingPerson", id="Sophia Walker")
-        assert node.height.value == 175  # type: ignore[union-attr]
+        assert node.height.value == 175
 
     async def test_delete_setup(self, base_dataset: None, client: InfrahubClient) -> None:
         """Create a throwaway object for the delete test."""

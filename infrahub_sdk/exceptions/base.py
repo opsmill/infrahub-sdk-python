@@ -1,9 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any, ClassVar, Protocol, TypeGuard
-
-from typing_extensions import Self
+from typing import Any, ClassVar, Protocol, Self, TypeGuard
 
 # The code the server reports where its own catalogue has no entry for the failure.
 UNDEFINED_ERROR_CODE = "UNDEFINED_ERROR"

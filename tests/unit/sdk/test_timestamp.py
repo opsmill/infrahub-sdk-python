@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Literal, TypedDict
 
 import pytest
@@ -7,8 +7,6 @@ from whenever import Instant, ZonedDateTime
 
 from infrahub_sdk.exceptions import TimestampFormatError
 from infrahub_sdk.timestamp import Timestamp
-
-UTC = timezone.utc  # Required for older versions of Python
 
 
 def test_init_empty() -> None:
@@ -33,13 +31,13 @@ def test_parse_string() -> None:
     ref = "2022-01-01T10:00:00.000000Z"
 
     assert Timestamp._parse_string(ref).to_instant() == Instant.parse_iso(ref)
-    assert Timestamp._parse_string("5m")
-    assert Timestamp._parse_string("10min")
-    assert Timestamp._parse_string("2h")
-    assert Timestamp._parse_string("10s")
+    assert Timestamp._parse_string("5m") is not None
+    assert Timestamp._parse_string("10min") is not None
+    assert Timestamp._parse_string("2h") is not None
+    assert Timestamp._parse_string("10s") is not None
     assert Timestamp._parse_string("2025-01-02").format_iso() == "2025-01-02T12:00:00+00:00[UTC]"
-    assert Timestamp._parse_string("2024-06-04T03:13:03.386270")
-    assert Timestamp._parse_string("2025-03-05T18:01:52+01:00")
+    assert Timestamp._parse_string("2024-06-04T03:13:03.386270") is not None
+    assert Timestamp._parse_string("2025-03-05T18:01:52+01:00") is not None
     with pytest.raises(TimestampFormatError):
         Timestamp._parse_string("notvalid")
 

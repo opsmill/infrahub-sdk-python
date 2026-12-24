@@ -459,11 +459,15 @@ class CoreChangeThread(CoreThread):
 
 class CoreCheckDefinition(CoreTaskTarget):
     class_name: String
+    dependencies: ListAttributeOptional
+    dependencies_complete: BooleanOptional
     description: StringOptional
     file_path: String
+    fingerprint: StringOptional
     name: String
     parameters: JSONAttributeOptional
     timeout: Integer
+    instances: RelationshipManager[CoreCheckInstance]
     member_of_groups: RelationshipManager[CoreGroup]
     query: RelationshipAttribute[CoreGraphQLQuery]
     repository: RelationshipAttribute[CoreGenericRepository]
@@ -471,6 +475,18 @@ class CoreCheckDefinition(CoreTaskTarget):
     tags: RelationshipManager[BuiltinTag]
     targets: RelationshipAttribute[CoreGroup]
     validators: RelationshipManager[CoreUserValidator]
+
+
+class CoreCheckInstance(CoreTaskTarget):
+    conclusion: String
+    last_run_at: DateTimeOptional
+    message: StringOptional
+    name: String
+    severity: String
+    definition: RelationshipAttribute[CoreCheckDefinition]
+    member_of_groups: RelationshipManager[CoreGroup]
+    object: RelationshipAttribute[CoreNode]
+    subscriber_of_groups: RelationshipManager[CoreGroup]
 
 
 class CoreCustomWebhook(CoreWebhook, CoreTaskTarget):
@@ -806,6 +822,7 @@ class CoreNumberPoolRange(CoreWeightedPoolResource):
 
 class CoreObjectPermission(CoreBasePermission):
     action: String
+    applies_to: String
     decision: Integer
     description: StringOptional
     identifier: StringOptional
@@ -966,6 +983,7 @@ class CoreSchemaValidator(CoreValidator):
 
 
 class CoreStandardCheck(CoreCheck):
+    check_instance_id: StringOptional
     conclusion: String
     created_at: DateTimeOptional
     kind: String
@@ -1605,11 +1623,15 @@ class CoreChangeThreadSync(CoreThreadSync):
 
 class CoreCheckDefinitionSync(CoreTaskTargetSync):
     class_name: String
+    dependencies: ListAttributeOptional
+    dependencies_complete: BooleanOptional
     description: StringOptional
     file_path: String
+    fingerprint: StringOptional
     name: String
     parameters: JSONAttributeOptional
     timeout: Integer
+    instances: RelationshipManagerSync[CoreCheckInstanceSync]
     member_of_groups: RelationshipManagerSync[CoreGroupSync]
     query: RelationshipAttributeSync[CoreGraphQLQuerySync]
     repository: RelationshipAttributeSync[CoreGenericRepositorySync]
@@ -1617,6 +1639,18 @@ class CoreCheckDefinitionSync(CoreTaskTargetSync):
     tags: RelationshipManagerSync[BuiltinTagSync]
     targets: RelationshipAttributeSync[CoreGroupSync]
     validators: RelationshipManagerSync[CoreUserValidatorSync]
+
+
+class CoreCheckInstanceSync(CoreTaskTargetSync):
+    conclusion: String
+    last_run_at: DateTimeOptional
+    message: StringOptional
+    name: String
+    severity: String
+    definition: RelationshipAttributeSync[CoreCheckDefinitionSync]
+    member_of_groups: RelationshipManagerSync[CoreGroupSync]
+    object: RelationshipAttributeSync[CoreNodeSync]
+    subscriber_of_groups: RelationshipManagerSync[CoreGroupSync]
 
 
 class CoreCustomWebhookSync(CoreWebhookSync, CoreTaskTargetSync):
@@ -1952,6 +1986,7 @@ class CoreNumberPoolRangeSync(CoreWeightedPoolResourceSync):
 
 class CoreObjectPermissionSync(CoreBasePermissionSync):
     action: String
+    applies_to: String
     decision: Integer
     description: StringOptional
     identifier: StringOptional
@@ -2112,6 +2147,7 @@ class CoreSchemaValidatorSync(CoreValidatorSync):
 
 
 class CoreStandardCheckSync(CoreCheckSync):
+    check_instance_id: StringOptional
     conclusion: String
     created_at: DateTimeOptional
     kind: String

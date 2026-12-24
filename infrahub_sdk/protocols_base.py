@@ -1,12 +1,13 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Literal, Protocol, overload, runtime_checkable
 
 if TYPE_CHECKING:
     import ipaddress
 
     from .context import RequestContext
     from .node.metadata import NodeMetadata
+    from .node.mutation_result import DeleteResult, SaveResult
     from .schema import MainSchemaTypesAPI
 
 
@@ -234,48 +235,330 @@ class CoreNodeBase:
 
 
 class CoreNode(CoreNodeBase):
+    @overload
     async def save(
         self,
         allow_upsert: bool = False,
         update_group_context: bool | None = None,
         timeout: int | None = None,
         request_context: RequestContext | None = None,
+        *,
+        report_changes: Literal[False] = False,
     ) -> None: ...
 
-    async def delete(self, timeout: int | None = None, request_context: RequestContext | None = None) -> None: ...
+    @overload
+    async def save(
+        self,
+        allow_upsert: bool = False,
+        update_group_context: bool | None = None,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        *,
+        report_changes: Literal[True],
+    ) -> SaveResult: ...
+
+    @overload
+    async def save(
+        self,
+        allow_upsert: bool = False,
+        update_group_context: bool | None = None,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        *,
+        report_changes: bool,
+    ) -> SaveResult | None: ...
+
+    async def save(
+        self,
+        allow_upsert: bool = False,
+        update_group_context: bool | None = None,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        *,
+        report_changes: bool = False,
+    ) -> SaveResult | None: ...
+
+    @overload
+    async def delete(
+        self,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        *,
+        report_changes: Literal[False] = False,
+    ) -> None: ...
+
+    @overload
+    async def delete(
+        self,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        *,
+        report_changes: Literal[True],
+    ) -> DeleteResult: ...
+
+    @overload
+    async def delete(
+        self,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        *,
+        report_changes: bool,
+    ) -> DeleteResult | None: ...
+
+    async def delete(
+        self,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        *,
+        report_changes: bool = False,
+    ) -> DeleteResult | None: ...
+
+    @overload
+    async def update(
+        self,
+        do_full_update: bool,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        *,
+        report_changes: Literal[False] = False,
+    ) -> None: ...
+
+    @overload
+    async def update(
+        self,
+        do_full_update: bool,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        *,
+        report_changes: Literal[True],
+    ) -> SaveResult: ...
+
+    @overload
+    async def update(
+        self,
+        do_full_update: bool,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        *,
+        report_changes: bool,
+    ) -> SaveResult | None: ...
 
     async def update(
-        self, do_full_update: bool, timeout: int | None = None, request_context: RequestContext | None = None
+        self,
+        do_full_update: bool,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        *,
+        report_changes: bool = False,
+    ) -> SaveResult | None: ...
+
+    @overload
+    async def create(
+        self,
+        allow_upsert: bool = False,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        *,
+        report_changes: Literal[False] = False,
     ) -> None: ...
 
+    @overload
     async def create(
-        self, allow_upsert: bool = False, timeout: int | None = None, request_context: RequestContext | None = None
-    ) -> None: ...
+        self,
+        allow_upsert: bool = False,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        *,
+        report_changes: Literal[True],
+    ) -> SaveResult: ...
+
+    @overload
+    async def create(
+        self,
+        allow_upsert: bool = False,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        *,
+        report_changes: bool,
+    ) -> SaveResult | None: ...
+
+    async def create(
+        self,
+        allow_upsert: bool = False,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        *,
+        report_changes: bool = False,
+    ) -> SaveResult | None: ...
 
     async def add_relationships(self, relation_to_update: str, related_nodes: list[str]) -> None: ...
 
     async def remove_relationships(self, relation_to_update: str, related_nodes: list[str]) -> None: ...
 
+    async def extract(self, params: dict[str, str]) -> dict[str, Any]:
+        raise NotImplementedError
+
 
 class CoreNodeSync(CoreNodeBase):
+    @overload
     def save(
         self,
         allow_upsert: bool = False,
         update_group_context: bool | None = None,
         timeout: int | None = None,
         request_context: RequestContext | None = None,
+        *,
+        report_changes: Literal[False] = False,
     ) -> None: ...
 
-    def delete(self, timeout: int | None = None, request_context: RequestContext | None = None) -> None: ...
+    @overload
+    def save(
+        self,
+        allow_upsert: bool = False,
+        update_group_context: bool | None = None,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        *,
+        report_changes: Literal[True],
+    ) -> SaveResult: ...
+
+    @overload
+    def save(
+        self,
+        allow_upsert: bool = False,
+        update_group_context: bool | None = None,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        *,
+        report_changes: bool,
+    ) -> SaveResult | None: ...
+
+    def save(
+        self,
+        allow_upsert: bool = False,
+        update_group_context: bool | None = None,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        *,
+        report_changes: bool = False,
+    ) -> SaveResult | None: ...
+
+    @overload
+    def delete(
+        self,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        *,
+        report_changes: Literal[False] = False,
+    ) -> None: ...
+
+    @overload
+    def delete(
+        self,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        *,
+        report_changes: Literal[True],
+    ) -> DeleteResult: ...
+
+    @overload
+    def delete(
+        self,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        *,
+        report_changes: bool,
+    ) -> DeleteResult | None: ...
+
+    def delete(
+        self,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        *,
+        report_changes: bool = False,
+    ) -> DeleteResult | None: ...
+
+    @overload
+    def update(
+        self,
+        do_full_update: bool,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        *,
+        report_changes: Literal[False] = False,
+    ) -> None: ...
+
+    @overload
+    def update(
+        self,
+        do_full_update: bool,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        *,
+        report_changes: Literal[True],
+    ) -> SaveResult: ...
+
+    @overload
+    def update(
+        self,
+        do_full_update: bool,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        *,
+        report_changes: bool,
+    ) -> SaveResult | None: ...
 
     def update(
-        self, do_full_update: bool, timeout: int | None = None, request_context: RequestContext | None = None
+        self,
+        do_full_update: bool,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        *,
+        report_changes: bool = False,
+    ) -> SaveResult | None: ...
+
+    @overload
+    def create(
+        self,
+        allow_upsert: bool = False,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        *,
+        report_changes: Literal[False] = False,
     ) -> None: ...
 
+    @overload
     def create(
-        self, allow_upsert: bool = False, timeout: int | None = None, request_context: RequestContext | None = None
-    ) -> None: ...
+        self,
+        allow_upsert: bool = False,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        *,
+        report_changes: Literal[True],
+    ) -> SaveResult: ...
+
+    @overload
+    def create(
+        self,
+        allow_upsert: bool = False,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        *,
+        report_changes: bool,
+    ) -> SaveResult | None: ...
+
+    def create(
+        self,
+        allow_upsert: bool = False,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        *,
+        report_changes: bool = False,
+    ) -> SaveResult | None: ...
 
     def add_relationships(self, relation_to_update: str, related_nodes: list[str]) -> None: ...
 
     def remove_relationships(self, relation_to_update: str, related_nodes: list[str]) -> None: ...
+
+    def extract(self, params: dict[str, str]) -> dict[str, Any]:
+        raise NotImplementedError

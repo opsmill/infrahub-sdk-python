@@ -1,1 +1,0 @@
-The default number of batch tasks that run at the same time, 5, is now available as `DEFAULT_MAX_CONCURRENT_EXECUTION` in `infrahub_sdk.constants`. `InfrahubBatch`, `InfrahubBatchSync` and `Config` use it as their default, so code that receives an optional concurrency value can pass `DEFAULT_MAX_CONCURRENT_EXECUTION` when the value is `None` instead of repeating the number 5.

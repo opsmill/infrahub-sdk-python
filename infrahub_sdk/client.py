@@ -5,17 +5,16 @@ import copy
 import logging
 import shutil
 import tempfile
-from collections.abc import AsyncIterator, Callable, Coroutine, Iterable, Iterator, Mapping, MutableMapping
+from collections.abc import AsyncGenerator, Callable, Coroutine, Generator, Iterable, Mapping, MutableMapping
 from contextlib import AsyncExitStack, ExitStack, asynccontextmanager, contextmanager, suppress
 from datetime import datetime
 from enum import Enum
 from functools import wraps
-from typing import TYPE_CHECKING, Any, BinaryIO, Literal, TypedDict, TypeVar, cast, overload
+from typing import TYPE_CHECKING, Any, BinaryIO, Literal, Self, TypedDict, TypeVar, cast, overload
 from urllib.parse import quote, urlencode
 
 import httpx
 import ujson
-from typing_extensions import Self
 
 from .batch import InfrahubBatch, InfrahubBatchSync
 from .branch import MUTATION_QUERY_TASK, BranchData, InfrahubBranchManager, InfrahubBranchManagerSync
@@ -50,7 +49,7 @@ from .node import InfrahubNode, InfrahubNodeSync
 from .node._only import check_only_conflict, only_peer_relationships, only_query_fields
 from .object_store import ObjectStore, ObjectStoreSync
 from .protocols_base import CoreNode, CoreNodeSync
-from .queries import QUERY_USER, get_commit_update_mutation
+from .queries import QUERY_RELATIONSHIP_INPUT, QUERY_USER, get_commit_update_mutation, relationship_input_is_object
 from .query_groups import InfrahubGroupContext, InfrahubGroupContextSync
 from .rate_limit import RateLimitRetryHandler
 from .retry import CONNECTION_LOST_EXCEPTIONS, RetryState, TransientRetryHandler
@@ -107,7 +106,7 @@ def _is_rewindable(file_content: BinaryIO) -> bool:
 
 
 @contextmanager
-def _seekable_upload(file_content: BinaryIO | None) -> Iterator[BinaryIO | None]:
+def _seekable_upload(file_content: BinaryIO | None) -> Generator[BinaryIO | None, None, None]:
     """Yield ``file_content`` when it can be rewound, otherwise a seekable copy that is closed afterwards.
 
     A retried upload re-sends the file from the start, which a pipe, a socket or another non-seekable
@@ -126,7 +125,7 @@ def _seekable_upload(file_content: BinaryIO | None) -> Iterator[BinaryIO | None]
 
 
 @asynccontextmanager
-async def _aseekable_upload(file_content: BinaryIO | None) -> AsyncIterator[BinaryIO | None]:
+async def _aseekable_upload(file_content: BinaryIO | None) -> AsyncGenerator[BinaryIO | None, None]:
     """Async counterpart of :func:`_seekable_upload`.
 
     The copy runs in a worker thread, so draining a slow or large stream does not block the event loop
@@ -348,6 +347,7 @@ class BaseClient:
         self.group_context: InfrahubGroupContext | InfrahubGroupContextSync
         self._initialize()
         self._request_context: RequestContext | None = None
+        self._relationship_input_object: bool | None = None
         _ = self.config.tls_context  # Early load of the TLS context to catch errors
 
     @property
@@ -589,6 +589,13 @@ class InfrahubClient(BaseClient):
         )
         info = response.get("InfrahubInfo", {})
         return ServerInfo(version=info.get("version", ""), deployment_id=info.get("deployment_id", ""))
+
+    async def _accepts_relationship_input_object(self) -> bool:
+        """Tell if the server takes each relationship input as an object with its peers, owners and sources."""
+        if self._relationship_input_object is None:
+            response = await self.execute_graphql(query=QUERY_RELATIONSHIP_INPUT, tracker="query-relationship-input")
+            self._relationship_input_object = relationship_input_is_object(response)
+        return self._relationship_input_object
 
     async def get_user(self) -> dict:
         """Return user information."""
@@ -1582,6 +1589,7 @@ class InfrahubClient(BaseClient):
         """
         clone = InfrahubClient(config=self.config.clone(branch=branch))
         clone._request_context = self._request_context.model_copy(deep=True) if self._request_context else None
+        clone._relationship_input_object = self._relationship_input_object
         return clone
 
     async def execute_graphql(
@@ -1940,7 +1948,7 @@ class InfrahubClient(BaseClient):
         headers: dict | None = None,
         timeout: int | None = None,
         retry_state: RetryState | None = None,
-    ) -> AsyncIterator[httpx.Response]:
+    ) -> AsyncGenerator[httpx.Response, None]:
         """Execute a streaming HTTP GET with HTTPX.
 
         Returns an async context manager that yields the streaming response.
@@ -2618,6 +2626,13 @@ class InfrahubClientSync(BaseClient):
         info = response.get("InfrahubInfo", {})
         return ServerInfo(version=info.get("version", ""), deployment_id=info.get("deployment_id", ""))
 
+    def _accepts_relationship_input_object(self) -> bool:
+        """Tell if the server takes each relationship input as an object with its peers, owners and sources."""
+        if self._relationship_input_object is None:
+            response = self.execute_graphql(query=QUERY_RELATIONSHIP_INPUT, tracker="query-relationship-input")
+            self._relationship_input_object = relationship_input_is_object(response)
+        return self._relationship_input_object
+
     def get_user(self) -> dict:
         """Return user information."""
         return self.execute_graphql(query=QUERY_USER, operation_name="GET_PROFILE_DETAILS")
@@ -2679,6 +2694,7 @@ class InfrahubClientSync(BaseClient):
         """
         clone = InfrahubClientSync(config=self.config.clone(branch=branch))
         clone._request_context = self._request_context.model_copy(deep=True) if self._request_context else None
+        clone._relationship_input_object = self._relationship_input_object
         return clone
 
     def execute_graphql(
@@ -4324,7 +4340,7 @@ class InfrahubClientSync(BaseClient):
         headers: dict | None = None,
         timeout: int | None = None,
         retry_state: RetryState | None = None,
-    ) -> Iterator[httpx.Response]:
+    ) -> Generator[httpx.Response, None, None]:
         """Execute a streaming HTTP GET with HTTPX.
 
         Returns a context manager that yields the streaming response.

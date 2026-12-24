@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from pathlib import Path
+from typing import assert_never
 
 import jinja2
-from typing_extensions import assert_never
 
 from .. import protocols as sdk_protocols
 from ..schema import (

@@ -4,7 +4,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from copy import copy, deepcopy
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, BinaryIO, overload
+from typing import TYPE_CHECKING, Any, BinaryIO, Literal, overload
 
 from ..constants import InfrahubClientMode, PoolAllocationProvenance, Priority
 from ..exceptions import (
@@ -39,11 +39,20 @@ from .constants import (
     UPLOAD_IF_CHANGED_FEATURE_NOT_SUPPORTED_MESSAGE,
 )
 from .metadata import NodeMetadata
+from .mutation_result import (
+    DeleteResult,
+    SaveResult,
+    _delete_report_query,
+    _delete_result_from_payload,
+    _InvalidMutationReportError,
+    _save_report_query,
+    _save_result_from_payload,
+)
 from .related_node import RelatedNode, RelatedNodeBase, RelatedNodeSync
 from .relationship import RelationshipManager, RelationshipManagerBase, RelationshipManagerSync
 
 if TYPE_CHECKING:
-    from typing_extensions import Self
+    from typing import Self
 
     from ..client import InfrahubClient, InfrahubClientSync
     from ..context import RequestContext
@@ -135,6 +144,10 @@ class InfrahubNodeBase:
         self._existing: bool = True
         self._attribute_data: dict[str, Attribute] = {}
         self._metadata: NodeMetadata | None = None
+        # The `node_metadata` input (owners and sources) that the next mutation sends.
+        self._node_metadata_input: dict[str, Any] | None = None
+        # The owners of each attribute and relationship, by name, that the next mutation sends.
+        self._field_owners_input: dict[str, list[dict[str, Any]] | None] = {}
         self._only_marker: OnlyMarker | None = None
         # Set only on a node from `only` whose response contained `hfid`, so default nodes keep calculating theirs.
         self._server_hfid: list[Any] | None = None
@@ -401,6 +414,19 @@ class InfrahubNodeBase:
 
         return client.request_context.model_dump(exclude_none=True, exclude={"priority"}) or None
 
+    @staticmethod
+    def _generate_delete_mutation_query(report_changes: bool) -> dict[str, Any]:
+        query: dict[str, Any] = {"ok": None}
+        if report_changes:
+            query.update(_delete_report_query())
+        return query
+
+    @staticmethod
+    def _build_delete_result(mutation_name: str, response: dict[str, Any], report_changes: bool) -> DeleteResult | None:
+        if not report_changes:
+            return None
+        return _delete_result_from_payload(response[mutation_name])
+
     def _init_relationships(self, data: dict | None = None) -> None:
         pass
 
@@ -441,7 +467,7 @@ class InfrahubNodeBase:
 
         """
         builtin_ipprefix_kind = "BuiltinIPPrefix"
-        return self.get_kind() == builtin_ipprefix_kind or builtin_ipprefix_kind in self._schema.inherit_from  # type: ignore[union-attr]
+        return self.get_kind() == builtin_ipprefix_kind or builtin_ipprefix_kind in self._schema.inherit_from
 
     def is_ip_address(self) -> bool:
         """Return whether this node represents an IP address.
@@ -451,7 +477,7 @@ class InfrahubNodeBase:
 
         """
         builtin_ipaddress_kind = "BuiltinIPAddress"
-        return self.get_kind() == builtin_ipaddress_kind or builtin_ipaddress_kind in self._schema.inherit_from  # type: ignore[union-attr]
+        return self.get_kind() == builtin_ipaddress_kind or builtin_ipaddress_kind in self._schema.inherit_from
 
     def is_resource_pool(self) -> bool:
         """Return whether this node is a resource pool.
@@ -632,6 +658,8 @@ class InfrahubNodeBase:
 
         mutation_variables = {key: type(value) for key, value in variables.items()}
 
+        self._add_owners_input(data=data)
+
         if self.id is not None:
             data["id"] = self.id
         elif self.hfid is not None and not exclude_hfid:
@@ -652,6 +680,34 @@ class InfrahubNodeBase:
             "variables": variables,
             "mutation_variables": mutation_variables,
         }
+
+    def _add_owners_input(self, data: dict[str, Any]) -> None:
+        node_metadata = dict(self._node_metadata_input or {})
+        for name, owners in self._field_owners_input.items():
+            if name in self._attributes:
+                data.setdefault(name, {})["owners"] = owners
+            else:
+                # A server that takes each relationship as a list of peers reads the relationship owners here.
+                node_metadata.setdefault("field_owners", []).append({"field": name, "owners": owners})
+        if node_metadata:
+            data["node_metadata"] = node_metadata
+
+    def _sends_relationship_input(self, data: dict[str, Any]) -> bool:
+        return "field_owners" in data.get("node_metadata", {}) or any(name in data for name in self._relationships)
+
+    def _use_relationship_input_objects(self, data: dict[str, Any]) -> None:
+        """Change each relationship input to the object that holds the peers and the owners of the relationship."""
+        for name in self._relationships:
+            if name in data:
+                rel_schema = self._schema.get_relationship(name=name)
+                key = "peers" if rel_schema.cardinality == RelationshipCardinality.MANY else "peer"
+                data[name] = {key: data[name]}
+
+        node_metadata = data.get("node_metadata", {})
+        for entry in node_metadata.pop("field_owners", []):
+            data.setdefault(entry["field"], {})["owners"] = entry["owners"]
+        if "node_metadata" in data and not node_metadata:
+            data.pop("node_metadata")
 
     @staticmethod
     def _keeps_unmodified_key(data_item: dict, item_key: str) -> bool:
@@ -1406,12 +1462,44 @@ class InfrahubNode(InfrahubNodeBase):
 
         return UploadResult(was_uploaded=True, checksum=local_digest)
 
+    @overload
     async def delete(
         self,
         timeout: int | None = None,
         request_context: RequestContext | None = None,
         priority: Priority | None = None,
-    ) -> None:
+        *,
+        report_changes: Literal[False] = False,
+    ) -> None: ...
+
+    @overload
+    async def delete(
+        self,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        priority: Priority | None = None,
+        *,
+        report_changes: Literal[True],
+    ) -> DeleteResult: ...
+
+    @overload
+    async def delete(
+        self,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        priority: Priority | None = None,
+        *,
+        report_changes: bool,
+    ) -> DeleteResult | None: ...
+
+    async def delete(
+        self,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        priority: Priority | None = None,
+        *,
+        report_changes: bool = False,
+    ) -> DeleteResult | None:
         """Delete this node on the backend.
 
         Args:
@@ -1421,25 +1509,73 @@ class InfrahubNode(InfrahubNodeBase):
                 to the mutation. When omitted, the client's request context is used.
             priority (Priority, optional): Per-request priority emitted as the X-Priority header,
                 overriding the client default for this request only.
+            report_changes (bool, optional): When ``True``, ask the server which nodes the delete
+                changed and return them. Defaults to ``False``.
+
+        Returns:
+            DeleteResult | None: The nodes that the delete changed when ``report_changes`` is
+                ``True``, otherwise ``None``.
+
+        Raises:
+            InvalidResponseError: If ``report_changes`` is ``True`` and the report in the
+                response is not valid. The server already deleted the node.
 
         """
         input_data = {"data": {"id": self.id}}
         if context_data := self._get_request_context(request_context=request_context):
             input_data["context"] = context_data
 
-        mutation_query = {"ok": None}
+        mutation_name = f"{self._schema.kind}Delete"
+        mutation_query = self._generate_delete_mutation_query(report_changes=report_changes)
         query = Mutation(
-            mutation=f"{self._schema.kind}Delete",
+            mutation=mutation_name,
             input_data=input_data,
             query=mutation_query,
         )
-        await self._client.execute_graphql(
+        response = await self._client.execute_graphql(
             query=query.render(),
             branch_name=self._branch,
             timeout=timeout,
             tracker=f"mutation-{str(self._schema.kind).lower()}-delete",
             priority=priority,
         )
+        return self._build_delete_result(mutation_name=mutation_name, response=response, report_changes=report_changes)
+
+    @overload
+    async def save(
+        self,
+        allow_upsert: bool = False,
+        update_group_context: bool | None = None,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        priority: Priority | None = None,
+        *,
+        report_changes: Literal[False] = False,
+    ) -> None: ...
+
+    @overload
+    async def save(
+        self,
+        allow_upsert: bool = False,
+        update_group_context: bool | None = None,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        priority: Priority | None = None,
+        *,
+        report_changes: Literal[True],
+    ) -> SaveResult: ...
+
+    @overload
+    async def save(
+        self,
+        allow_upsert: bool = False,
+        update_group_context: bool | None = None,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        priority: Priority | None = None,
+        *,
+        report_changes: bool,
+    ) -> SaveResult | None: ...
 
     async def save(
         self,
@@ -1448,7 +1584,9 @@ class InfrahubNode(InfrahubNodeBase):
         timeout: int | None = None,
         request_context: RequestContext | None = None,
         priority: Priority | None = None,
-    ) -> None:
+        *,
+        report_changes: bool = False,
+    ) -> SaveResult | None:
         """Persist this node to the backend, creating or updating it as appropriate.
 
         New nodes are created (or upserted when ``allow_upsert`` is set), and existing
@@ -1468,14 +1606,38 @@ class InfrahubNode(InfrahubNodeBase):
                 to the mutation. When omitted, the client's request context is used.
             priority (Priority, optional): Per-request priority emitted as the X-Priority header,
                 overriding the client default for this request only.
+            report_changes (bool, optional): When ``True``, ask the server what the mutation did
+                and which nodes it changed, and return them. Defaults to ``False``.
+
+        Returns:
+            SaveResult | None: The outcome and the nodes that the mutation changed when
+                ``report_changes`` is ``True``, otherwise ``None``.
+
+        Raises:
+            InvalidResponseError: If ``report_changes`` is ``True`` and the report in the
+                response is not valid. The server already applied the mutation, so the node is
+                still added to the client store and, when applicable, to the group context before
+                the error is raised.
 
         """
-        if self._existing is False or allow_upsert is True:
-            await self.create(
-                allow_upsert=allow_upsert, timeout=timeout, request_context=request_context, priority=priority
-            )
-        else:
-            await self.update(timeout=timeout, request_context=request_context, priority=priority)
+        report_error: _InvalidMutationReportError | None = None
+        result: SaveResult | None = None
+        try:
+            if self._existing is False or allow_upsert is True:
+                result = await self.create(
+                    allow_upsert=allow_upsert,
+                    timeout=timeout,
+                    request_context=request_context,
+                    priority=priority,
+                    report_changes=report_changes,
+                )
+            else:
+                result = await self.update(
+                    timeout=timeout, request_context=request_context, priority=priority, report_changes=report_changes
+                )
+        except _InvalidMutationReportError as exc:
+            # The server saved the node, so a tracking run must not treat it as unused.
+            report_error = exc
 
         if update_group_context is None and self._client.mode == InfrahubClientMode.TRACKING:
             update_group_context = True
@@ -1493,6 +1655,10 @@ class InfrahubNode(InfrahubNodeBase):
             await self._client.group_context.add_related_nodes(ids=[self.id], update_group_context=update_group_context)
 
         self._client.store.set(node=self)
+
+        if report_error is not None:
+            raise report_error
+        return result
 
     async def _process_hierarchical_fields(
         self,
@@ -1868,7 +2034,7 @@ class InfrahubNode(InfrahubNodeBase):
         tracker = f"mutation-{str(self._schema.kind).lower()}-relationshipremove-{relation_to_update}"
         await self._client.execute_graphql(query=query, branch_name=self._branch, tracker=tracker)
 
-    def _generate_mutation_query(self) -> dict[str, Any]:
+    def _generate_mutation_query(self, report_changes: bool = False) -> dict[str, Any]:
         query_result: dict[str, Any] = {"ok": None, "object": {"id": None}}
 
         for attr_name in self._attributes:
@@ -1882,6 +2048,9 @@ class InfrahubNode(InfrahubNodeBase):
 
             query_result["object"].update(rel._generate_mutation_query())
 
+        if report_changes:
+            query_result.update(_save_report_query())
+
         return query_result
 
     async def _process_mutation_result(
@@ -1890,7 +2059,8 @@ class InfrahubNode(InfrahubNodeBase):
         response: dict[str, Any],
         timeout: int | None = None,
         priority: Priority | None = None,
-    ) -> None:
+        report_changes: bool = False,
+    ) -> SaveResult | None:
         object_response: dict[str, Any] = response[mutation_name]["object"]
         self.id = object_response["id"]
         self._existing = True
@@ -1917,13 +2087,69 @@ class InfrahubNode(InfrahubNodeBase):
             await related_node.fetch(timeout=timeout, priority=priority)
             setattr(self, rel_name, related_node)
 
+        if not report_changes:
+            return None
+        return _save_result_from_payload(response[mutation_name])
+
+    async def _generate_mutation_input(
+        self,
+        exclude_unmodified: bool = False,
+        exclude_hfid: bool = False,
+        request_context: RequestContext | None = None,
+    ) -> dict[str, dict]:
+        input_data = self._generate_input_data(
+            exclude_unmodified=exclude_unmodified, exclude_hfid=exclude_hfid, request_context=request_context
+        )
+        data = input_data["data"]["data"]
+        # An older server takes only the list form, so the client asks which form this server takes.
+        if self._sends_relationship_input(data=data):
+            await self._client._accepts_relationship_input_object()
+        if self._client._relationship_input_object:
+            self._use_relationship_input_objects(data=data)
+        return input_data
+
+    @overload
     async def create(
         self,
         allow_upsert: bool = False,
         timeout: int | None = None,
         request_context: RequestContext | None = None,
         priority: Priority | None = None,
-    ) -> None:
+        *,
+        report_changes: Literal[False] = False,
+    ) -> None: ...
+
+    @overload
+    async def create(
+        self,
+        allow_upsert: bool = False,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        priority: Priority | None = None,
+        *,
+        report_changes: Literal[True],
+    ) -> SaveResult: ...
+
+    @overload
+    async def create(
+        self,
+        allow_upsert: bool = False,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        priority: Priority | None = None,
+        *,
+        report_changes: bool,
+    ) -> SaveResult | None: ...
+
+    async def create(
+        self,
+        allow_upsert: bool = False,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        priority: Priority | None = None,
+        *,
+        report_changes: bool = False,
+    ) -> SaveResult | None:
         """Create this node on the backend.
 
         For nodes inheriting from ``CoreFileObject``, the file content set with
@@ -1942,9 +2168,19 @@ class InfrahubNode(InfrahubNodeBase):
                 to the mutation. When omitted, the client's request context is used.
             priority (Priority, optional): Per-request priority emitted as the X-Priority header,
                 overriding the client default for this request only.
+            report_changes (bool, optional): When ``True``, ask the server what the mutation did
+                and which nodes it changed, and return them. Defaults to ``False``.
+
+        Returns:
+            SaveResult | None: The outcome and the nodes that the mutation changed when
+                ``report_changes`` is ``True``, otherwise ``None``.
 
         Raises:
             ValueError: If this is a file-object node and no file content has been set.
+            GraphQLError: If the server refuses the mutation.
+            InvalidResponseError: If ``report_changes`` is ``True`` and the report in the
+                response is not valid. The server already applied the mutation, and the node
+                already holds the ID and the values from the response.
 
         """
         self._validate_upsert(allow_upsert=allow_upsert)
@@ -1955,16 +2191,16 @@ class InfrahubNode(InfrahubNodeBase):
                 "file content before saving."
             )
 
-        mutation_query = self._generate_mutation_query()
+        mutation_query = self._generate_mutation_query(report_changes=report_changes)
 
         # Upserting means we may want to create, meaning payload contains all mandatory fields required for a creation,
         # so hfid is just redondant information. Currently, upsert mutation has performance overhead if `hfid` is filled.
         if allow_upsert:
-            input_data = self._generate_input_data(exclude_hfid=True, request_context=request_context)
+            input_data = await self._generate_mutation_input(exclude_hfid=True, request_context=request_context)
             mutation_name = f"{self._schema.kind}Upsert"
             tracker = f"mutation-{str(self._schema.kind).lower()}-upsert"
         else:
-            input_data = self._generate_input_data(exclude_hfid=True, request_context=request_context)
+            input_data = await self._generate_mutation_input(exclude_hfid=True, request_context=request_context)
             mutation_name = f"{self._schema.kind}Create"
             tracker = f"mutation-{str(self._schema.kind).lower()}-create"
 
@@ -2002,9 +2238,46 @@ class InfrahubNode(InfrahubNodeBase):
                 timeout=timeout,
                 priority=priority,
             )
-        await self._process_mutation_result(
-            mutation_name=mutation_name, response=response, timeout=timeout, priority=priority
+        return await self._process_mutation_result(
+            mutation_name=mutation_name,
+            response=response,
+            timeout=timeout,
+            priority=priority,
+            report_changes=report_changes,
         )
+
+    @overload
+    async def update(
+        self,
+        do_full_update: bool = False,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        priority: Priority | None = None,
+        *,
+        report_changes: Literal[False] = False,
+    ) -> None: ...
+
+    @overload
+    async def update(
+        self,
+        do_full_update: bool = False,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        priority: Priority | None = None,
+        *,
+        report_changes: Literal[True],
+    ) -> SaveResult: ...
+
+    @overload
+    async def update(
+        self,
+        do_full_update: bool = False,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        priority: Priority | None = None,
+        *,
+        report_changes: bool,
+    ) -> SaveResult | None: ...
 
     async def update(
         self,
@@ -2012,7 +2285,9 @@ class InfrahubNode(InfrahubNodeBase):
         timeout: int | None = None,
         request_context: RequestContext | None = None,
         priority: Priority | None = None,
-    ) -> None:
+        *,
+        report_changes: bool = False,
+    ) -> SaveResult | None:
         """Update this node on the backend.
 
         By default only the modified attributes and relationships are sent so the server
@@ -2031,10 +2306,28 @@ class InfrahubNode(InfrahubNodeBase):
                 to the mutation. When omitted, the client's request context is used.
             priority (Priority, optional): Per-request priority emitted as the X-Priority header,
                 overriding the client default for this request only.
+            report_changes (bool, optional): When ``True``, ask the server what the mutation did
+                and which nodes it changed, and return them. Defaults to ``False``.
+
+        Returns:
+            SaveResult | None: The outcome and the nodes that the mutation changed when
+                ``report_changes`` is ``True``, otherwise ``None``.
+
+        Raises:
+            GraphQLError: If the server rejects the mutation. The node is left as it was
+                before the call.
+            InvalidResponseError: If ``report_changes`` is ``True`` and the report in the
+                response is not valid. The node already holds the values from the response,
+                such as values allocated from a resource pool.
+
+        Raises:
+            GraphQLError: If the server refuses the mutation.
 
         """
-        input_data = self._generate_input_data(exclude_unmodified=not do_full_update, request_context=request_context)
-        mutation_query = self._generate_mutation_query()
+        input_data = await self._generate_mutation_input(
+            exclude_unmodified=not do_full_update, request_context=request_context
+        )
+        mutation_query = self._generate_mutation_query(report_changes=report_changes)
         mutation_name = f"{self._schema.kind}Update"
         tracker = f"mutation-{str(self._schema.kind).lower()}-update"
 
@@ -2072,8 +2365,12 @@ class InfrahubNode(InfrahubNodeBase):
                 variables=input_data["variables"],
                 priority=priority,
             )
-        await self._process_mutation_result(
-            mutation_name=mutation_name, response=response, timeout=timeout, priority=priority
+        return await self._process_mutation_result(
+            mutation_name=mutation_name,
+            response=response,
+            timeout=timeout,
+            priority=priority,
+            report_changes=report_changes,
         )
 
     async def _process_relationships(
@@ -2759,12 +3056,44 @@ class InfrahubNodeSync(InfrahubNodeBase):
 
         return UploadResult(was_uploaded=True, checksum=local_digest)
 
+    @overload
     def delete(
         self,
         timeout: int | None = None,
         request_context: RequestContext | None = None,
         priority: Priority | None = None,
-    ) -> None:
+        *,
+        report_changes: Literal[False] = False,
+    ) -> None: ...
+
+    @overload
+    def delete(
+        self,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        priority: Priority | None = None,
+        *,
+        report_changes: Literal[True],
+    ) -> DeleteResult: ...
+
+    @overload
+    def delete(
+        self,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        priority: Priority | None = None,
+        *,
+        report_changes: bool,
+    ) -> DeleteResult | None: ...
+
+    def delete(
+        self,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        priority: Priority | None = None,
+        *,
+        report_changes: bool = False,
+    ) -> DeleteResult | None:
         """Delete this node on the backend.
 
         Args:
@@ -2774,25 +3103,73 @@ class InfrahubNodeSync(InfrahubNodeBase):
                 to the mutation. When omitted, the client's request context is used.
             priority (Priority, optional): Per-request priority emitted as the X-Priority header,
                 overriding the client default for this request only.
+            report_changes (bool, optional): When ``True``, ask the server which nodes the delete
+                changed and return them. Defaults to ``False``.
+
+        Returns:
+            DeleteResult | None: The nodes that the delete changed when ``report_changes`` is
+                ``True``, otherwise ``None``.
+
+        Raises:
+            InvalidResponseError: If ``report_changes`` is ``True`` and the report in the
+                response is not valid. The server already deleted the node.
 
         """
         input_data = {"data": {"id": self.id}}
         if context_data := self._get_request_context(request_context=request_context):
             input_data["context"] = context_data
 
-        mutation_query = {"ok": None}
+        mutation_name = f"{self._schema.kind}Delete"
+        mutation_query = self._generate_delete_mutation_query(report_changes=report_changes)
         query = Mutation(
-            mutation=f"{self._schema.kind}Delete",
+            mutation=mutation_name,
             input_data=input_data,
             query=mutation_query,
         )
-        self._client.execute_graphql(
+        response = self._client.execute_graphql(
             query=query.render(),
             branch_name=self._branch,
             tracker=f"mutation-{str(self._schema.kind).lower()}-delete",
             timeout=timeout,
             priority=priority,
         )
+        return self._build_delete_result(mutation_name=mutation_name, response=response, report_changes=report_changes)
+
+    @overload
+    def save(
+        self,
+        allow_upsert: bool = False,
+        update_group_context: bool | None = None,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        priority: Priority | None = None,
+        *,
+        report_changes: Literal[False] = False,
+    ) -> None: ...
+
+    @overload
+    def save(
+        self,
+        allow_upsert: bool = False,
+        update_group_context: bool | None = None,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        priority: Priority | None = None,
+        *,
+        report_changes: Literal[True],
+    ) -> SaveResult: ...
+
+    @overload
+    def save(
+        self,
+        allow_upsert: bool = False,
+        update_group_context: bool | None = None,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        priority: Priority | None = None,
+        *,
+        report_changes: bool,
+    ) -> SaveResult | None: ...
 
     def save(
         self,
@@ -2801,7 +3178,9 @@ class InfrahubNodeSync(InfrahubNodeBase):
         timeout: int | None = None,
         request_context: RequestContext | None = None,
         priority: Priority | None = None,
-    ) -> None:
+        *,
+        report_changes: bool = False,
+    ) -> SaveResult | None:
         """Persist this node to the backend, creating or updating it as appropriate.
 
         New nodes are created (or upserted when ``allow_upsert`` is set), and existing
@@ -2821,12 +3200,38 @@ class InfrahubNodeSync(InfrahubNodeBase):
                 to the mutation. When omitted, the client's request context is used.
             priority (Priority, optional): Per-request priority emitted as the X-Priority header,
                 overriding the client default for this request only.
+            report_changes (bool, optional): When ``True``, ask the server what the mutation did
+                and which nodes it changed, and return them. Defaults to ``False``.
+
+        Returns:
+            SaveResult | None: The outcome and the nodes that the mutation changed when
+                ``report_changes`` is ``True``, otherwise ``None``.
+
+        Raises:
+            InvalidResponseError: If ``report_changes`` is ``True`` and the report in the
+                response is not valid. The server already applied the mutation, so the node is
+                still added to the client store and, when applicable, to the group context before
+                the error is raised.
 
         """
-        if self._existing is False or allow_upsert is True:
-            self.create(allow_upsert=allow_upsert, timeout=timeout, request_context=request_context, priority=priority)
-        else:
-            self.update(timeout=timeout, request_context=request_context, priority=priority)
+        report_error: _InvalidMutationReportError | None = None
+        result: SaveResult | None = None
+        try:
+            if self._existing is False or allow_upsert is True:
+                result = self.create(
+                    allow_upsert=allow_upsert,
+                    timeout=timeout,
+                    request_context=request_context,
+                    priority=priority,
+                    report_changes=report_changes,
+                )
+            else:
+                result = self.update(
+                    timeout=timeout, request_context=request_context, priority=priority, report_changes=report_changes
+                )
+        except _InvalidMutationReportError as exc:
+            # The server saved the node, so a tracking run must not treat it as unused.
+            report_error = exc
 
         if update_group_context is None and self._client.mode == InfrahubClientMode.TRACKING:
             update_group_context = True
@@ -2840,6 +3245,10 @@ class InfrahubNodeSync(InfrahubNodeBase):
             self._client.group_context.add_related_nodes(ids=[self.id], update_group_context=update_group_context)
 
         self._client.store.set(node=self)
+
+        if report_error is not None:
+            raise report_error
+        return result
 
     def _process_hierarchical_fields(
         self,
@@ -3216,7 +3625,7 @@ class InfrahubNodeSync(InfrahubNodeBase):
         tracker = f"mutation-{str(self._schema.kind).lower()}-relationshipremove-{relation_to_update}"
         self._client.execute_graphql(query=query, branch_name=self._branch, tracker=tracker)
 
-    def _generate_mutation_query(self) -> dict[str, Any]:
+    def _generate_mutation_query(self, report_changes: bool = False) -> dict[str, Any]:
         query_result: dict[str, Any] = {"ok": None, "object": {"id": None}}
 
         for attr_name in self._attributes:
@@ -3230,6 +3639,9 @@ class InfrahubNodeSync(InfrahubNodeBase):
 
             query_result["object"].update(rel._generate_mutation_query())
 
+        if report_changes:
+            query_result.update(_save_report_query())
+
         return query_result
 
     def _process_mutation_result(
@@ -3238,7 +3650,8 @@ class InfrahubNodeSync(InfrahubNodeBase):
         response: dict[str, Any],
         timeout: int | None = None,
         priority: Priority | None = None,
-    ) -> None:
+        report_changes: bool = False,
+    ) -> SaveResult | None:
         object_response: dict[str, Any] = response[mutation_name]["object"]
         self.id = object_response["id"]
         self._existing = True
@@ -3265,13 +3678,69 @@ class InfrahubNodeSync(InfrahubNodeBase):
             related_node.fetch(timeout=timeout, priority=priority)
             setattr(self, rel_name, related_node)
 
+        if not report_changes:
+            return None
+        return _save_result_from_payload(response[mutation_name])
+
+    def _generate_mutation_input(
+        self,
+        exclude_unmodified: bool = False,
+        exclude_hfid: bool = False,
+        request_context: RequestContext | None = None,
+    ) -> dict[str, dict]:
+        input_data = self._generate_input_data(
+            exclude_unmodified=exclude_unmodified, exclude_hfid=exclude_hfid, request_context=request_context
+        )
+        data = input_data["data"]["data"]
+        # An older server takes only the list form, so the client asks which form this server takes.
+        if self._sends_relationship_input(data=data):
+            self._client._accepts_relationship_input_object()
+        if self._client._relationship_input_object:
+            self._use_relationship_input_objects(data=data)
+        return input_data
+
+    @overload
     def create(
         self,
         allow_upsert: bool = False,
         timeout: int | None = None,
         request_context: RequestContext | None = None,
         priority: Priority | None = None,
-    ) -> None:
+        *,
+        report_changes: Literal[False] = False,
+    ) -> None: ...
+
+    @overload
+    def create(
+        self,
+        allow_upsert: bool = False,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        priority: Priority | None = None,
+        *,
+        report_changes: Literal[True],
+    ) -> SaveResult: ...
+
+    @overload
+    def create(
+        self,
+        allow_upsert: bool = False,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        priority: Priority | None = None,
+        *,
+        report_changes: bool,
+    ) -> SaveResult | None: ...
+
+    def create(
+        self,
+        allow_upsert: bool = False,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        priority: Priority | None = None,
+        *,
+        report_changes: bool = False,
+    ) -> SaveResult | None:
         """Create this node on the backend.
 
         For nodes inheriting from ``CoreFileObject``, the file content set with
@@ -3290,9 +3759,19 @@ class InfrahubNodeSync(InfrahubNodeBase):
                 to the mutation. When omitted, the client's request context is used.
             priority (Priority, optional): Per-request priority emitted as the X-Priority header,
                 overriding the client default for this request only.
+            report_changes (bool, optional): When ``True``, ask the server what the mutation did
+                and which nodes it changed, and return them. Defaults to ``False``.
+
+        Returns:
+            SaveResult | None: The outcome and the nodes that the mutation changed when
+                ``report_changes`` is ``True``, otherwise ``None``.
 
         Raises:
             ValueError: If this is a file-object node and no file content has been set.
+            GraphQLError: If the server refuses the mutation.
+            InvalidResponseError: If ``report_changes`` is ``True`` and the report in the
+                response is not valid. The server already applied the mutation, and the node
+                already holds the ID and the values from the response.
 
         """
         self._validate_upsert(allow_upsert=allow_upsert)
@@ -3303,16 +3782,16 @@ class InfrahubNodeSync(InfrahubNodeBase):
                 "file content before saving."
             )
 
-        mutation_query = self._generate_mutation_query()
+        mutation_query = self._generate_mutation_query(report_changes=report_changes)
 
         # Upserting means we may want to create, meaning payload contains all mandatory fields required for a creation,
         # so hfid is just redundant information. Currently, upsert mutation has performance overhead if `hfid` is filled.
         if allow_upsert:
-            input_data = self._generate_input_data(exclude_hfid=True, request_context=request_context)
+            input_data = self._generate_mutation_input(exclude_hfid=True, request_context=request_context)
             mutation_name = f"{self._schema.kind}Upsert"
             tracker = f"mutation-{str(self._schema.kind).lower()}-upsert"
         else:
-            input_data = self._generate_input_data(exclude_hfid=True, request_context=request_context)
+            input_data = self._generate_mutation_input(exclude_hfid=True, request_context=request_context)
             mutation_name = f"{self._schema.kind}Create"
             tracker = f"mutation-{str(self._schema.kind).lower()}-create"
 
@@ -3350,9 +3829,46 @@ class InfrahubNodeSync(InfrahubNodeBase):
                 timeout=timeout,
                 priority=priority,
             )
-        self._process_mutation_result(
-            mutation_name=mutation_name, response=response, timeout=timeout, priority=priority
+        return self._process_mutation_result(
+            mutation_name=mutation_name,
+            response=response,
+            timeout=timeout,
+            priority=priority,
+            report_changes=report_changes,
         )
+
+    @overload
+    def update(
+        self,
+        do_full_update: bool = False,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        priority: Priority | None = None,
+        *,
+        report_changes: Literal[False] = False,
+    ) -> None: ...
+
+    @overload
+    def update(
+        self,
+        do_full_update: bool = False,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        priority: Priority | None = None,
+        *,
+        report_changes: Literal[True],
+    ) -> SaveResult: ...
+
+    @overload
+    def update(
+        self,
+        do_full_update: bool = False,
+        timeout: int | None = None,
+        request_context: RequestContext | None = None,
+        priority: Priority | None = None,
+        *,
+        report_changes: bool,
+    ) -> SaveResult | None: ...
 
     def update(
         self,
@@ -3360,7 +3876,9 @@ class InfrahubNodeSync(InfrahubNodeBase):
         timeout: int | None = None,
         request_context: RequestContext | None = None,
         priority: Priority | None = None,
-    ) -> None:
+        *,
+        report_changes: bool = False,
+    ) -> SaveResult | None:
         """Update this node on the backend.
 
         By default only the modified attributes and relationships are sent so the server
@@ -3379,10 +3897,28 @@ class InfrahubNodeSync(InfrahubNodeBase):
                 to the mutation. When omitted, the client's request context is used.
             priority (Priority, optional): Per-request priority emitted as the X-Priority header,
                 overriding the client default for this request only.
+            report_changes (bool, optional): When ``True``, ask the server what the mutation did
+                and which nodes it changed, and return them. Defaults to ``False``.
+
+        Returns:
+            SaveResult | None: The outcome and the nodes that the mutation changed when
+                ``report_changes`` is ``True``, otherwise ``None``.
+
+        Raises:
+            GraphQLError: If the server rejects the mutation. The node is left as it was
+                before the call.
+            InvalidResponseError: If ``report_changes`` is ``True`` and the report in the
+                response is not valid. The node already holds the values from the response,
+                such as values allocated from a resource pool.
+
+        Raises:
+            GraphQLError: If the server refuses the mutation.
 
         """
-        input_data = self._generate_input_data(exclude_unmodified=not do_full_update, request_context=request_context)
-        mutation_query = self._generate_mutation_query()
+        input_data = self._generate_mutation_input(
+            exclude_unmodified=not do_full_update, request_context=request_context
+        )
+        mutation_query = self._generate_mutation_query(report_changes=report_changes)
         mutation_name = f"{self._schema.kind}Update"
         tracker = f"mutation-{str(self._schema.kind).lower()}-update"
 
@@ -3420,8 +3956,12 @@ class InfrahubNodeSync(InfrahubNodeBase):
                 timeout=timeout,
                 priority=priority,
             )
-        self._process_mutation_result(
-            mutation_name=mutation_name, response=response, timeout=timeout, priority=priority
+        return self._process_mutation_result(
+            mutation_name=mutation_name,
+            response=response,
+            timeout=timeout,
+            priority=priority,
+            report_changes=report_changes,
         )
 
     def _process_relationships(

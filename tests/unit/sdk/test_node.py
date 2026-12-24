@@ -736,11 +736,11 @@ async def test_query_data_with_prefetch_relationships_property(
     clients: BothClients, mock_schema_query_02: HTTPXMock, client_type: str
 ) -> None:
     if client_type == "standard":
-        location_schema: GenericSchema = await clients.standard.schema.get(kind="BuiltinLocation")  # type: ignore[annotation-unchecked]
+        location_schema: GenericSchema = await clients.standard.schema.get(kind="BuiltinLocation")
         node = InfrahubNode(client=clients.standard, schema=location_schema)
         data = await node.generate_query_data(prefetch_relationships=True, property=True)
     else:
-        location_schema: GenericSchema = clients.sync.schema.get(kind="BuiltinLocation")  # type: ignore[annotation-unchecked]
+        location_schema: GenericSchema = clients.sync.schema.get(kind="BuiltinLocation")
         node = InfrahubNodeSync(client=clients.sync, schema=location_schema)
         data = node.generate_query_data(prefetch_relationships=True, property=True)
 
@@ -872,11 +872,11 @@ async def test_query_data_with_prefetch_relationships(
     clients: BothClients, mock_schema_query_02: HTTPXMock, client_type: str
 ) -> None:
     if client_type == "standard":
-        location_schema: GenericSchema = await clients.standard.schema.get(kind="BuiltinLocation")  # type: ignore[annotation-unchecked]
+        location_schema: GenericSchema = await clients.standard.schema.get(kind="BuiltinLocation")
         node = InfrahubNode(client=clients.standard, schema=location_schema)
         data = await node.generate_query_data(prefetch_relationships=True)
     else:
-        location_schema: GenericSchema = clients.sync.schema.get(kind="BuiltinLocation")  # type: ignore[annotation-unchecked]
+        location_schema: GenericSchema = clients.sync.schema.get(kind="BuiltinLocation")
         node = InfrahubNodeSync(client=clients.sync, schema=location_schema)
         data = node.generate_query_data(prefetch_relationships=True)
 
@@ -924,11 +924,11 @@ async def test_query_data_node_with_prefetch_relationships_property(
     clients: BothClients, mock_schema_query_02: HTTPXMock, client_type: str
 ) -> None:
     if client_type == "standard":
-        location_schema: GenericSchema = await clients.standard.schema.get(kind="BuiltinLocation")  # type: ignore[assignment]
+        location_schema: GenericSchema = await clients.standard.schema.get(kind="BuiltinLocation")
         node = InfrahubNode(client=clients.standard, schema=location_schema)
         data = await node.generate_query_data_node(prefetch_relationships=True, property=True)
     else:
-        location_schema: GenericSchema = clients.sync.schema.get(kind="BuiltinLocation")  # type: ignore[assignment]
+        location_schema: GenericSchema = clients.sync.schema.get(kind="BuiltinLocation")
         node = InfrahubNodeSync(client=clients.sync, schema=location_schema)
         data = node.generate_query_data_node(prefetch_relationships=True, property=True)
 
@@ -1000,11 +1000,11 @@ async def test_query_data_node_with_prefetch_relationships(
     clients: BothClients, mock_schema_query_02: HTTPXMock, client_type: str
 ) -> None:
     if client_type == "standard":
-        location_schema: GenericSchema = await clients.standard.schema.get(kind="BuiltinLocation")  # type: ignore[assignment]
+        location_schema: GenericSchema = await clients.standard.schema.get(kind="BuiltinLocation")
         node = InfrahubNode(client=clients.standard, schema=location_schema)
         data = await node.generate_query_data_node(prefetch_relationships=True)
     else:
-        location_schema: GenericSchema = clients.sync.schema.get(kind="BuiltinLocation")  # type: ignore[assignment]
+        location_schema: GenericSchema = clients.sync.schema.get(kind="BuiltinLocation")
         node = InfrahubNodeSync(client=clients.sync, schema=location_schema)
         data = node.generate_query_data_node(prefetch_relationships=True)
 
@@ -1040,11 +1040,11 @@ async def test_query_data_generic_property(
     clients: BothClients, mock_schema_query_02: HTTPXMock, client_type: str
 ) -> None:
     if client_type == "standard":
-        corenode_schema: GenericSchema = await clients.standard.schema.get(kind="CoreNode")  # type: ignore[assignment]
+        corenode_schema: GenericSchema = await clients.standard.schema.get(kind="CoreNode")
         node = InfrahubNode(client=clients.standard, schema=corenode_schema)
         data = await node.generate_query_data(fragment=False, property=True)
     else:
-        corenode_schema: GenericSchema = clients.sync.schema.get(kind="CoreNode")  # type: ignore[assignment]
+        corenode_schema: GenericSchema = clients.sync.schema.get(kind="CoreNode")
         node = InfrahubNodeSync(client=clients.sync, schema=corenode_schema)
         data = node.generate_query_data(fragment=False, property=True)
 
@@ -1069,11 +1069,11 @@ async def test_query_data_generic_fragment_property(
     clients: BothClients, mock_schema_query_02: HTTPXMock, client_type: str
 ) -> None:
     if client_type == "standard":
-        corenode_schema: GenericSchema = await clients.standard.schema.get(kind="CoreNode")  # type: ignore[assignment]
+        corenode_schema: GenericSchema = await clients.standard.schema.get(kind="CoreNode")
         node = InfrahubNode(client=clients.standard, schema=corenode_schema)
         data = await node.generate_query_data(fragment=True, property=True)
     else:
-        corenode_schema: GenericSchema = clients.sync.schema.get(kind="CoreNode")  # type: ignore[assignment]
+        corenode_schema: GenericSchema = clients.sync.schema.get(kind="CoreNode")
         node = InfrahubNodeSync(client=clients.sync, schema=corenode_schema)
         data = node.generate_query_data(fragment=True, property=True)
 
@@ -1215,11 +1215,11 @@ async def test_query_data_generic_fragment(
     clients: BothClients, mock_schema_query_02: HTTPXMock, client_type: str
 ) -> None:
     if client_type == "standard":
-        corenode_schema: GenericSchema = await clients.standard.schema.get(kind="CoreNode")  # type: ignore[assignment]
+        corenode_schema: GenericSchema = await clients.standard.schema.get(kind="CoreNode")
         node = InfrahubNode(client=clients.standard, schema=corenode_schema)
         data = await node.generate_query_data(fragment=True)
     else:
-        corenode_schema: GenericSchema = clients.sync.schema.get(kind="CoreNode")  # type: ignore[assignment]
+        corenode_schema: GenericSchema = clients.sync.schema.get(kind="CoreNode")
         node = InfrahubNodeSync(client=clients.sync, schema=corenode_schema)
         data = node.generate_query_data(fragment=True)
 
@@ -2287,15 +2287,15 @@ async def test_node_fetch_relationship(
 
     if client_type == "standard":
         node = InfrahubNode(client=clients.standard, schema=location_schema, data=location_data01)
-        await node.primary_tag.fetch()  # type: ignore[attr-defined]
-        await node.tags.fetch()  # type: ignore[attr-defined]
+        await node.primary_tag.fetch()
+        await node.tags.fetch()
     else:
-        node = InfrahubNodeSync(client=clients.sync, schema=location_schema, data=location_data01)  # type: ignore[assignment]
-        node.primary_tag.fetch()  # type: ignore[attr-defined]
-        node.tags.fetch()  # type: ignore[attr-defined]
+        node = InfrahubNodeSync(client=clients.sync, schema=location_schema, data=location_data01)
+        node.primary_tag.fetch()
+        node.tags.fetch()
 
-    assert isinstance(node.primary_tag.peer, InfrahubNodeBase)  # type: ignore[attr-defined]
-    assert isinstance(node.tags[0].peer, InfrahubNodeBase)  # type: ignore[attr-defined]
+    assert isinstance(node.primary_tag.peer, InfrahubNodeBase)
+    assert isinstance(node.tags[0].peer, InfrahubNodeBase)
 
 
 @pytest.mark.parametrize("client_type", client_types)
@@ -2410,6 +2410,31 @@ async def test_node_extract(
             "identifier": "llllllll-llll-llll-llll-llllllllllll",
             "name": "DFW",
         }
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_node_extract_related_node(
+    httpx_mock: HTTPXMock,
+    mock_schema_query_01: HTTPXMock,
+    clients: BothClients,
+    location_schema: NodeSchemaAPI,
+    location_data01: dict[str, dict[str, object]],
+    client_type: str,
+) -> None:
+    httpx_mock.add_response(
+        method="POST",
+        json={"data": {"BuiltinTag": {"count": 1, "edges": [location_data01["node"]["primary_tag"]]}}},
+        match_headers={"X-Infrahub-Tracker": "query-builtintag-page1"},
+        is_reusable=True,
+    )
+    params = {"name": "name__value", "tag": "primary_tag__display_label"}
+
+    if client_type == "standard":
+        node = InfrahubNode(client=clients.standard, schema=location_schema, data=location_data01)
+        assert await node.extract(params=params) == {"name": "DFW", "tag": "red"}
+    else:
+        node_sync = InfrahubNodeSync(client=clients.sync, schema=location_schema, data=location_data01)
+        assert node_sync.extract(params=params) == {"name": "DFW", "tag": "red"}
 
 
 @pytest.mark.parametrize("client_type", client_types)
