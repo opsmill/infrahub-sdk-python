@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from decimal import Decimal
+from enum import Enum, IntEnum
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -371,6 +372,51 @@ async def test_create_with_file_sends_data_as_a_variable(
     }
 
 
+class Status(str, Enum):
+    ACTIVE = "active"
+    IN_PROGRESS = "in progress (50%)"
+
+
+class VlanId(IntEnum):
+    MANAGEMENT = 100
+
+
+@pytest.mark.parametrize("client_type", client_types)
+@pytest.mark.parametrize("status", [pytest.param(status, id=status.name) for status in Status])
+async def test_enum_member_is_sent_as_its_value(
+    httpx_mock: HTTPXMock, clients: BothClients, vlan_schema: NodeSchemaAPI, client_type: str, status: Status
+) -> None:
+    httpx_mock.add_response(
+        method="POST", json={"data": {"InfraVLANCreate": {"ok": True, "object": {"id": LOCATION_ID}}}}
+    )
+    vlan = _new_node(
+        clients=clients,
+        schema=vlan_schema,
+        client_type=client_type,
+        data={"name": "red", "vlan_id": 100, "status": status},
+    )
+
+    await resolve(vlan.create())
+
+    assert _payload(httpx_mock.get_requests()[0])["variables"] == {
+        "data": {"name": {"value": "red"}, "vlan_id": {"value": 100}, "status": {"value": status.value}}
+    }
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_value_of_an_unsupported_type_is_refused_before_the_request(
+    httpx_mock: HTTPXMock, clients: BothClients, vlan_schema: NodeSchemaAPI, client_type: str
+) -> None:
+    vlan = _new_node(
+        clients=clients, schema=vlan_schema, client_type=client_type, data={"name": b"red", "vlan_id": 100}
+    )
+
+    with pytest.raises(TypeError, match="A value of type 'bytes' cannot be sent to Infrahub"):
+        await resolve(vlan.create())
+
+    assert httpx_mock.get_requests() == []
+
+
 @dataclass
 class IntegerCase:
     name: str
@@ -382,6 +428,7 @@ ACCEPTED_INTEGER_CASES = [
     IntegerCase(name="int", value=100, sent=100),
     IntegerCase(name="int-beyond-32-bits", value=4200000000, sent=4200000000),
     IntegerCase(name="whole-decimal", value=Decimal(100), sent=100),
+    IntegerCase(name="int-enum", value=VlanId.MANAGEMENT, sent=100),
 ]
 
 REFUSED_INTEGER_CASES = [
@@ -390,6 +437,7 @@ REFUSED_INTEGER_CASES = [
     IntegerCase(name="string", value="100"),
     IntegerCase(name="bool", value=True),
     IntegerCase(name="fractional-decimal", value=Decimal("1.5")),
+    IntegerCase(name="str-enum", value=Status.ACTIVE),
 ]
 
 

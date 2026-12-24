@@ -93,6 +93,16 @@ except ApiError as exc:
 
 Both clients raise the same class with the same attributes for the same failure.
 
+### Failures before a node is sent
+
+When you save a node, the SDK checks some values before it sends a request. `except GraphQLError` and
+`except ApiError` do not catch these two failures:
+
+- `ValidationError`: a value for a `Number`, `NumberPool` or `Bandwidth` attribute, or for the `start`,
+  `end` or `allocation_weight` of a number pool range, is not an integer. `1.5`, `5.0`, `"100"` and
+  `True` are all refused.
+- `TypeError`, a Python built-in: a value has a type that cannot be sent, such as `bytes` or `set`.
+
 ### The three authentication codes
 
 `AUTHENTICATION_REQUIRED`, `TOKEN_EXPIRED`, and `PERMISSION_DENIED` have no class of their own. They
@@ -161,7 +171,8 @@ UNIQUENESS_VIOLATION: Node of kind TestPerson already has name 'John'
 
 Where the catalogue provides them, those words name the failing action and the resource kind, so that
 detail now appears in logs and CLI output in place of the query text that used to be there. The query
-itself stays readable on `exc.query`.
+itself stays readable on `exc.query`. When you save or delete a node, the values are not in the query:
+they are on `exc.variables`.
 
 A failure the catalogue does **not** describe keeps the message it has always had, query text and full
 error list included. Since a current server codes every error it reports, falling back to

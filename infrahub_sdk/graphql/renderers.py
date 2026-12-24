@@ -4,15 +4,37 @@ import json
 from datetime import datetime
 from decimal import Decimal
 from enum import Enum
+from ipaddress import (
+    IPv4Address,
+    IPv4Interface,
+    IPv4Network,
+    IPv6Address,
+    IPv6Interface,
+    IPv6Network,
+)
 from numbers import Integral, Real
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import Any, BinaryIO
+from uuid import UUID
 
 from pydantic import BaseModel
 
 from infrahub_sdk.types import Order
 
 from .constants import VARIABLE_TYPE_MAPPING
+
+# Types without a JSON form whose str() is the text Infrahub reads for them
+TYPES_SENT_AS_STRING = (
+    IPv4Address,
+    IPv4Interface,
+    IPv4Network,
+    IPv6Address,
+    IPv6Interface,
+    IPv6Network,
+    UUID,
+    datetime,
+    PurePath,
+)
 
 
 def convert_to_graphql_as_string(value: Any, convert_enum: bool = False) -> str:  # noqa: PLR0911
@@ -100,13 +122,17 @@ def convert_to_graphql_variable(value: Any) -> Any:
     that starts with ``$`` stays a string and never refers to another variable.
 
     Args:
-        value: The value to convert. Can be None, str, bool, int, float, Enum, list, tuple,
-            dict, BaseModel, or any other type.
+        value: The value to convert. Can be None, str, bool, int, float, another number type,
+            Enum, list, tuple, dict, BaseModel, datetime, UUID, a path, or an IP address,
+            interface or network.
 
     Returns:
         Any: A value made only of None, str, bool, int, float, list and dict. An Enum becomes
-        its name, a number of another type (a Decimal, a NumPy integer) an int or a float, a
-        BaseModel its fields, and a value of any other type its ``str()``.
+        its value, a number of another type (a Decimal, a NumPy integer) an int or a float, a
+        BaseModel its fields, and a datetime, UUID, path or IP object its ``str()``.
+
+    Raises:
+        TypeError: If the value, or a value it contains, is of any other type.
 
     Examples:
         >>> convert_to_graphql_variable({"name": {"value": 'a "quoted" name'}, "tags": ("red", "blue")})
@@ -116,7 +142,7 @@ def convert_to_graphql_variable(value: Any) -> Any:
 
     """
     if isinstance(value, Enum):
-        return value.name
+        return convert_to_graphql_variable(value.value)
     if value is None or isinstance(value, (str, bool, int, float)):
         return value
     if isinstance(value, (Decimal, Real)):
@@ -126,9 +152,22 @@ def convert_to_graphql_variable(value: Any) -> Any:
     if isinstance(value, BaseModel):
         value = value.model_dump()
     if isinstance(value, dict):
-        return {str(key): convert_to_graphql_variable(item) for key, item in value.items()}
+        return {_convert_key(key): convert_to_graphql_variable(item) for key, item in value.items()}
+    if isinstance(value, TYPES_SENT_AS_STRING):
+        return str(value)
 
-    return str(value)
+    # The message leaves the value out because it can be a secret.
+    raise TypeError(
+        f"A value of type {type(value).__name__!r} cannot be sent to Infrahub. "
+        "Convert it to a string, a number, a boolean, a list or a dictionary first."
+    )
+
+
+def _convert_key(key: Any) -> str:
+    converted = convert_to_graphql_variable(key)
+    if isinstance(converted, (list, dict)):
+        raise TypeError(f"A dictionary key of type {type(key).__name__!r} cannot be sent to Infrahub. Use a string.")
+    return str(converted)
 
 
 def _convert_number(value: Decimal | Real) -> int | float:

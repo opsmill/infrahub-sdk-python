@@ -302,6 +302,13 @@ to the mutation. When omitted, the client's request context is used.
 - `priority`: Per-request priority emitted as the X-Priority header,
 overriding the client default for this request only.
 
+**Raises:**
+
+- `ValueError`: If a new file-object node has no file content set.
+- `ValidationError`: If a value sent for a Number, NumberPool or Bandwidth attribute, or for a field
+of a number pool range, is not an integer.
+- `TypeError`: If a value is of a type that cannot be sent, such as ``bytes`` or ``set``.
+
 #### `generate_query_data`
 
 ```python
@@ -424,6 +431,9 @@ overriding the client default for this request only.
 **Raises:**
 
 - `ValueError`: If this is a file-object node and no file content has been set.
+- `ValidationError`: If a value sent for a Number, NumberPool or Bandwidth attribute, or for a field
+of a number pool range, is not an integer.
+- `TypeError`: If a value is of a type that cannot be sent, such as ``bytes`` or ``set``.
 
 #### `update`
 
@@ -450,6 +460,12 @@ GraphQL API. Specified in seconds.
 to the mutation. When omitted, the client's request context is used.
 - `priority`: Per-request priority emitted as the X-Priority header,
 overriding the client default for this request only.
+
+**Raises:**
+
+- `ValidationError`: If a value sent for a Number, NumberPool or Bandwidth attribute, or for a field
+of a number pool range, is not an integer.
+- `TypeError`: If a value is of a type that cannot be sent, such as ``bytes`` or ``set``.
 
 #### `get_pool_allocated_resources`
 
@@ -861,6 +877,13 @@ to the mutation. When omitted, the client's request context is used.
 - `priority`: Per-request priority emitted as the X-Priority header,
 overriding the client default for this request only.
 
+**Raises:**
+
+- `ValueError`: If a new file-object node has no file content set.
+- `ValidationError`: If a value sent for a Number, NumberPool or Bandwidth attribute, or for a field
+of a number pool range, is not an integer.
+- `TypeError`: If a value is of a type that cannot be sent, such as ``bytes`` or ``set``.
+
 #### `generate_query_data`
 
 ```python
@@ -983,6 +1006,9 @@ overriding the client default for this request only.
 **Raises:**
 
 - `ValueError`: If this is a file-object node and no file content has been set.
+- `ValidationError`: If a value sent for a Number, NumberPool or Bandwidth attribute, or for a field
+of a number pool range, is not an integer.
+- `TypeError`: If a value is of a type that cannot be sent, such as ``bytes`` or ``set``.
 
 #### `update`
 
@@ -1009,6 +1035,12 @@ GraphQL API. Specified in seconds.
 to the mutation. When omitted, the client's request context is used.
 - `priority`: Per-request priority emitted as the X-Priority header,
 overriding the client default for this request only.
+
+**Raises:**
+
+- `ValidationError`: If a value sent for a Number, NumberPool or Bandwidth attribute, or for a field
+of a number pool range, is not an integer.
+- `TypeError`: If a value is of a type that cannot be sent, such as ``bytes`` or ``set``.
 
 #### `get_pool_allocated_resources`
 

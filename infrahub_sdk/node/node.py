@@ -4,6 +4,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from copy import copy, deepcopy
 from dataclasses import dataclass
 from decimal import Decimal
+from enum import Enum
 from numbers import Integral
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, BinaryIO, overload
@@ -41,6 +42,7 @@ from .constants import (
     PROPERTIES_OBJECT,
     UPLOAD_IF_CHANGED_FEATURE_NOT_SUPPORTED_MESSAGE,
 )
+from .inline_peers import INLINE_INPUT_INTEGER_FIELDS, peers_are_inline_input
 from .metadata import NodeMetadata
 from .related_node import RelatedNode, RelatedNodeBase, RelatedNodeSync
 from .relationship import RelationshipManager, RelationshipManagerBase, RelationshipManagerSync
@@ -82,11 +84,20 @@ class UploadResult:
 
 
 def _is_integer(value: Any) -> bool:
+    if isinstance(value, Enum):
+        return _is_integer(value.value)
     if isinstance(value, bool):
         return False
     if isinstance(value, Decimal):
         return value.is_finite() and value == value.to_integral_value()
     return isinstance(value, Integral)
+
+
+def _validate_integer(identifier: str, kind: str, value: Any) -> None:
+    if value is not None and not _is_integer(value):
+        raise ValidationError(
+            identifier=identifier, message=f"{value!r} is not an integer, which a {kind} attribute requires."
+        )
 
 
 @dataclass(frozen=True)
@@ -679,36 +690,41 @@ class InfrahubNodeBase:
         return data
 
     def _validate_integer_values(self, data: dict[str, Any]) -> None:
-        """Refuse a value that is not an integer for an attribute Infrahub reads as an integer.
+        """Refuse a value that is not an integer where Infrahub reads an integer.
 
-        Infrahub refuses such a value when it is written into a mutation. Sent as a variable, it is
-        stored as another number instead: ``1.5`` and ``True`` both become ``1``.
+        Infrahub refuses such a value when it is written into a mutation. Sent as a variable, it can
+        be converted to an integer instead: ``1.5`` and ``True`` both become ``1``.
 
         Raises:
-            ValidationError: If the value sent for a Number, NumberPool or Bandwidth attribute is not an integer.
+            ValidationError: If a value sent for a Number, NumberPool or Bandwidth attribute, or for a field
+                of a number pool range, is not an integer.
 
         """
         for name in self._attributes:
             attribute_data = data.get(name)
-            if not isinstance(attribute_data, dict) or attribute_data.get("value") is None:
+            if not isinstance(attribute_data, dict):
                 continue
-            attribute = self._get_attribute(name=name)
-            if attribute._schema.kind in INTEGER_ATTRIBUTE_KINDS and not _is_integer(attribute_data["value"]):
-                raise ValidationError(
-                    identifier=name,
-                    message=(
-                        f"{attribute_data['value']!r} is not an integer, "
-                        f"which a {attribute._schema.kind} attribute requires."
-                    ),
-                )
+            kind = self._get_attribute(name=name)._schema.kind
+            if kind in INTEGER_ATTRIBUTE_KINDS:
+                _validate_integer(identifier=name, kind=kind, value=attribute_data.get("value"))
+
+        for relationship in self._schema.relationships:
+            if not peers_are_inline_input(relationship):
+                continue
+            for peer_data in data.get(relationship.name) or []:
+                for field_name in INLINE_INPUT_INTEGER_FIELDS[relationship.peer]:
+                    _validate_integer(
+                        identifier=f"{relationship.name}.{field_name}", kind="Number", value=peer_data.get(field_name)
+                    )
 
     def _generate_mutation(
         self, mutation_name: str, input_data: dict[str, dict], mutation_query: dict[str, Any]
     ) -> Mutation:
         """Build a create, update or upsert mutation that takes its ``data`` and ``context`` as variables.
 
-        The values are sent in the variables and not written into the mutation, so every mutation of
-        this name has the same text and the server can reuse the document it parsed and validated.
+        The values are sent in the variables and not written into the mutation, so mutations of this
+        name with the same arguments and returned fields have the same text, and the server can reuse
+        the document it parsed and validated.
 
         Args:
             mutation_name: The name of the mutation, for example ``BuiltinTagCreate``.
@@ -719,7 +735,8 @@ class InfrahubNodeBase:
             Mutation: The mutation, whose ``variable_values`` are the variables to send with it.
 
         Raises:
-            ValidationError: If the value sent for a Number, NumberPool or Bandwidth attribute is not an integer.
+            ValidationError: If a value sent for a Number, NumberPool or Bandwidth attribute, or for a field
+                of a number pool range, is not an integer.
 
         """
         value_variables = input_data["variables"]
@@ -1553,6 +1570,12 @@ class InfrahubNode(InfrahubNodeBase):
             priority (Priority, optional): Per-request priority emitted as the X-Priority header,
                 overriding the client default for this request only.
 
+        Raises:
+            ValueError: If a new file-object node has no file content set.
+            ValidationError: If a value sent for a Number, NumberPool or Bandwidth attribute, or for a field
+                of a number pool range, is not an integer.
+            TypeError: If a value is of a type that cannot be sent, such as ``bytes`` or ``set``.
+
         """
         if self._existing is False or allow_upsert is True:
             await self.create(
@@ -2032,6 +2055,9 @@ class InfrahubNode(InfrahubNodeBase):
 
         Raises:
             ValueError: If this is a file-object node and no file content has been set.
+            ValidationError: If a value sent for a Number, NumberPool or Bandwidth attribute, or for a field
+                of a number pool range, is not an integer.
+            TypeError: If a value is of a type that cannot be sent, such as ``bytes`` or ``set``.
 
         """
         self._validate_upsert(allow_upsert=allow_upsert)
@@ -2115,6 +2141,11 @@ class InfrahubNode(InfrahubNodeBase):
                 to the mutation. When omitted, the client's request context is used.
             priority (Priority, optional): Per-request priority emitted as the X-Priority header,
                 overriding the client default for this request only.
+
+        Raises:
+            ValidationError: If a value sent for a Number, NumberPool or Bandwidth attribute, or for a field
+                of a number pool range, is not an integer.
+            TypeError: If a value is of a type that cannot be sent, such as ``bytes`` or ``set``.
 
         """
         input_data = self._generate_input_data(exclude_unmodified=not do_full_update, request_context=request_context)
@@ -2905,6 +2936,12 @@ class InfrahubNodeSync(InfrahubNodeBase):
             priority (Priority, optional): Per-request priority emitted as the X-Priority header,
                 overriding the client default for this request only.
 
+        Raises:
+            ValueError: If a new file-object node has no file content set.
+            ValidationError: If a value sent for a Number, NumberPool or Bandwidth attribute, or for a field
+                of a number pool range, is not an integer.
+            TypeError: If a value is of a type that cannot be sent, such as ``bytes`` or ``set``.
+
         """
         if self._existing is False or allow_upsert is True:
             self.create(allow_upsert=allow_upsert, timeout=timeout, request_context=request_context, priority=priority)
@@ -3379,6 +3416,9 @@ class InfrahubNodeSync(InfrahubNodeBase):
 
         Raises:
             ValueError: If this is a file-object node and no file content has been set.
+            ValidationError: If a value sent for a Number, NumberPool or Bandwidth attribute, or for a field
+                of a number pool range, is not an integer.
+            TypeError: If a value is of a type that cannot be sent, such as ``bytes`` or ``set``.
 
         """
         self._validate_upsert(allow_upsert=allow_upsert)
@@ -3462,6 +3502,11 @@ class InfrahubNodeSync(InfrahubNodeBase):
                 to the mutation. When omitted, the client's request context is used.
             priority (Priority, optional): Per-request priority emitted as the X-Priority header,
                 overriding the client default for this request only.
+
+        Raises:
+            ValidationError: If a value sent for a Number, NumberPool or Bandwidth attribute, or for a field
+                of a number pool range, is not an integer.
+            TypeError: If a value is of a type that cannot be sent, such as ``bytes`` or ``set``.
 
         """
         input_data = self._generate_input_data(exclude_unmodified=not do_full_update, request_context=request_context)

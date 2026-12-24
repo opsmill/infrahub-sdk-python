@@ -1,13 +1,16 @@
 import ipaddress
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from decimal import Decimal
 from enum import Enum
 from fractions import Fraction
 from numbers import Integral
+from pathlib import PurePosixPath
 from typing import Any
+from uuid import UUID
 
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, SecretStr
 
 from infrahub_sdk.graphql.renderers import (
     convert_to_graphql_variable,
@@ -211,8 +214,11 @@ VARIABLE_CASES = [
     VariableCase(name="bool", value=True, expected=True),
     VariableCase(name="int", value=4200000000, expected=4200000000),
     VariableCase(name="float", value=1.5, expected=1.5),
-    VariableCase(name="str-enum-name", value=Colour.DARK_RED, expected="DARK_RED"),
-    VariableCase(name="int-enum-name", value=Speed.FAST, expected="FAST"),
+    VariableCase(name="str-enum", value=Colour.DARK_RED, expected=Colour.DARK_RED.value),
+    VariableCase(name="int-enum", value=Speed.FAST, expected=Speed.FAST.value),
+    VariableCase(
+        name="enum-key", value={Colour.DARK_RED: Speed.FAST}, expected={Colour.DARK_RED.value: Speed.FAST.value}
+    ),
     VariableCase(name="tuple", value=("a", 1), expected=["a", 1]),
     VariableCase(
         name="nested",
@@ -222,9 +228,22 @@ VARIABLE_CASES = [
     VariableCase(
         name="pydantic-model",
         value=Endpoint(name="eth0", colour=Colour.DARK_RED),
-        expected={"name": "eth0", "colour": "DARK_RED"},
+        expected={"name": "eth0", "colour": Colour.DARK_RED.value},
     ),
-    VariableCase(name="type-without-json-form", value=ipaddress.ip_address("10.0.0.1"), expected="10.0.0.1"),
+    VariableCase(name="ip-address", value=ipaddress.ip_address("10.0.0.1"), expected="10.0.0.1"),
+    VariableCase(name="ip-interface", value=ipaddress.ip_interface("2001:db8::1/64"), expected="2001:db8::1/64"),
+    VariableCase(name="ip-network", value=ipaddress.ip_network("10.0.0.0/24"), expected="10.0.0.0/24"),
+    VariableCase(
+        name="uuid",
+        value=UUID("17d9bd8d-8fc2-70b0-278a-179f425e25cb"),
+        expected="17d9bd8d-8fc2-70b0-278a-179f425e25cb",
+    ),
+    VariableCase(
+        name="datetime",
+        value=datetime(2026, 1, 1, 12, 30, tzinfo=timezone.utc),
+        expected="2026-01-01 12:30:00+00:00",
+    ),
+    VariableCase(name="path", value=PurePosixPath("/etc/hosts"), expected="/etc/hosts"),
     VariableCase(name="whole-decimal", value=Decimal(15), expected=15),
     VariableCase(name="fractional-decimal", value=Decimal("1.5"), expected=1.5),
     VariableCase(name="integer-of-another-type", value=OtherInteger(30), expected=30),
@@ -235,3 +254,35 @@ VARIABLE_CASES = [
 @pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in VARIABLE_CASES])
 def test_convert_to_graphql_variable(case: VariableCase) -> None:
     assert convert_to_graphql_variable(case.value) == case.expected
+
+
+@dataclass
+class UnsupportedCase:
+    name: str
+    value: object
+    message: str
+
+
+UNSUPPORTED_CASES = [
+    UnsupportedCase(name="bytes", value=b"s3cret", message="A value of type 'bytes' cannot be sent to Infrahub"),
+    UnsupportedCase(name="set", value={"s3cret"}, message="A value of type 'set' cannot be sent to Infrahub"),
+    UnsupportedCase(
+        name="secret-string",
+        value=SecretStr("s3cret"),
+        message="A value of type 'SecretStr' cannot be sent to Infrahub",
+    ),
+    UnsupportedCase(
+        name="nested", value={"value": [b"s3cret"]}, message="A value of type 'bytes' cannot be sent to Infrahub"
+    ),
+    UnsupportedCase(
+        name="key", value={("s3cret", 1): "a"}, message="A dictionary key of type 'tuple' cannot be sent to Infrahub"
+    ),
+]
+
+
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in UNSUPPORTED_CASES])
+def test_convert_to_graphql_variable_refuses_a_type_without_showing_the_value(case: UnsupportedCase) -> None:
+    with pytest.raises(TypeError, match=case.message) as exc_info:
+        convert_to_graphql_variable(case.value)
+
+    assert "s3cret" not in str(exc_info.value)

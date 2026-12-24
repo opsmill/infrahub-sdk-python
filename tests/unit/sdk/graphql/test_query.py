@@ -320,7 +320,11 @@ mutation ($data: BuiltinTagCreateInput!, $context: ContextInput) {
 """
     assert query.render() == expected_query
     assert query.variable_values == {
-        "data": {"name": {"value": 'a "quoted" name'}, "status": {"value": "VALUE1"}, "tags": [{"id": "abc"}]},
+        "data": {
+            "name": {"value": 'a "quoted" name'},
+            "status": {"value": MyStrEnum.VALUE1.value},
+            "tags": [{"id": "abc"}],
+        },
         "context": {"account": {"id": "def"}},
     }
 

@@ -68,7 +68,7 @@ class Mutation(BaseGraphQLQuery):
             input_types: The GraphQL type of each argument to send as a variable, by argument name,
                 for example ``{"data": "BuiltinTagCreateInput!"}``. The value of such an argument is
                 left out of the rendered mutation and returned by ``variable_values``, so the text of
-                the mutation is the same for every value. An enum in such a value is sent by its name.
+                the mutation is the same for every value. An enum in such a value is sent as its value.
                 An argument that ``input_data`` does not hold is ignored. An argument without a type
                 is written into the mutation.
             **kwargs: Keyword arguments of the query: ``query``, ``variables`` and ``name``.
@@ -88,7 +88,12 @@ class Mutation(BaseGraphQLQuery):
 
     @property
     def variable_values(self) -> dict[str, Any]:
-        """Return the values to send as variables for the arguments that have an input type."""
+        """Return the values to send as variables for the arguments that have an input type.
+
+        Raises:
+            TypeError: If one of these arguments holds a value of a type that cannot be sent.
+
+        """
         return {name: convert_to_graphql_variable(self.input_data[name]) for name in self.input_types}
 
     def render(self, convert_enum: bool = False) -> str:
