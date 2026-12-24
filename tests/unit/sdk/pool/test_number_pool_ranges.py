@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from infrahub_sdk.exceptions import FeatureNotSupportedError
+from infrahub_sdk.exceptions import FeatureNotSupportedError, ValidationError
 from infrahub_sdk.node import InfrahubNode, InfrahubNodeSync, RelatedNode, RelatedNodeSync
 from infrahub_sdk.spec.object import ObjectFile
 
@@ -83,7 +83,7 @@ async def test_create_sends_declared_ranges(
 
 
 @pytest.mark.parametrize("client_type", client_types)
-async def test_upsert_renders_declared_ranges(
+async def test_upsert_sends_declared_ranges(
     clients: BothClients, number_pool_schema: NodeSchemaAPI, httpx_mock: HTTPXMock, client_type: str
 ) -> None:
     httpx_mock.add_response(
@@ -102,8 +102,66 @@ async def test_upsert_renders_declared_ranges(
 
     request = httpx_mock.get_request(match_headers={"X-Infrahub-Tracker": "mutation-corenumberpool-upsert"})
     assert request is not None
-    query = " ".join(json.loads(request.content)["query"].split())
-    assert "ranges: [ { start: 64512 end: 65000 allocation_weight: 10 }, { start: 65001 }, ]" in query
+    assert json.loads(request.content)["variables"]["data"]["ranges"] == [
+        {"start": 64512, "end": 65000, "allocation_weight": 10},
+        {"start": 65001},
+    ]
+
+
+@dataclass
+class RefusedRangeCase:
+    name: str
+    declared: dict[str, Any]
+    message: str
+
+
+REFUSED_RANGE_CASES = [
+    RefusedRangeCase(
+        name="fractional-start", declared={"start": 100.7, "end": 199}, message="ranges.start: 100.7 is not an integer"
+    ),
+    RefusedRangeCase(
+        name="string-end", declared={"start": 100, "end": "199"}, message="ranges.end: '199' is not an integer"
+    ),
+    RefusedRangeCase(
+        name="bool-weight",
+        declared={"start": 100, "end": 199, "allocation_weight": True},
+        message="ranges.allocation_weight: True is not an integer",
+    ),
+]
+
+
+@pytest.mark.parametrize("client_type", client_types)
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in REFUSED_RANGE_CASES])
+async def test_range_with_a_value_that_is_not_an_integer_is_refused(
+    clients: BothClients,
+    number_pool_schema: NodeSchemaAPI,
+    httpx_mock: HTTPXMock,
+    client_type: str,
+    case: RefusedRangeCase,
+) -> None:
+    pool = _make_node(
+        clients, client_type, number_pool_schema, {**POOL_DATA, "ranges": [{"start": 1, "end": 9}, case.declared]}
+    )
+
+    with pytest.raises(ValidationError, match=re.escape(case.message)):
+        await _save(pool)
+
+    assert httpx_mock.get_requests() == []
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_range_with_an_empty_allocation_weight_is_sent(
+    clients: BothClients, number_pool_schema: NodeSchemaAPI, httpx_mock: HTTPXMock, client_type: str
+) -> None:
+    httpx_mock.add_response(
+        method="POST", json={"data": {"CoreNumberPoolCreate": {"ok": True, "object": {"id": POOL_ID}}}}
+    )
+    ranges = [{"start": 100, "end": 199, "allocation_weight": None}]
+    pool = _make_node(clients, client_type, number_pool_schema, {**POOL_DATA, "ranges": ranges})
+
+    await _save(pool)
+
+    assert json.loads(httpx_mock.get_requests()[0].content)["variables"]["data"]["ranges"] == ranges
 
 
 @pytest.mark.parametrize("client_type", client_types)
@@ -337,8 +395,7 @@ async def test_object_file_sends_the_declared_ranges_with_the_pool(
 
     request = httpx_mock.get_request(match_headers={"X-Infrahub-Tracker": "mutation-corenumberpool-upsert"})
     assert request is not None
-    query = " ".join(json.loads(request.content)["query"].split())
-    assert "ranges: [ { start: 3000 end: 3099 }, ]" in query
+    assert json.loads(request.content)["variables"]["data"]["ranges"] == [{"start": 3000, "end": 3099}]
 
 
 async def test_object_file_points_the_pool_at_a_range_it_names(
@@ -371,5 +428,4 @@ async def test_object_file_points_the_pool_at_a_range_it_names(
 
     request = httpx_mock.get_request(match_headers={"X-Infrahub-Tracker": "mutation-corenumberpool-upsert"})
     assert request is not None
-    query = " ".join(json.loads(request.content)["query"].split())
-    assert 'ranges: [ { id: "range-1" }, ]' in query
+    assert json.loads(request.content)["variables"]["data"]["ranges"] == [{"id": "range-1"}]

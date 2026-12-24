@@ -18,6 +18,9 @@ RELATIONSHIP_METADATA_FIELDS_FLAG = ["updated_at"]
 RELATIONSHIP_METADATA_FIELDS_OBJECT = ["updated_by"]
 SAFE_VALUE = re.compile(r"(^[\. /:a-zA-Z0-9_-]+$)|(^$)")
 
+# Attribute kinds whose value Infrahub reads as an integer
+INTEGER_ATTRIBUTE_KINDS = frozenset({"Number", "NumberPool", "Bandwidth"})
+
 IP_TYPES = ipaddress.IPv4Interface | ipaddress.IPv6Interface | ipaddress.IPv4Network | ipaddress.IPv6Network
 
 # Bare IP addresses (no prefix); serialized with str() rather than with_prefixlen

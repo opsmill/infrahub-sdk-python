@@ -3,6 +3,9 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from copy import copy, deepcopy
 from dataclasses import dataclass
+from decimal import Decimal
+from enum import Enum
+from numbers import Integral
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, BinaryIO, overload
 
@@ -16,6 +19,7 @@ from ..exceptions import (
 )
 from ..file_handler import FileHandler, FileHandlerBase, FileHandlerSync, PreparedFile, sha1_of_source
 from ..graphql import Mutation, Query
+from ..graphql.constants import CONTEXT_INPUT_TYPE, DELETE_INPUT_TYPE, RELATIONSHIP_NODES_INPUT_TYPE
 from ..schema import (
     GenericSchemaAPI,
     RelationshipCardinality,
@@ -30,6 +34,7 @@ from .constants import (
     ARTIFACT_FETCH_FEATURE_NOT_SUPPORTED_MESSAGE,
     ARTIFACT_GENERATE_FEATURE_NOT_SUPPORTED_MESSAGE,
     FILE_DOWNLOAD_FEATURE_NOT_SUPPORTED_MESSAGE,
+    INTEGER_ATTRIBUTE_KINDS,
     MATCHES_LOCAL_CHECKSUM_FEATURE_NOT_SUPPORTED_MESSAGE,
     POOL_ALLOCATED_QUERY_NAME,
     POOL_ALLOCATED_RESOURCE_FIELDS,
@@ -37,6 +42,7 @@ from .constants import (
     PROPERTIES_OBJECT,
     UPLOAD_IF_CHANGED_FEATURE_NOT_SUPPORTED_MESSAGE,
 )
+from .inline_peers import INLINE_INPUT_INTEGER_FIELDS, peers_are_inline_input
 from .metadata import NodeMetadata
 from .related_node import RelatedNode, RelatedNodeBase, RelatedNodeSync
 from .relationship import RelationshipManager, RelationshipManagerBase, RelationshipManagerSync
@@ -75,6 +81,23 @@ class UploadResult:
 
     was_uploaded: bool
     checksum: str | None
+
+
+def _is_integer(value: Any) -> bool:
+    if isinstance(value, Enum):
+        return _is_integer(value.value)
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, Decimal):
+        return value.is_finite() and value == value.to_integral_value()
+    return isinstance(value, Integral)
+
+
+def _validate_integer(identifier: str, kind: str, value: Any) -> None:
+    if value is not None and not _is_integer(value):
+        raise ValidationError(
+            identifier=identifier, message=f"{value!r} is not an integer, which a {kind} attribute requires."
+        )
 
 
 @dataclass(frozen=True)
@@ -653,6 +676,85 @@ class InfrahubNodeBase:
         }
 
     @staticmethod
+    def _resolve_variable_references(data: Any, variables: dict[str, Any]) -> Any:
+        """Return ``data`` with each ``$name`` string replaced by the value of the variable of that name."""
+        if isinstance(data, dict):
+            return {
+                key: InfrahubNodeBase._resolve_variable_references(data=value, variables=variables)
+                for key, value in data.items()
+            }
+        if isinstance(data, list):
+            return [InfrahubNodeBase._resolve_variable_references(data=item, variables=variables) for item in data]
+        if isinstance(data, str) and data.startswith("$") and data[1:] in variables:
+            return variables[data[1:]]
+        return data
+
+    def _validate_integer_values(self, data: dict[str, Any]) -> None:
+        """Refuse a value that is not an integer where Infrahub reads an integer.
+
+        Infrahub refuses such a value when it is written into a mutation. Sent as a variable, it can
+        be converted to an integer instead: ``1.5`` and ``True`` both become ``1``.
+
+        Raises:
+            ValidationError: If a value sent for a Number, NumberPool or Bandwidth attribute, or for a field
+                of a number pool range, is not an integer.
+
+        """
+        for name in self._attributes:
+            attribute_data = data.get(name)
+            if not isinstance(attribute_data, dict):
+                continue
+            kind = self._get_attribute(name=name)._schema.kind
+            if kind in INTEGER_ATTRIBUTE_KINDS:
+                _validate_integer(identifier=name, kind=kind, value=attribute_data.get("value"))
+
+        for relationship in self._schema.relationships:
+            if not peers_are_inline_input(relationship):
+                continue
+            for peer_data in data.get(relationship.name) or []:
+                for field_name in INLINE_INPUT_INTEGER_FIELDS[relationship.peer]:
+                    _validate_integer(
+                        identifier=f"{relationship.name}.{field_name}", kind="Number", value=peer_data.get(field_name)
+                    )
+
+    def _generate_mutation(
+        self, mutation_name: str, input_data: dict[str, dict], mutation_query: dict[str, Any]
+    ) -> Mutation:
+        """Build a create, update or upsert mutation that takes its ``data`` and ``context`` as variables.
+
+        The values are sent in the variables and not written into the mutation, so mutations of this
+        name with the same arguments and returned fields have the same text, and the server can reuse
+        the document it parsed and validated.
+
+        Args:
+            mutation_name: The name of the mutation, for example ``BuiltinTagCreate``.
+            input_data: The input data, as generated for this node.
+            mutation_query: The fields to return.
+
+        Returns:
+            Mutation: The mutation, whose ``variable_values`` are the variables to send with it.
+
+        Raises:
+            ValidationError: If a value sent for a Number, NumberPool or Bandwidth attribute, or for a field
+                of a number pool range, is not an integer.
+
+        """
+        value_variables = input_data["variables"]
+        arguments = self._resolve_variable_references(data=input_data["data"], variables=value_variables)
+        self._validate_integer_values(data=arguments["data"])
+        return Mutation(
+            mutation=mutation_name,
+            input_data=arguments,
+            input_types={"data": f"{mutation_name}Input!", "context": CONTEXT_INPUT_TYPE},
+            query=mutation_query,
+            variables={
+                name: variable_type
+                for name, variable_type in input_data["mutation_variables"].items()
+                if name not in value_variables
+            },
+        )
+
+    @staticmethod
     def _keeps_unmodified_key(data_item: dict, item_key: str) -> bool:
         # Related nodes typically require an ID, so it is only removed when it is the last key in the context.
         if item_key == "id":
@@ -919,21 +1021,19 @@ class InfrahubNodeBase:
             return NotImplemented
         return self.id == other.id
 
-    def _relationship_mutation(self, action: str, relation_to_update: str, related_nodes: list[str]) -> str:
-        related_node_str = ["{ id: " + f'"{node}"' + " }" for node in related_nodes]
-        return f"""
-        mutation {{
-            Relationship{action}(
-                data: {{
-                    id: "{self.id}",
-                    name: "{relation_to_update}",
-                    nodes: [{", ".join(related_node_str)}]
-                }}
-            ) {{
-                ok
-            }}
-        }}
-        """
+    def _relationship_mutation(self, action: str, relation_to_update: str, related_nodes: list[str]) -> Mutation:
+        return Mutation(
+            mutation=f"Relationship{action}",
+            input_data={
+                "data": {
+                    "id": self.id,
+                    "name": relation_to_update,
+                    "nodes": [{"id": node} for node in related_nodes],
+                }
+            },
+            input_types={"data": RELATIONSHIP_NODES_INPUT_TYPE},
+            query={"ok": None},
+        )
 
     def _get_attribute(self, name: str) -> Attribute:
         if name in self._attribute_data:
@@ -1430,10 +1530,12 @@ class InfrahubNode(InfrahubNodeBase):
         query = Mutation(
             mutation=f"{self._schema.kind}Delete",
             input_data=input_data,
+            input_types={"data": DELETE_INPUT_TYPE, "context": CONTEXT_INPUT_TYPE},
             query=mutation_query,
         )
         await self._client.execute_graphql(
             query=query.render(),
+            variables=query.variable_values,
             branch_name=self._branch,
             timeout=timeout,
             tracker=f"mutation-{str(self._schema.kind).lower()}-delete",
@@ -1467,6 +1569,12 @@ class InfrahubNode(InfrahubNodeBase):
                 to the mutation. When omitted, the client's request context is used.
             priority (Priority, optional): Per-request priority emitted as the X-Priority header,
                 overriding the client default for this request only.
+
+        Raises:
+            ValueError: If a new file-object node has no file content set.
+            ValidationError: If a value sent for a Number, NumberPool or Bandwidth attribute, or for a field
+                of a number pool range, is not an integer.
+            TypeError: If a value is of a type that cannot be sent, such as ``bytes`` or ``set``.
 
         """
         if self._existing is False or allow_upsert is True:
@@ -1847,7 +1955,9 @@ class InfrahubNode(InfrahubNodeBase):
             action="Add", relation_to_update=relation_to_update, related_nodes=related_nodes
         )
         tracker = f"mutation-{str(self._schema.kind).lower()}-relationshipadd-{relation_to_update}"
-        await self._client.execute_graphql(query=query, branch_name=self._branch, tracker=tracker)
+        await self._client.execute_graphql(
+            query=query.render(), variables=query.variable_values, branch_name=self._branch, tracker=tracker
+        )
 
     async def remove_relationships(self, relation_to_update: str, related_nodes: list[str]) -> None:
         """Remove peers from a cardinality-many relationship through a dedicated mutation.
@@ -1864,7 +1974,9 @@ class InfrahubNode(InfrahubNodeBase):
             action="Remove", relation_to_update=relation_to_update, related_nodes=related_nodes
         )
         tracker = f"mutation-{str(self._schema.kind).lower()}-relationshipremove-{relation_to_update}"
-        await self._client.execute_graphql(query=query, branch_name=self._branch, tracker=tracker)
+        await self._client.execute_graphql(
+            query=query.render(), variables=query.variable_values, branch_name=self._branch, tracker=tracker
+        )
 
     def _generate_mutation_query(self) -> dict[str, Any]:
         query_result: dict[str, Any] = {"ok": None, "object": {"id": None}}
@@ -1943,6 +2055,9 @@ class InfrahubNode(InfrahubNodeBase):
 
         Raises:
             ValueError: If this is a file-object node and no file content has been set.
+            ValidationError: If a value sent for a Number, NumberPool or Bandwidth attribute, or for a field
+                of a number pool range, is not an integer.
+            TypeError: If a value is of a type that cannot be sent, such as ``bytes`` or ``set``.
 
         """
         self._validate_upsert(allow_upsert=allow_upsert)
@@ -1966,11 +2081,8 @@ class InfrahubNode(InfrahubNodeBase):
             mutation_name = f"{self._schema.kind}Create"
             tracker = f"mutation-{str(self._schema.kind).lower()}-create"
 
-        query = Mutation(
-            mutation=mutation_name,
-            input_data=input_data["data"],
-            query=mutation_query,
-            variables=input_data["mutation_variables"],
+        query = self._generate_mutation(
+            mutation_name=mutation_name, input_data=input_data, mutation_query=mutation_query
         )
 
         if "file" in input_data["mutation_variables"]:
@@ -1978,7 +2090,7 @@ class InfrahubNode(InfrahubNodeBase):
             try:
                 response = await self._client._execute_graphql_with_file(
                     query=query.render(),
-                    variables=input_data["variables"],
+                    variables=query.variable_values,
                     file_content=prepared.file_object,
                     file_name=prepared.filename,
                     branch_name=self._branch,
@@ -1996,7 +2108,7 @@ class InfrahubNode(InfrahubNodeBase):
                 query=query.render(),
                 branch_name=self._branch,
                 tracker=tracker,
-                variables=input_data["variables"],
+                variables=query.variable_values,
                 timeout=timeout,
                 priority=priority,
             )
@@ -2030,17 +2142,19 @@ class InfrahubNode(InfrahubNodeBase):
             priority (Priority, optional): Per-request priority emitted as the X-Priority header,
                 overriding the client default for this request only.
 
+        Raises:
+            ValidationError: If a value sent for a Number, NumberPool or Bandwidth attribute, or for a field
+                of a number pool range, is not an integer.
+            TypeError: If a value is of a type that cannot be sent, such as ``bytes`` or ``set``.
+
         """
         input_data = self._generate_input_data(exclude_unmodified=not do_full_update, request_context=request_context)
         mutation_query = self._generate_mutation_query()
         mutation_name = f"{self._schema.kind}Update"
         tracker = f"mutation-{str(self._schema.kind).lower()}-update"
 
-        query = Mutation(
-            mutation=mutation_name,
-            input_data=input_data["data"],
-            query=mutation_query,
-            variables=input_data["mutation_variables"],
+        query = self._generate_mutation(
+            mutation_name=mutation_name, input_data=input_data, mutation_query=mutation_query
         )
 
         if "file" in input_data["mutation_variables"]:
@@ -2048,7 +2162,7 @@ class InfrahubNode(InfrahubNodeBase):
             try:
                 response = await self._client._execute_graphql_with_file(
                     query=query.render(),
-                    variables=input_data["variables"],
+                    variables=query.variable_values,
                     file_content=prepared.file_object,
                     file_name=prepared.filename,
                     branch_name=self._branch,
@@ -2067,7 +2181,7 @@ class InfrahubNode(InfrahubNodeBase):
                 branch_name=self._branch,
                 timeout=timeout,
                 tracker=tracker,
-                variables=input_data["variables"],
+                variables=query.variable_values,
                 priority=priority,
             )
         await self._process_mutation_result(
@@ -2782,10 +2896,12 @@ class InfrahubNodeSync(InfrahubNodeBase):
         query = Mutation(
             mutation=f"{self._schema.kind}Delete",
             input_data=input_data,
+            input_types={"data": DELETE_INPUT_TYPE, "context": CONTEXT_INPUT_TYPE},
             query=mutation_query,
         )
         self._client.execute_graphql(
             query=query.render(),
+            variables=query.variable_values,
             branch_name=self._branch,
             tracker=f"mutation-{str(self._schema.kind).lower()}-delete",
             timeout=timeout,
@@ -2819,6 +2935,12 @@ class InfrahubNodeSync(InfrahubNodeBase):
                 to the mutation. When omitted, the client's request context is used.
             priority (Priority, optional): Per-request priority emitted as the X-Priority header,
                 overriding the client default for this request only.
+
+        Raises:
+            ValueError: If a new file-object node has no file content set.
+            ValidationError: If a value sent for a Number, NumberPool or Bandwidth attribute, or for a field
+                of a number pool range, is not an integer.
+            TypeError: If a value is of a type that cannot be sent, such as ``bytes`` or ``set``.
 
         """
         if self._existing is False or allow_upsert is True:
@@ -3194,7 +3316,9 @@ class InfrahubNodeSync(InfrahubNodeBase):
             action="Add", relation_to_update=relation_to_update, related_nodes=related_nodes
         )
         tracker = f"mutation-{str(self._schema.kind).lower()}-relationshipadd-{relation_to_update}"
-        self._client.execute_graphql(query=query, branch_name=self._branch, tracker=tracker)
+        self._client.execute_graphql(
+            query=query.render(), variables=query.variable_values, branch_name=self._branch, tracker=tracker
+        )
 
     def remove_relationships(self, relation_to_update: str, related_nodes: list[str]) -> None:
         """Remove peers from a cardinality-many relationship through a dedicated mutation.
@@ -3211,7 +3335,9 @@ class InfrahubNodeSync(InfrahubNodeBase):
             action="Remove", relation_to_update=relation_to_update, related_nodes=related_nodes
         )
         tracker = f"mutation-{str(self._schema.kind).lower()}-relationshipremove-{relation_to_update}"
-        self._client.execute_graphql(query=query, branch_name=self._branch, tracker=tracker)
+        self._client.execute_graphql(
+            query=query.render(), variables=query.variable_values, branch_name=self._branch, tracker=tracker
+        )
 
     def _generate_mutation_query(self) -> dict[str, Any]:
         query_result: dict[str, Any] = {"ok": None, "object": {"id": None}}
@@ -3290,6 +3416,9 @@ class InfrahubNodeSync(InfrahubNodeBase):
 
         Raises:
             ValueError: If this is a file-object node and no file content has been set.
+            ValidationError: If a value sent for a Number, NumberPool or Bandwidth attribute, or for a field
+                of a number pool range, is not an integer.
+            TypeError: If a value is of a type that cannot be sent, such as ``bytes`` or ``set``.
 
         """
         self._validate_upsert(allow_upsert=allow_upsert)
@@ -3313,11 +3442,8 @@ class InfrahubNodeSync(InfrahubNodeBase):
             mutation_name = f"{self._schema.kind}Create"
             tracker = f"mutation-{str(self._schema.kind).lower()}-create"
 
-        query = Mutation(
-            mutation=mutation_name,
-            input_data=input_data["data"],
-            query=mutation_query,
-            variables=input_data["mutation_variables"],
+        query = self._generate_mutation(
+            mutation_name=mutation_name, input_data=input_data, mutation_query=mutation_query
         )
 
         if "file" in input_data["mutation_variables"]:
@@ -3325,7 +3451,7 @@ class InfrahubNodeSync(InfrahubNodeBase):
             try:
                 response = self._client._execute_graphql_with_file(
                     query=query.render(),
-                    variables=input_data["variables"],
+                    variables=query.variable_values,
                     file_content=prepared.file_object,
                     file_name=prepared.filename,
                     branch_name=self._branch,
@@ -3343,7 +3469,7 @@ class InfrahubNodeSync(InfrahubNodeBase):
                 query=query.render(),
                 branch_name=self._branch,
                 tracker=tracker,
-                variables=input_data["variables"],
+                variables=query.variable_values,
                 timeout=timeout,
                 priority=priority,
             )
@@ -3377,17 +3503,19 @@ class InfrahubNodeSync(InfrahubNodeBase):
             priority (Priority, optional): Per-request priority emitted as the X-Priority header,
                 overriding the client default for this request only.
 
+        Raises:
+            ValidationError: If a value sent for a Number, NumberPool or Bandwidth attribute, or for a field
+                of a number pool range, is not an integer.
+            TypeError: If a value is of a type that cannot be sent, such as ``bytes`` or ``set``.
+
         """
         input_data = self._generate_input_data(exclude_unmodified=not do_full_update, request_context=request_context)
         mutation_query = self._generate_mutation_query()
         mutation_name = f"{self._schema.kind}Update"
         tracker = f"mutation-{str(self._schema.kind).lower()}-update"
 
-        query = Mutation(
-            mutation=mutation_name,
-            input_data=input_data["data"],
-            query=mutation_query,
-            variables=input_data["mutation_variables"],
+        query = self._generate_mutation(
+            mutation_name=mutation_name, input_data=input_data, mutation_query=mutation_query
         )
 
         if "file" in input_data["mutation_variables"]:
@@ -3395,7 +3523,7 @@ class InfrahubNodeSync(InfrahubNodeBase):
             try:
                 response = self._client._execute_graphql_with_file(
                     query=query.render(),
-                    variables=input_data["variables"],
+                    variables=query.variable_values,
                     file_content=prepared.file_object,
                     file_name=prepared.filename,
                     branch_name=self._branch,
@@ -3413,7 +3541,7 @@ class InfrahubNodeSync(InfrahubNodeBase):
                 query=query.render(),
                 branch_name=self._branch,
                 tracker=tracker,
-                variables=input_data["variables"],
+                variables=query.variable_values,
                 timeout=timeout,
                 priority=priority,
             )

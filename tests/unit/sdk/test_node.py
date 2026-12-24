@@ -208,7 +208,7 @@ async def test_node_create_upsert_excludes_hfid(
     post_requests = [r for r in httpx_mock.get_requests() if r.method == "POST"]
     assert len(post_requests) == 1
     payload = json.loads(post_requests[0].content)
-    assert "hfid" not in payload["query"]
+    assert payload["variables"] == {"data": location_data}
 
 
 @pytest.mark.parametrize("client_type", client_types)

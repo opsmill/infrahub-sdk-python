@@ -17,3 +17,10 @@ VARIABLE_TYPE_MAPPING = (
     (Path, "Upload!"),
     (BinaryIO, "Upload!"),
 )
+
+# GraphQL types of the mutation arguments that are sent as variables
+CONTEXT_INPUT_TYPE = "ContextInput"
+DELETE_INPUT_TYPE = "DeleteInput!"
+RELATIONSHIP_NODES_INPUT_TYPE = "RelationshipNodesInput!"
+IP_ADDRESS_POOL_GET_RESOURCE_INPUT_TYPE = "IPAddressPoolGetResourceInput!"
+IP_PREFIX_POOL_GET_RESOURCE_INPUT_TYPE = "IPPrefixPoolGetResourceInput!"

@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from infrahub_sdk.context import ContextAccount, RequestContext
 from infrahub_sdk.exceptions import NodeNotFoundError, UninitializedError
 from infrahub_sdk.node import InfrahubNode
 from infrahub_sdk.protocols import IpamNamespace
@@ -322,6 +323,63 @@ class TestInfrahubNode(TestInfrahubDockerClient, SchemaCarPerson):
         assert "query" not in second_update["data"]["data"]
         assert not second_update["variables"]
 
+    async def test_node_add_and_remove_relationships(
+        self,
+        client: InfrahubClient,
+        initial_schema: None,
+        manufacturer_mercedes: InfrahubNode,
+        person_joe: InfrahubNode,
+    ) -> None:
+        tags = [await client.create(kind="BuiltinTag", name=name) for name in ("Fast", "Electric")]
+        for tag in tags:
+            await tag.save()
+        car = await client.create(
+            kind=TESTING_CAR,
+            name="Relationship car",
+            color="Grey",
+            manufacturer=manufacturer_mercedes,
+            owner=person_joe,
+        )
+        await car.save()
+
+        await car.add_relationships(relation_to_update="tags", related_nodes=[tag.id for tag in tags])
+
+        stored = await client.get(kind=TESTING_CAR, id=car.id, include=["tags"])
+        assert sorted(stored.tags.peer_ids) == sorted(tag.id for tag in tags)
+
+        await car.remove_relationships(relation_to_update="tags", related_nodes=[tags[0].id])
+
+        stored = await client.get(kind=TESTING_CAR, id=car.id, include=["tags"])
+        assert stored.tags.peer_ids == [tags[1].id]
+
+        await car.delete()
+        for tag in tags:
+            await tag.delete()
+
+    async def test_node_save_and_delete_with_request_context(
+        self, client: InfrahubClient, initial_schema: None
+    ) -> None:
+        account = await client.create(
+            kind="CoreAccount", name="context-account", password="context-account-password", role="read-write"
+        )
+        await account.save()
+        request_context = RequestContext(account=ContextAccount(id=account.id))
+
+        manufacturer = await client.create(kind=TESTING_MANUFACTURER, name="Context Manufacturer")
+        await manufacturer.save(request_context=request_context)
+
+        stored = await client.get(kind=TESTING_MANUFACTURER, id=manufacturer.id, include_metadata=True)
+        metadata = stored.get_node_metadata()
+        assert metadata is not None
+        assert metadata.created_by is not None
+        assert metadata.created_by.id == account.id
+
+        await manufacturer.delete(request_context=request_context)
+        with pytest.raises(NodeNotFoundError, match="Unable to find the node"):
+            await client.get(kind=TESTING_MANUFACTURER, id=manufacturer.id)
+
+        await account.delete()
+
 
 class TestNodeWithPools(TestInfrahubDockerClient):
     @pytest.fixture(scope="class")
@@ -387,6 +445,16 @@ class TestNodeWithPools(TestInfrahubDockerClient):
         assert ip1.id == ip2.id
         assert ip1.address.value == ip2.address.value
 
+    async def test_allocate_next_ip_address_with_address_type(
+        self, client: InfrahubClient, ip_pool: InfrahubNode, load_ipam_schema: None
+    ) -> None:
+        ip_address = await client.allocate_next_ip_address(
+            resource_pool=ip_pool, identifier="address-type-test", address_type="IpamIPAddress"
+        )
+
+        assert ip_address.get_kind() == "IpamIPAddress"
+        assert ip_address.address.value in ipaddress.ip_network("192.0.2.0/24")
+
     async def test_node_update_from_pool(
         self, client: InfrahubClient, load_ipam_schema: None, default_ipam_namespace: IpamNamespace
     ) -> None:
@@ -415,3 +483,29 @@ class TestNodeWithPools(TestInfrahubDockerClient):
         fetched_device = await client.get(kind="InfraDevice", id=device.id, prefetch_relationships=True)
         assert fetched_device.primary_address.peer is not None
         assert fetched_device.primary_address.peer.address.value == ipaddress.ip_interface("192.168.0.1/32")
+
+    async def test_allocate_next_ip_prefix(
+        self, client: InfrahubClient, load_ipam_schema: None, default_ipam_namespace: IpamNamespace
+    ) -> None:
+        supernet = await client.create(kind="IpamIPPrefix", prefix="198.51.100.0/24", member_type="prefix")
+        await supernet.save()
+        prefix_pool = await client.create(
+            kind="CoreIPPrefixPool",
+            name="Test Prefix Pool",
+            default_prefix_type="IpamIPPrefix",
+            default_prefix_length=28,
+            resources=[supernet],
+            ip_namespace=default_ipam_namespace,
+        )
+        await prefix_pool.save()
+        description = 'allocated "prefix" \\ $data'
+
+        prefix = await client.allocate_next_ip_prefix(
+            resource_pool=prefix_pool,
+            identifier="prefix-allocation-test",
+            prefix_length=30,
+            data={"description": description},
+        )
+
+        assert prefix.prefix.value == ipaddress.ip_network("198.51.100.0/30")
+        assert prefix.description.value == description

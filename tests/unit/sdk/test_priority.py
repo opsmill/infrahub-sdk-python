@@ -914,10 +914,10 @@ async def test_request_context_priority_not_in_mutation_body(
     assert len(create_requests) == 1
     assert create_requests[0].headers["x-priority"] == "low"
 
-    # the account context is rendered into the mutation, but priority must never leak into the body
-    query = json.loads(create_requests[0].content)["query"]
-    assert "acc-1" in query
-    assert "priority" not in query
+    # the account context is sent with the mutation, but priority must never leak into the body
+    payload = json.loads(create_requests[0].content)
+    assert payload["variables"]["context"] == {"account": {"id": "acc-1"}}
+    assert "priority" not in payload["query"]
 
 
 @dataclass

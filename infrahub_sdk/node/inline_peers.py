@@ -22,6 +22,9 @@ PEER_REFERENCE_KEYS = frozenset({"id", "hfid", "node"})
 # The relationships concerned, by peer kind.
 INLINE_INPUT_RELATIONSHIPS: dict[str, frozenset[str]] = {"CoreNumberPoolRange": frozenset({"ranges"})}
 
+# The fields of these peers that Infrahub reads as integers, by peer kind.
+INLINE_INPUT_INTEGER_FIELDS: dict[str, tuple[str, ...]] = {"CoreNumberPoolRange": ("start", "end", "allocation_weight")}
+
 
 def peers_are_inline_input(schema: RelationshipSchemaAPI) -> bool:
     """Return whether a mutation takes this relationship's peers as fields instead of as references."""
