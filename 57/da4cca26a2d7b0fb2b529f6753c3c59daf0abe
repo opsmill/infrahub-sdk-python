@@ -1,0 +1,32 @@
+docs/docs/python-sdk/guides/create_update_delete.mdx
+  s_990ac67bff3cd9::t_27a69955b1d381 387-388
+  s_1bdebc09672c52::t_43d4a22aed0415 310-386,389-431,433-437
+  s_990ac67bff3cd9::t_4d547b233d183d 432
+docs/docs/python-sdk/guides/query_data.mdx
+  s_990ac67bff3cd9::t_27a69955b1d381 957-958
+  s_1bdebc09672c52::t_a2fc296ff0445c 900-956,959-971
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "57da4cca26a2d7b0fb2b529f6753c3c59daf0abe",
+  "prompts": {},
+  "sessions": {
+    "s_1bdebc09672c52": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "742c928b-642f-4bc0-b3ff-f66ace531271",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    },
+    "s_990ac67bff3cd9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "58094c86-0ecf-45f8-9546-2ac64a4bc827",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    }
+  }
+}
