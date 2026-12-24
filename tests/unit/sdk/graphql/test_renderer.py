@@ -1,6 +1,6 @@
 import ipaddress
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime
 from decimal import Decimal
 from enum import Enum
 from fractions import Fraction
@@ -240,7 +240,7 @@ VARIABLE_CASES = [
     ),
     VariableCase(
         name="datetime",
-        value=datetime(2026, 1, 1, 12, 30, tzinfo=timezone.utc),
+        value=datetime.fromisoformat("2026-01-01T12:30:00+00:00"),
         expected="2026-01-01 12:30:00+00:00",
     ),
     VariableCase(name="path", value=PurePosixPath("/etc/hosts"), expected="/etc/hosts"),
