@@ -1,0 +1,20 @@
+tests/unit/sdk/test_node_only_query.py
+  s_990ac67bff3cd9::t_bf4fed34eaf70d 44-49,192,199-200,554-608
+  s_990ac67bff3cd9::t_173e9e0132f654 237,257,274,322,623
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a8da8fea34e9ebba8b69968b9d38b30bd6619f08",
+  "prompts": {},
+  "sessions": {
+    "s_990ac67bff3cd9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "58094c86-0ecf-45f8-9546-2ac64a4bc827",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    }
+  }
+}
