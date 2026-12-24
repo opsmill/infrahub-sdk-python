@@ -1,0 +1,21 @@
+tests/integration/test_node_owners.py
+  s_990ac67bff3cd9::t_14dc44c5d5c14f 1-20,22-40,42-112,116-129,133-289
+  s_990ac67bff3cd9::t_824c69053ea460 21,41
+  s_990ac67bff3cd9::t_c79e60d28bd955 113-115,130-132
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "389d5bb89e21d29759df6efb794f5e5f465ce89e",
+  "prompts": {},
+  "sessions": {
+    "s_990ac67bff3cd9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "58094c86-0ecf-45f8-9546-2ac64a4bc827",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    }
+  }
+}
