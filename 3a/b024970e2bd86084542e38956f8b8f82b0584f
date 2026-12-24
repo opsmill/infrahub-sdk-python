@@ -1,0 +1,78 @@
+tests/unit/sdk/test_node_only_query.py
+  s_990ac67bff3cd9::t_bf4fed34eaf70d 44-49,192,199-200,554-608
+  s_990ac67bff3cd9::t_173e9e0132f654 237,257,274,322,623
+infrahub_sdk/node/attribute.py
+  s_1bdebc09672c52::t_3776638643d68e 16,53,74-79,94,149-151,312-314,330-332
+infrahub_sdk/node/related_node.py
+  s_1bdebc09672c52::t_ea1e242c95afff 17,68,83-89,102-103,131,174-185,413-417,427,451-453
+infrahub_sdk/spec/object.py
+  s_1bdebc09672c52::t_a93cd203da7cdc 261-262
+infrahub_sdk/node/node.py
+  s_cbc9f6490a2862::t_45d03c4df5cdcb 1304-1307,2934-2937
+  s_990ac67bff3cd9::t_4d547b233d183d 51-58,1191,2820
+  s_1bdebc09672c52::t_b9c547b0f209bd 397-443,739-748,753-767,778-780,923,942-943,962-963,994,1004,1011,1014-1016,1123,1127,1140,1192-1193,1313,1808,1834-1835,1853,1863,1888,1905,1916-1917,1935-1937,1969,1972,2004,2020,2030,2040,2052,2056-2059,2069,2071,2084,2103,2112,2179,2222-2223,2821-2822,2943,3431,3457-3458,3476,3486,3510,3527,3538-3539,3557-3559,3591,3594,3626,3642,3652,3662,3674,3678-3681,3691,3693,3706,3725,3733-3735,3805,3848-3849
+infrahub_sdk/node/__init__.py
+  s_1bdebc09672c52::t_0707043c0e68df 19,49,53
+infrahub_sdk/protocols_base.py
+  s_1bdebc09672c52::t_e984d021f601e8 7,12,66,71-82,251-254
+tests/unit/sdk/spec/test_object.py
+  s_1bdebc09672c52::t_f1a1d34287ed9c 1409
+infrahub_sdk/node/metadata.py
+  s_cbc9f6490a2862::t_daa068df885029 43-45
+  s_1bdebc09672c52::t_6e13f473ab815c 3,11,19-22,39-40,46
+infrahub_sdk/node/relationship.py
+  s_1bdebc09672c52::t_988f833f9ba479 21,30,47-52,235-239,248,272-274,310-311,322-324,331-333,541-542,553-555,562-564
+infrahub_sdk/node/ownership.py
+  s_cbc9f6490a2862::t_daa068df885029 237-243,245,249-251
+  s_1bdebc09672c52::t_2b54b31a5657e5 272-279
+  s_1bdebc09672c52::t_1bebe24540ff0f 1-131,133-135,150-236,244,252-271
+  s_cbc9f6490a2862::t_45d03c4df5cdcb 132
+  s_cbc9f6490a2862::t_0728237b6220ce 246-248
+  s_990ac67bff3cd9::t_4d547b233d183d 136-149
+changelog/+owners-and-sources.added.md
+  s_1bdebc09672c52::t_b733dbc4543fde 1
+infrahub_sdk/client.py
+  s_1bdebc09672c52::t_3932376b2724ff 95,669,693,717,741,765,789,812,836-837,895,925,946,1273,1297,1320,1344-1345,1378,1403,1429,1454,1480-1481,1521,3227,3251,3274,3298-3299,3332,3352,3373,3467,3493,3518,3544-3545,3585,3689,3713,3737,3761,3785,3809,3832,3856-3857,3915
+tests/unit/sdk/test_node_relationship_input.py
+  s_1bdebc09672c52::t_052359f084fb23 100-101
+tests/unit/sdk/test_node_owners.py
+  s_1bdebc09672c52::t_735c1f183c962b 1-309,357-630
+  s_cbc9f6490a2862::t_f8b3d277b3b61a 354
+  s_990ac67bff3cd9::t_4d547b233d183d 686-694
+  s_990ac67bff3cd9::t_f77fed92758c74 685
+  s_cbc9f6490a2862::t_0728237b6220ce 645-684
+  s_1bdebc09672c52::t_bc7487b486c913 631-644,695-706
+  s_cbc9f6490a2862::t_45d03c4df5cdcb 310-353,355-356
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3ab024970e2bd86084542e38956f8b8f82b0584f",
+  "prompts": {},
+  "sessions": {
+    "s_1bdebc09672c52": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "742c928b-642f-4bc0-b3ff-f66ace531271",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    },
+    "s_990ac67bff3cd9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "58094c86-0ecf-45f8-9546-2ac64a4bc827",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    },
+    "s_cbc9f6490a2862": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a37774b8-b921-4670-b7fd-8c0046a96fdc",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    }
+  }
+}
