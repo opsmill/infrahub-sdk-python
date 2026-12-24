@@ -16,6 +16,7 @@ from .constants import (
 )
 from .mutation_result import AffectedNode, DeleteResult, MutationResult, NodeMutationAction, SaveResult
 from .node import InfrahubNode, InfrahubNodeBase, InfrahubNodeSync, PoolAllocation, UploadResult
+from .ownership import MetadataNode, Ownership
 from .parsers import parse_human_friendly_id
 from .property import NodeProperty
 from .related_node import (
@@ -45,9 +46,11 @@ __all__ = [
     "InfrahubNode",
     "InfrahubNodeBase",
     "InfrahubNodeSync",
+    "MetadataNode",
     "MutationResult",
     "NodeMutationAction",
     "NodeProperty",
+    "Ownership",
     "PoolAllocation",
     "RelatedNode",
     "RelatedNodeBase",

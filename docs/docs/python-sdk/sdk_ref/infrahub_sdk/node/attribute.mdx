@@ -30,6 +30,12 @@ the attribute does not belong to a node, or the node has no ``id`` yet.
 - `updated_at`: ISO-8601 timestamp of the most recent update.
 - `source`: The node that supplied this attribute value.
 - `owner`: The node that owns this attribute.
+- `owners`: The owners assigned to the attribute, else the owners that apply when the query asked for
+them with ``include_owners=True``. An assigned value is sent by the next save of the node.
+- `sources`: The sources assigned to the attribute, else its sources when the query asked for them
+with ``include_owners=True``. An assigned value is sent by the next save of the node.
+- `ownership`: The owners that apply and where they come from, when the query asked for
+them with ``include_owners=True``.
 - `updated_by`: The account that performed the most recent update.
 
 **Methods:**

@@ -1,0 +1,706 @@
+from __future__ import annotations
+
+import json
+from copy import deepcopy
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from infrahub_sdk.exceptions import FeatureNotSupportedError
+from infrahub_sdk.node import InfrahubNode, InfrahubNodeSync, MetadataNode, Ownership, RelationshipManagerBase
+from infrahub_sdk.node.ownership import metadata_node_input
+
+if TYPE_CHECKING:
+    from pytest_httpx import HTTPXMock
+
+    from infrahub_sdk.schema import NodeSchemaAPI
+    from tests.unit.sdk.conftest import BothClients
+
+client_types = ["standard", "sync"]
+
+LOCATION = {"name": {"value": "JFK1"}, "type": {"value": "SITE"}}
+GROUP = {"id": "g1"}
+GROUP_BY_HFID = {"hfid": ["dc-emea"], "kind": "CoreAccountGroup"}
+SOURCE = {"id": "s1"}
+METADATA_NODE_QUERY = {"id": None, "hfid": None, "kind": None, "display_label": None, "is_deleted": None}
+OWNERS_QUERY = {
+    "ownership": {
+        "state": None,
+        "origin": None,
+        "origin_node": METADATA_NODE_QUERY,
+        "owners": METADATA_NODE_QUERY,
+    },
+    "sources": METADATA_NODE_QUERY,
+}
+
+CREATE_TRACKER = {"X-Infrahub-Tracker": "mutation-builtinlocation-create"}
+UPSERT_TRACKER = {"X-Infrahub-Tracker": "mutation-builtinlocation-upsert"}
+UPDATE_TRACKER = {"X-Infrahub-Tracker": "mutation-builtinlocation-update"}
+QUESTION_TRACKER = {"X-Infrahub-Tracker": "query-relationship-input"}
+TAKES_OBJECTS = {
+    "data": {"relationship_input": {"inputFields": [{"name": "members", "type": {"kind": "INPUT_OBJECT"}}]}}
+}
+
+
+def _saved(mutation: str) -> dict[str, Any]:
+    return {"data": {f"BuiltinLocation{mutation}": {"ok": True, "object": {"id": "llllllll"}}}}
+
+
+def _build_location(
+    clients: BothClients, client_type: str, schema: NodeSchemaAPI, data: dict[str, Any] | None
+) -> InfrahubNode | InfrahubNodeSync:
+    if client_type == "standard":
+        return InfrahubNode(client=clients.standard, schema=schema, data=data)
+    return InfrahubNodeSync(client=clients.sync, schema=schema, data=data)
+
+
+def _existing_location() -> dict[str, Any]:
+    return {
+        "id": "llllllll",
+        "__typename": "BuiltinLocation",
+        "name": {"value": "JFK1"},
+        "description": {"value": "Spare"},
+        "type": {"value": "SITE"},
+        "primary_tag": {"node": {"id": "p1", "__typename": "BuiltinTag"}},
+        "tags": {"edges": [{"node": {"id": "t1", "__typename": "BuiltinTag"}}]},
+    }
+
+
+@dataclass
+class CreateInputCase:
+    name: str
+    data: dict[str, Any]
+    expected_list_input: dict[str, Any]
+    expected_object_input: dict[str, Any]
+
+
+CREATE_INPUT_CASES = [
+    CreateInputCase(
+        name="no-owners-given",
+        data={**LOCATION, "tags": [{"id": "t1"}]},
+        expected_list_input={**LOCATION, "tags": [{"id": "t1"}]},
+        expected_object_input={**LOCATION, "tags": {"peers": [{"id": "t1"}]}},
+    ),
+    CreateInputCase(
+        name="node-owners-and-sources",
+        data={**LOCATION, "node_metadata": {"owners": ["g1", GROUP_BY_HFID], "sources": ["s1"]}},
+        expected_list_input={**LOCATION, "node_metadata": {"owners": [GROUP, GROUP_BY_HFID], "sources": [SOURCE]}},
+        expected_object_input={**LOCATION, "node_metadata": {"owners": [GROUP, GROUP_BY_HFID], "sources": [SOURCE]}},
+    ),
+    CreateInputCase(
+        name="node-inherits",
+        data={**LOCATION, "node_metadata": {"owners": None}},
+        expected_list_input={**LOCATION, "node_metadata": {"owners": None}},
+        expected_object_input={**LOCATION, "node_metadata": {"owners": None}},
+    ),
+    CreateInputCase(
+        name="attribute-owners-and-sources",
+        data={**LOCATION, "description": {"value": "Spare", "owners": ["g1"], "sources": ["s1"]}},
+        expected_list_input={**LOCATION, "description": {"value": "Spare", "owners": [GROUP], "sources": [SOURCE]}},
+        expected_object_input={**LOCATION, "description": {"value": "Spare", "owners": [GROUP], "sources": [SOURCE]}},
+    ),
+    CreateInputCase(
+        name="attribute-no-owner",
+        data={**LOCATION, "description": {"value": "Spare", "owners": []}},
+        expected_list_input={**LOCATION, "description": {"value": "Spare", "owners": []}},
+        expected_object_input={**LOCATION, "description": {"value": "Spare", "owners": []}},
+    ),
+    CreateInputCase(
+        name="attribute-inherits",
+        data={**LOCATION, "description": {"value": "Spare", "owners": None}},
+        expected_list_input={**LOCATION, "description": {"value": "Spare", "owners": None}},
+        expected_object_input={**LOCATION, "description": {"value": "Spare", "owners": None}},
+    ),
+    CreateInputCase(
+        name="cardinality-one-owners",
+        data={**LOCATION, "primary_tag": {"peer": {"id": "p1"}, "owners": ["g1"]}},
+        expected_list_input={
+            **LOCATION,
+            "primary_tag": {"id": "p1"},
+            "node_metadata": {"field_owners": [{"field": "primary_tag", "owners": [GROUP]}]},
+        },
+        expected_object_input={**LOCATION, "primary_tag": {"peer": {"id": "p1"}, "owners": [GROUP]}},
+    ),
+    CreateInputCase(
+        name="cardinality-one-peer-given-as-id",
+        data={**LOCATION, "primary_tag": {"peer": "p1", "owners": [], "sources": ["s1"]}},
+        expected_list_input={
+            **LOCATION,
+            "primary_tag": {"id": "p1"},
+            "node_metadata": {
+                "field_owners": [{"field": "primary_tag", "owners": []}],
+                "field_sources": [{"field": "primary_tag", "sources": [SOURCE]}],
+            },
+        },
+        expected_object_input={**LOCATION, "primary_tag": {"peer": {"id": "p1"}, "owners": [], "sources": [SOURCE]}},
+    ),
+    CreateInputCase(
+        name="cardinality-one-owners-without-peer",
+        data={**LOCATION, "primary_tag": {"owners": None}},
+        expected_list_input={
+            **LOCATION,
+            "node_metadata": {"field_owners": [{"field": "primary_tag", "owners": None}]},
+        },
+        expected_object_input={**LOCATION, "primary_tag": {"owners": None}},
+    ),
+    CreateInputCase(
+        name="cardinality-many-owners-and-sources",
+        data={**LOCATION, "tags": {"peers": [{"id": "t1"}, "t2"], "owners": [GROUP_BY_HFID], "sources": []}},
+        expected_list_input={
+            **LOCATION,
+            "tags": [{"id": "t1"}, {"id": "t2"}],
+            "node_metadata": {
+                "field_owners": [{"field": "tags", "owners": [GROUP_BY_HFID]}],
+                "field_sources": [{"field": "tags", "sources": []}],
+            },
+        },
+        expected_object_input={
+            **LOCATION,
+            "tags": {"peers": [{"id": "t1"}, {"id": "t2"}], "owners": [GROUP_BY_HFID], "sources": []},
+        },
+    ),
+    CreateInputCase(
+        name="cardinality-many-peers-only",
+        data={**LOCATION, "tags": {"peers": [{"id": "t1"}]}},
+        expected_list_input={**LOCATION, "tags": [{"id": "t1"}]},
+        expected_object_input={**LOCATION, "tags": {"peers": [{"id": "t1"}]}},
+    ),
+    CreateInputCase(
+        name="cardinality-many-owners-without-peers",
+        data={**LOCATION, "tags": {"owners": []}},
+        expected_list_input={**LOCATION, "node_metadata": {"field_owners": [{"field": "tags", "owners": []}]}},
+        expected_object_input={**LOCATION, "tags": {"owners": []}},
+    ),
+]
+
+
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in CREATE_INPUT_CASES])
+@pytest.mark.parametrize("client_type", client_types)
+async def test_create_input_from_data(
+    clients: BothClients, location_schema: NodeSchemaAPI, client_type: str, case: CreateInputCase
+) -> None:
+    node = _build_location(clients, client_type, location_schema, deepcopy(case.data))
+
+    data = node._generate_input_data()["data"]["data"]
+    assert data == case.expected_list_input
+
+    node._use_relationship_input_objects(data)
+    assert data == case.expected_object_input
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_update_without_assignment_sends_no_owners(
+    clients: BothClients, location_schema: NodeSchemaAPI, client_type: str
+) -> None:
+    node = _build_location(clients, client_type, location_schema, _existing_location())
+    node.description = "In use"
+
+    data = node._generate_input_data(exclude_unmodified=True)["data"]["data"]
+    node._use_relationship_input_objects(data)
+
+    assert data == {"id": "llllllll", "description": {"value": "In use"}}
+
+
+@dataclass
+class UpdateInputCase:
+    name: str
+    field: str
+    owners: list[Any] | None
+    expected_object_input: dict[str, Any]
+
+
+UPDATE_INPUT_CASES = [
+    UpdateInputCase(
+        name="attribute-owners", field="description", owners=["g1"], expected_object_input={"owners": [GROUP]}
+    ),
+    UpdateInputCase(name="attribute-no-owner", field="description", owners=[], expected_object_input={"owners": []}),
+    UpdateInputCase(
+        name="attribute-inherits", field="description", owners=None, expected_object_input={"owners": None}
+    ),
+    UpdateInputCase(
+        name="cardinality-one-owners", field="primary_tag", owners=["g1"], expected_object_input={"owners": [GROUP]}
+    ),
+    UpdateInputCase(
+        name="cardinality-one-no-owner", field="primary_tag", owners=[], expected_object_input={"owners": []}
+    ),
+    UpdateInputCase(
+        name="cardinality-one-inherits", field="primary_tag", owners=None, expected_object_input={"owners": None}
+    ),
+    UpdateInputCase(
+        name="cardinality-many-owners",
+        field="tags",
+        owners=[GROUP_BY_HFID],
+        expected_object_input={"owners": [GROUP_BY_HFID]},
+    ),
+    UpdateInputCase(name="cardinality-many-no-owner", field="tags", owners=[], expected_object_input={"owners": []}),
+    UpdateInputCase(
+        name="cardinality-many-inherits", field="tags", owners=None, expected_object_input={"owners": None}
+    ),
+]
+
+
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in UPDATE_INPUT_CASES])
+@pytest.mark.parametrize("client_type", client_types)
+async def test_update_sends_only_the_assigned_owners(
+    clients: BothClients, location_schema: NodeSchemaAPI, client_type: str, case: UpdateInputCase
+) -> None:
+    node = _build_location(clients, client_type, location_schema, _existing_location())
+    getattr(node, case.field).owners = case.owners
+
+    data = node._generate_input_data(exclude_unmodified=True)["data"]["data"]
+    node._use_relationship_input_objects(data)
+
+    assert data == {"id": "llllllll", case.field: case.expected_object_input}
+    assert getattr(node, case.field).owners == case.owners
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_update_sends_assigned_sources(
+    clients: BothClients, location_schema: NodeSchemaAPI, client_type: str
+) -> None:
+    node = _build_location(clients, client_type, location_schema, _existing_location())
+    node.description.sources = ["s1"]
+    node.primary_tag.sources = []
+    node.tags.sources = [{"id": "s1"}]
+
+    data = node._generate_input_data(exclude_unmodified=True)["data"]["data"]
+    node._use_relationship_input_objects(data)
+
+    assert data == {
+        "id": "llllllll",
+        "description": {"sources": [SOURCE]},
+        "primary_tag": {"sources": []},
+        "tags": {"sources": [SOURCE]},
+    }
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_set_owners_and_sources_of_the_node(
+    clients: BothClients, location_schema: NodeSchemaAPI, client_type: str
+) -> None:
+    node = _build_location(clients, client_type, location_schema, _existing_location())
+    node.set_owners(["g1"])
+    node.set_sources([])
+
+    data = node._generate_input_data(exclude_unmodified=True)["data"]["data"]
+
+    assert data == {"id": "llllllll", "node_metadata": {"owners": [GROUP], "sources": []}}
+
+    node.set_owners(None)
+    data = node._generate_input_data(exclude_unmodified=True)["data"]["data"]
+
+    assert data == {"id": "llllllll", "node_metadata": {"owners": None, "sources": []}}
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_new_peer_keeps_the_assigned_owners(
+    clients: BothClients, location_schema: NodeSchemaAPI, client_type: str
+) -> None:
+    node = _build_location(clients, client_type, location_schema, _existing_location())
+    node.primary_tag.owners = ["g1"]
+    node.primary_tag = "p2"
+
+    data = node._generate_input_data(exclude_unmodified=True)["data"]["data"]
+    node._use_relationship_input_objects(data)
+
+    assert data == {"id": "llllllll", "primary_tag": {"peer": {"id": "p2"}, "owners": [GROUP]}}
+
+
+@dataclass
+class AssignedRelationshipCase:
+    name: str
+    value: dict[str, Any]
+    expected_object_input: dict[str, Any]
+
+
+ASSIGNED_RELATIONSHIP_CASES = [
+    AssignedRelationshipCase(
+        name="owners-without-peer-keep-the-peer",
+        value={"owners": ["g1"]},
+        expected_object_input={"owners": [GROUP]},
+    ),
+    AssignedRelationshipCase(
+        name="sources-without-peer-keep-the-peer",
+        value={"sources": ["s1"]},
+        expected_object_input={"sources": [SOURCE]},
+    ),
+    AssignedRelationshipCase(
+        name="null-peer-removes-the-peer",
+        value={"peer": None, "owners": ["g1"]},
+        expected_object_input={"peer": None, "owners": [GROUP]},
+    ),
+    AssignedRelationshipCase(
+        name="new-peer-with-owners",
+        value={"peer": "p2", "owners": ["g1"]},
+        expected_object_input={"peer": {"id": "p2"}, "owners": [GROUP]},
+    ),
+]
+
+
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in ASSIGNED_RELATIONSHIP_CASES])
+@pytest.mark.parametrize("client_type", client_types)
+async def test_relationship_object_assigned_to_a_cardinality_one_relationship(
+    clients: BothClients, location_schema: NodeSchemaAPI, client_type: str, case: AssignedRelationshipCase
+) -> None:
+    node = _build_location(clients, client_type, location_schema, _existing_location())
+    node.primary_tag = deepcopy(case.value)
+
+    data = node._generate_input_data(exclude_unmodified=True)["data"]["data"]
+    node._use_relationship_input_objects(data)
+
+    assert data == {"id": "llllllll", "primary_tag": case.expected_object_input}
+    if "peer" not in case.value:
+        assert node._relationship_cardinality_one_data["primary_tag"].id == "p1"
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_sources_of_a_field_must_be_a_list(
+    clients: BothClients, location_schema: NodeSchemaAPI, client_type: str
+) -> None:
+    node = _build_location(clients, client_type, location_schema, _existing_location())
+
+    with pytest.raises(ValueError, match="sources must be a list: use an empty list to give no source"):
+        node.description.sources = None
+    with pytest.raises(TypeError, match="owners must be a list or None, not str"):
+        node.tags.owners = "g1"
+
+
+@pytest.mark.parametrize(
+    ("data", "message"),
+    [
+        pytest.param(
+            {"primary_tag": {"peers": ["p1"], "owners": []}},
+            "Use 'peer' instead of 'peers' to give this relationship its peer",
+            id="peers-on-cardinality-one",
+        ),
+        pytest.param(
+            {"tags": {"peer": "t1", "owners": []}},
+            "Use 'peers' instead of 'peer' to give this relationship its peers",
+            id="peer-on-cardinality-many",
+        ),
+    ],
+)
+@pytest.mark.parametrize("client_type", client_types)
+async def test_relationship_data_with_the_key_of_the_other_cardinality(
+    clients: BothClients, location_schema: NodeSchemaAPI, client_type: str, data: dict[str, Any], message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        _build_location(clients, client_type, location_schema, {**LOCATION, **data})
+
+
+@dataclass
+class MetadataNodeInputCase:
+    name: str
+    item: Any
+    expected: dict[str, Any]
+
+
+METADATA_NODE_INPUT_CASES = [
+    MetadataNodeInputCase(name="id", item="g1", expected={"id": "g1"}),
+    MetadataNodeInputCase(name="dict-with-id", item={"id": "g1", "display_label": "EMEA"}, expected={"id": "g1"}),
+    MetadataNodeInputCase(name="dict-with-hfid", item=GROUP_BY_HFID, expected=GROUP_BY_HFID),
+    MetadataNodeInputCase(
+        name="dict-with-hfid-as-text",
+        item={"hfid": "dc-emea", "kind": "CoreAccountGroup"},
+        expected=GROUP_BY_HFID,
+    ),
+    MetadataNodeInputCase(
+        name="owner-read-from-the-server",
+        item=MetadataNode({"id": "g1", "hfid": ["dc-emea"], "kind": "CoreAccountGroup"}),
+        expected={"id": "g1"},
+    ),
+]
+
+
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in METADATA_NODE_INPUT_CASES])
+def test_metadata_node_input(case: MetadataNodeInputCase) -> None:
+    assert metadata_node_input(case.item) == case.expected
+
+
+@pytest.mark.parametrize("item", [pytest.param("", id="empty-id"), pytest.param({"hfid": ["dc-emea"]}, id="no-kind")])
+def test_metadata_node_input_refuses_a_reference_without_id_or_kind(item: str | dict[str, Any]) -> None:
+    with pytest.raises(ValueError, match="cannot be an owner or a source"):
+        metadata_node_input(item)
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_node_as_owner(clients: BothClients, location_schema: NodeSchemaAPI, client_type: str) -> None:
+    saved_owner = _build_location(clients, client_type, location_schema, _existing_location())
+    new_owner = _build_location(clients, client_type, location_schema, deepcopy(LOCATION))
+    node = _build_location(clients, client_type, location_schema, deepcopy(LOCATION))
+    node.description.owners = [saved_owner]
+
+    data = node._generate_input_data()["data"]["data"]
+
+    assert data["description"] == {"owners": [{"id": "llllllll"}]}
+    with pytest.raises(ValueError, match="cannot be an owner or a source"):
+        node.description.owners = [new_owner]
+
+
+@dataclass
+class SaveCase:
+    name: str
+    allow_upsert: bool
+    tracker: dict[str, str]
+    mutation: str
+
+
+SAVE_CASES = [
+    SaveCase(name="create", allow_upsert=False, tracker=CREATE_TRACKER, mutation="Create"),
+    SaveCase(name="upsert", allow_upsert=True, tracker=UPSERT_TRACKER, mutation="Upsert"),
+]
+
+
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in SAVE_CASES])
+@pytest.mark.parametrize("client_type", client_types)
+async def test_save_sends_the_owners_once(
+    httpx_mock: HTTPXMock, clients: BothClients, location_schema: NodeSchemaAPI, client_type: str, case: SaveCase
+) -> None:
+    httpx_mock.add_response(method="POST", json=TAKES_OBJECTS, match_headers=QUESTION_TRACKER)
+    httpx_mock.add_response(method="POST", json=_saved(case.mutation), match_headers=case.tracker)
+    httpx_mock.add_response(method="POST", json=_saved("Update"), match_headers=UPDATE_TRACKER)
+    node = _build_location(
+        clients,
+        client_type,
+        location_schema,
+        {
+            **LOCATION,
+            "description": {"value": "Spare", "owners": ["g1"]},
+            "primary_tag": {"peer": "p1", "owners": []},
+            "tags": {"peers": ["t1"], "owners": None, "sources": ["s1"]},
+            "node_metadata": {"owners": ["g1"]},
+        },
+    )
+
+    if isinstance(node, InfrahubNode):
+        await node.save(allow_upsert=case.allow_upsert)
+    else:
+        node.save(allow_upsert=case.allow_upsert)
+
+    mutation = json.loads(httpx_mock.get_requests(match_headers=case.tracker)[0].content)["query"]
+    compact = "".join(mutation.split())
+    assert 'description:{value:"Spare"owners:[{id:"g1"},]}' in compact
+    assert 'primary_tag:{peer:{id:"p1"}owners:[]}' in compact
+    assert 'tags:{peers:[{id:"t1"},]owners:nullsources:[{id:"s1"},]}' in compact
+    assert 'node_metadata:{owners:[{id:"g1"},]}' in compact
+
+    node.description = "In use"
+    if isinstance(node, InfrahubNode):
+        await node.save()
+    else:
+        node.save()
+
+    update = json.loads(httpx_mock.get_requests(match_headers=UPDATE_TRACKER)[0].content)["query"]
+    assert "owners" not in update
+    assert "sources" not in update
+    assert "node_metadata" not in update
+    assert node.description.owners == ["g1"]
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_sources_of_a_relationship_need_a_server_that_takes_relationship_objects(
+    httpx_mock: HTTPXMock, clients: BothClients, location_schema: NodeSchemaAPI, client_type: str
+) -> None:
+    takes_lists = {"data": {"relationship_input": {"inputFields": [{"name": "members", "type": {"kind": "LIST"}}]}}}
+    httpx_mock.add_response(method="POST", json=takes_lists, match_headers=QUESTION_TRACKER)
+    node = _build_location(clients, client_type, location_schema, {**LOCATION, "tags": {"peers": [], "sources": []}})
+
+    with pytest.raises(
+        FeatureNotSupportedError,
+        match="This Infrahub server takes no sources on a relationship, so the sources of 'tags' of BuiltinLocation",
+    ):
+        if isinstance(node, InfrahubNode):
+            await node.save()
+        else:
+            node.save()
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_query_data_without_include_owners(
+    clients: BothClients, location_schema: NodeSchemaAPI, client_type: str
+) -> None:
+    node = _build_location(clients, client_type, location_schema, None)
+    if isinstance(node, InfrahubNode):
+        data = await node.generate_query_data(property=True, include_metadata=True)
+    else:
+        data = node.generate_query_data(property=True, include_metadata=True)
+
+    assert "ownership" not in json.dumps(data)
+    assert "sources" not in json.dumps(data)
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_query_data_with_include_owners(
+    clients: BothClients, location_schema: NodeSchemaAPI, client_type: str
+) -> None:
+    node = _build_location(clients, client_type, location_schema, None)
+    if isinstance(node, InfrahubNode):
+        data = await node.generate_query_data(include_owners=True)
+    else:
+        data = node.generate_query_data(include_owners=True)
+
+    edges = data["BuiltinLocation"]["edges"]
+    assert edges["node_metadata"] == OWNERS_QUERY
+    assert edges["node"]["name"] == {"value": None, **OWNERS_QUERY}
+    assert edges["node"]["primary_tag"] == {
+        "node": {"id": None, "hfid": None, "display_label": None, "__typename": None},
+        **OWNERS_QUERY,
+    }
+    # A cardinality-many relationship is in the query only when `include` names it.
+    assert RelationshipManagerBase._generate_query_data(include_owners=True) == {
+        "edges": {"node": {"id": None, "hfid": None, "display_label": None, "__typename": None}},
+        **OWNERS_QUERY,
+    }
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_query_data_with_include_owners_and_metadata(
+    clients: BothClients, location_schema: NodeSchemaAPI, client_type: str
+) -> None:
+    node = _build_location(clients, client_type, location_schema, None)
+    if isinstance(node, InfrahubNode):
+        data = await node.generate_query_data(include_owners=True, include_metadata=True)
+    else:
+        data = node.generate_query_data(include_owners=True, include_metadata=True)
+
+    node_metadata = data["BuiltinLocation"]["edges"]["node_metadata"]
+    assert set(node_metadata) == {"created_at", "created_by", "updated_at", "updated_by", "ownership", "sources"}
+
+
+def _metadata_node(node_id: str, label: str, kind: str = "CoreAccountGroup") -> dict[str, Any]:
+    return {"id": node_id, "hfid": [label], "kind": kind, "display_label": label, "is_deleted": False}
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_node_reads_owners_and_sources_from_a_response(
+    clients: BothClients, location_schema: NodeSchemaAPI, client_type: str
+) -> None:
+    emea = _metadata_node("g1", "dc-emea")
+    pipeline = _metadata_node("s1", "pipeline", kind="CoreAccount")
+    inherited = {
+        "state": "INHERIT",
+        "origin": "OBJECT",
+        "origin_node": _metadata_node("llllllll", "JFK1", kind="BuiltinLocation"),
+        "owners": [emea],
+    }
+    response = {
+        "node_metadata": {
+            "ownership": {"state": "OWNERS", "origin": "SELF", "origin_node": None, "owners": [emea]},
+            "sources": [pipeline],
+        },
+        "node": {
+            **_existing_location(),
+            "description": {"value": "Spare", "ownership": inherited, "sources": []},
+            "primary_tag": {
+                "node": {"id": "p1", "__typename": "BuiltinTag"},
+                "ownership": {"state": "NO_OWNER", "origin": None, "origin_node": None, "owners": []},
+                "sources": [pipeline],
+            },
+            "tags": {
+                "count": 1,
+                "edges": [{"node": {"id": "t1", "__typename": "BuiltinTag"}}],
+                "ownership": inherited,
+                "sources": [],
+            },
+        },
+    }
+    node = _build_location(clients, client_type, location_schema, response)
+
+    metadata = node.get_node_metadata()
+    assert metadata is not None
+    assert isinstance(metadata.ownership, Ownership)
+    assert (metadata.ownership.state, metadata.ownership.origin) == ("OWNERS", "SELF")
+    assert [owner.id for owner in metadata.ownership.owners] == ["g1"]
+    assert metadata.sources is not None
+    assert [(source.id, source.kind, source.is_deleted) for source in metadata.sources] == [
+        ("s1", "CoreAccount", False)
+    ]
+
+    description = node.description.ownership
+    assert description is not None
+    assert (description.state, description.origin) == ("INHERIT", "OBJECT")
+    assert description.origin_node is not None
+    assert description.origin_node.id == "llllllll"
+    assert [owner.display_label for owner in node.description.owners] == ["dc-emea"]
+    assert node.description.sources == []
+
+    assert node.primary_tag.ownership is not None
+    assert node.primary_tag.ownership.state == "NO_OWNER"
+    assert node.primary_tag.owners == []
+    assert [source.id for source in node.primary_tag.sources] == ["s1"]
+    assert node._get_relationship_one(name="primary_tag").id == "p1"
+
+    assert node.tags.ownership is not None
+    assert node.tags.ownership.state == "INHERIT"
+    assert [owner.hfid for owner in node.tags.owners] == [["dc-emea"]]
+    assert node.tags.sources == []
+    assert node._get_relationship_many(name="tags").peer_ids == ["t1"]
+
+    # Owners and sources that were read are not sent back.
+    data = node._generate_input_data(exclude_unmodified=True)["data"]["data"]
+    assert data == {"id": "llllllll"}
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_response_without_ownership_sends_no_sources_back(
+    clients: BothClients, location_schema: NodeSchemaAPI, client_type: str
+) -> None:
+    pipeline = {"id": "s1", "hfid": ["pipeline"], "kind": "CoreAccount", "display_label": "pipeline"}
+    response = {
+        "node_metadata": {"ownership": None, "sources": [pipeline]},
+        "node": {
+            **_existing_location(),
+            "description": {"value": "Spare", "ownership": None, "sources": [pipeline]},
+            "primary_tag": {"node": {"id": "p1", "__typename": "BuiltinTag"}, "ownership": None, "sources": [pipeline]},
+            "tags": {"count": 0, "edges": [], "ownership": None, "sources": [pipeline]},
+        },
+    }
+    node = _build_location(clients, client_type, location_schema, response)
+
+    metadata = node.get_node_metadata()
+    assert metadata is not None
+    assert metadata.ownership is None
+    assert metadata.sources is not None
+    for item in (node.description, node.primary_tag, node.tags):
+        assert item.ownership is None
+        assert item.owners is None
+    for sources in (metadata.sources, node.description.sources, node.primary_tag.sources, node.tags.sources):
+        assert [source.id for source in sources] == ["s1"]
+
+    data = node._generate_input_data(exclude_unmodified=True)["data"]["data"]
+    assert data == {"id": "llllllll"}
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_ownership_next_to_owners_is_refused(
+    clients: BothClients, location_schema: NodeSchemaAPI, client_type: str
+) -> None:
+    data = {**LOCATION, "description": {"value": "Spare", "owners": ["g1"], "ownership": {"state": "OWNERS"}}}
+
+    with pytest.raises(ValueError, match="Give 'owners' to set the owners"):
+        _build_location(clients, client_type, location_schema, data)
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_node_metadata_with_owners_and_another_key_is_refused(
+    clients: BothClients, location_schema: NodeSchemaAPI, client_type: str
+) -> None:
+    data = {**LOCATION, "node_metadata": {"owners": ["g1"], "target_owners": ["g2"]}}
+
+    with pytest.raises(ValueError, match="node_metadata takes only 'owners' and 'sources', not 'target_owners'"):
+        _build_location(clients, client_type, location_schema, data)
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_node_without_fetched_owners(
+    clients: BothClients, location_schema: NodeSchemaAPI, client_type: str
+) -> None:
+    node = _build_location(clients, client_type, location_schema, _existing_location())
+
+    assert node.get_node_metadata() is None
+    assert node.description.ownership is None
+    assert node.description.owners is None
+    assert node.description.sources is None
+    assert node.primary_tag.owners is None
+    assert node.tags.sources is None

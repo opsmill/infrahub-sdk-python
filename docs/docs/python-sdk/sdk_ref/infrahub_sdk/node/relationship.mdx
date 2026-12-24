@@ -26,6 +26,12 @@ relationship as loaded.
 - `initialized`: ``True`` once the manager has been populated with data.
 - `is_loaded`: ``True`` once the manager has been populated with data or its peers were
 assigned, when it does not belong to a node, or when the node has no ``id`` yet.
+- `owners`: The owners assigned to the relationship, else the owners that apply when the query asked
+for them with ``include_owners=True``. An assigned value is sent by the next save of the node.
+- `sources`: The sources assigned to the relationship, else its sources when the query asked for them
+with ``include_owners=True``.
+- `ownership`: The owners that apply and where they come from, when the query asked for
+them with ``include_owners=True``.
 
 **Methods:**
 

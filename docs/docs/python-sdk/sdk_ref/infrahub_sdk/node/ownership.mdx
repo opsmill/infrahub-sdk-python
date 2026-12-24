@@ -1,0 +1,168 @@
+---
+title: ownership
+sidebarTitle: ownership
+---
+
+# `infrahub_sdk.node.ownership`
+
+Owners and sources of a node, of an attribute and of a relationship.
+
+## Functions
+
+### `owners_query_data`
+
+```python
+owners_query_data() -> dict[str, Any]
+```
+
+Return the query fields that read the owners and the sources of a node, an attribute or a relationship.
+
+### `metadata_node_input`
+
+```python
+metadata_node_input(item: Any) -> dict[str, Any]
+```
+
+Convert one owner or one source to the form of the mutation input.
+
+**Raises:**
+
+- `ValueError`: If ``item`` has no ID, and no human-friendly ID with a kind.
+
+### `metadata_nodes_input`
+
+```python
+metadata_nodes_input(value: Any, name: str) -> list[dict[str, Any]] | None
+```
+
+Convert a list of owners or sources to the form of the mutation input. ``None`` stays ``None``.
+
+**Raises:**
+
+- `TypeError`: If ``value`` is neither ``None`` nor a list or a tuple.
+
+### `is_owners_input`
+
+```python
+is_owners_input(data: Any) -> TypeGuard[dict[str, Any]]
+```
+
+Return whether the data gives only owners or sources to send, for a node or for a relationship.
+
+### `is_node_metadata_input`
+
+```python
+is_node_metadata_input(data: Any) -> TypeGuard[dict[str, Any]]
+```
+
+Return whether the ``node_metadata`` of a node gives owners or sources to send.
+
+**Raises:**
+
+- `ValueError`: If the data gives ``owners`` next to a key other than ``sources``.
+
+### `split_relationship_object`
+
+```python
+split_relationship_object(data: Any, peer_key: str) -> tuple[Any, dict[str, Any]]
+```
+
+Separate the peers of a relationship from the owners and the sources given next to them.
+
+**Args:**
+
+- `data`: The data given for the relationship.
+- `peer_key`: ``peer`` for a relationship of cardinality one, ``peers`` for cardinality many.
+
+**Returns:**
+
+- The peer or the peers, and the owners and the sources that were given. Data that is not a dict with
+- only ``peer`` or ``peers``, ``owners`` and ``sources`` is returned as it is.
+
+**Raises:**
+
+- `ValueError`: If the data gives ``peers`` to a relationship of cardinality one, or ``peer`` to a
+relationship of cardinality many.
+
+## Classes
+
+### `MetadataNode`
+
+An owner or a source, as the server returns it.
+
+**Attributes:**
+
+- `id`: The ID of the owner or the source.
+- `hfid`: Its human-friendly ID.
+- `kind`: Its kind.
+- `display_label`: Its display label.
+- `is_deleted`: True when the node was deleted after it was set as an owner or a source.
+
+### `Ownership`
+
+The owners that apply to a node, to an attribute or to a relationship, and where they come from.
+
+**Attributes:**
+
+- `state`: What was set on the item itself\: ``INHERIT``, ``OWNERS`` or ``NO_OWNER``.
+- `origin`: Where the owners that apply come from, such as ``SELF``, ``OBJECT``, ``PARENT``,
+``PROFILE`` or ``TEMPLATE``. ``None`` when no owner applies.
+- `origin_node`: The node that holds the owners that apply.
+- `owners`: The owners that apply, own or inherited.
+
+### `OwnersAndSources`
+
+Owners and sources of an attribute or a relationship.
+
+Reading them needs a query with ``include_owners=True``. A value assigned to ``owners`` or ``sources`` is sent
+by the next save of the node. Without an assignment, a save sends neither, so the server keeps what it has.
+
+**Attributes:**
+
+- `ownership`: The owners that apply and where they come from, when they were fetched.
+
+**Methods:**
+
+#### `owners`
+
+```python
+owners(self) -> Any
+```
+
+Return the owners assigned to this field, else the owners that apply when they were fetched.
+
+Assign a list of nodes, IDs or ``{"hfid": ..., "kind": ...}`` dictionaries to give the field its own owners,
+an empty list to give it no owner, or ``None`` to let it inherit its owners.
+
+**Returns:**
+
+- The assigned value, else a list of :class:`MetadataNode`, else ``None`` when the owners were
+- not fetched.
+
+#### `owners`
+
+```python
+owners(self, value: Any) -> None
+```
+
+#### `sources`
+
+```python
+sources(self) -> Any
+```
+
+Return the sources assigned to this field, else its sources when they were fetched.
+
+Assign a list of nodes, IDs or ``{"hfid": ..., "kind": ...}`` dictionaries to give the field its sources, or an
+empty list to give it no source.
+
+**Returns:**
+
+- The assigned value, else a list of :class:`MetadataNode`, else ``None`` when the sources were
+- not fetched.
+
+#### `sources`
+
+```python
+sources(self, value: Any) -> None
+```

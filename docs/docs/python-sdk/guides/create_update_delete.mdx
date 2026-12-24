@@ -307,6 +307,134 @@ We first have to create the node in memory, then use the `save` method on the no
    </TabItem>
  </Tabs>
 
+## Setting owners and sources
+
+You can set the owners and the sources of a node, of an attribute and of a relationship when you create, update or upsert the node. This requires an Infrahub server that takes each relationship as an object with its peers, its owners and its sources ([opsmill/infrahub#12121](https://github.com/opsmill/infrahub/pull/12121)).
+
+An owner or a source is one of:
+
+- A node that has an ID, such as a node returned by `client.get`
+- The ID of a node
+- A dict with `hfid` and `kind`, such as `{"hfid": ["dc-emea"], "kind": "CoreAccountGroup"}`
+
+The value you give for `owners` sets the owner state:
+
+| Value | Owner state |
+|-------|-------------|
+| Not given | The save sends no owners, so Infrahub keeps the current state |
+| `None` | The node, the attribute or the relationship inherits its owners |
+| `[]` | No owner |
+| A list | Own owners |
+
+For `sources`, give a list, or an empty list for no source. The SDK refuses `None` for the sources of an attribute or a relationship. A save that gives no `sources` leaves the sources unchanged.
+
+### Setting owners and sources when creating a node
+
+Give the owners and the sources in the data of the node:
+
+- For the node, under `node_metadata`
+- For an attribute, next to `value`
+- For a relationship of cardinality one, next to `peer`
+- For a relationship of cardinality many, next to `peers`
+
+<Tabs groupId="async-sync">
+   <TabItem value="Async" default>
+
+   ```python
+   emea = await client.get(kind="CoreAccountGroup", name__value="dc-emea")
+   pipeline = await client.get(kind="CoreAccount", name__value="pipeline")
+   asn = await client.get(kind="InfraAutonomousSystem", name__value="AS64496")
+   red = await client.get(kind="BuiltinTag", name__value="red")
+
+   device = await client.create(
+       kind="TestDevice",
+       name="atl1-edge1",
+       description={"value": "Edge router", "owners": [emea], "sources": [pipeline]},
+       asn={"peer": asn, "owners": [emea]},
+       tags={"peers": [red], "owners": []},
+       node_metadata={"owners": [emea], "sources": [pipeline]},
+   )
+   await device.save()
+   ```
+
+   </TabItem>
+   <TabItem value="Sync" default>
+
+   ```python
+   emea = client.get(kind="CoreAccountGroup", name__value="dc-emea")
+   pipeline = client.get(kind="CoreAccount", name__value="pipeline")
+   asn = client.get(kind="InfraAutonomousSystem", name__value="AS64496")
+   red = client.get(kind="BuiltinTag", name__value="red")
+
+   device = client.create(
+       kind="TestDevice",
+       name="atl1-edge1",
+       description={"value": "Edge router", "owners": [emea], "sources": [pipeline]},
+       asn={"peer": asn, "owners": [emea]},
+       tags={"peers": [red], "owners": []},
+       node_metadata={"owners": [emea], "sources": [pipeline]},
+   )
+   device.save()
+   ```
+
+   </TabItem>
+</Tabs>
+
+The same data works with `save(allow_upsert=True)`.
+
+On an attribute, `owners` and `sources` need `value` next to them. Without `value`, the SDK reads the dict as the value of the attribute.
+
+Under `node_metadata`, the SDK takes only `owners` and `sources`. It raises a `ValueError` for `owners` next to another key.
+
+### Setting owners and sources on an existing node
+
+Assign `owners` or `sources` on an attribute or on a relationship, and call `set_owners` or `set_sources` for the node itself. The next `save` sends only what you assigned.
+
+<Tabs groupId="async-sync">
+   <TabItem value="Async" default>
+
+   ```python
+   device = await client.get(kind="TestDevice", name__value="atl1-edge1")
+
+   device.description.owners = [emea]   # Own owners
+   device.asn.owners = []               # No owner
+   device.tags.owners = None            # Inherit
+   device.tags.sources = [pipeline]
+   device.set_owners([emea])
+   device.set_sources([])
+   await device.save()
+   ```
+
+   </TabItem>
+   <TabItem value="Sync" default>
+
+   ```python
+   device = client.get(kind="TestDevice", name__value="atl1-edge1")
+
+   device.description.owners = [emea]   # Own owners
+   device.asn.owners = []               # No owner
+   device.tags.owners = None            # Inherit
+   device.tags.sources = [pipeline]
+   device.set_owners([emea])
+   device.set_sources([])
+   device.save()
+   ```
+
+   </TabItem>
+</Tabs>
+
+You can assign the owners or the sources of a relationship without fetching its peers. The save then sends the owners or the sources and leaves the peers unchanged.
+
+The owners of a relationship of cardinality many are on the relationship (`device.tags.owners`), not on one of its peers.
+
+:::warning
+
+A server that takes each relationship as an object stores no owner on the link to a peer. It refuses `_relation__owner` on a peer with the error `Links have no owners. Use owners on the relationship input to set the owners of the relationship`. Use `owners` on the relationship instead.
+
+:::
+
+To read the owners and the sources, see [Owners and sources](./query_data.mdx#owners-and-sources).
+
 ## Reporting what a mutation changed
 
 When you pass `report_changes=True` to `save`, `create`, `update` or `delete`, the method returns the nodes that the mutation changed in Infrahub. You can use this report, for example, to log what a synchronization script created, updated or deleted, or to detect that a run of the script changed nothing.

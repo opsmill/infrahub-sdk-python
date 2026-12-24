@@ -24,6 +24,13 @@ The peer node is fetched lazily through :meth:`RelatedNode.fetch` /
 - `updated_at`: ISO-8601 timestamp of the most recent edge update.
 - `is_loaded`: True when the node's data contained the relationship, it was assigned since,
 it does not belong to a node, or the node has no ``id`` yet.
+- `owners`: The owners assigned to a cardinality-one relationship, else the owners that apply when the
+query asked for them with ``include_owners=True``. An assigned value is sent by the next save of the
+node. The owners of a cardinality-many relationship are on its relationship manager, not on a peer.
+- `sources`: The sources assigned to a cardinality-one relationship, else its sources when the query
+asked for them with ``include_owners=True``.
+- `ownership`: The owners that apply and where they come from, when the query asked for
+them with ``include_owners=True``.
 
 **Methods:**
 
