@@ -13,6 +13,7 @@ from .constants import (
     PROPERTIES_OBJECT,
     SAFE_VALUE,
 )
+from .ownership import OwnersAndSources, owners_query_data
 from .property import NodeProperty
 
 if TYPE_CHECKING:
@@ -49,7 +50,7 @@ class _GraphQLPayloadAttribute(NamedTuple):
             self.payload[prop_name] = prop
 
 
-class Attribute:
+class Attribute(OwnersAndSources):
     """Represents an attribute of a Node, including its schema, value, and properties.
 
     An ``Attribute`` wraps a single attribute on an :class:`InfrahubNode`. It tracks the
@@ -70,6 +71,12 @@ class Attribute:
         updated_at (str | None): ISO-8601 timestamp of the most recent update.
         source (NodeProperty | None): The node that supplied this attribute value.
         owner (NodeProperty | None): The node that owns this attribute.
+        owners (Any): The owners assigned to the attribute, else the owners that apply when the query asked for
+            them with ``include_owners=True``. An assigned value is sent by the next save of the node.
+        sources (Any): The sources assigned to the attribute, else its sources when the query asked for them
+            with ``include_owners=True``. An assigned value is sent by the next save of the node.
+        ownership (Ownership | None): The owners that apply and where they come from, when the query asked for
+            them with ``include_owners=True``.
         updated_by (NodeProperty | None): The account that performed the most recent update.
 
     """
@@ -84,7 +91,7 @@ class Attribute:
             name (str): The name of the attribute.
             schema (AttributeSchemaAPI): The schema defining the attribute.
             data (Any | dict): The data for the attribute. Either a scalar value, a dict
-                with a ``value`` key (and optional metadata properties), or a dict with a
+                with a ``value`` key (and optional metadata properties, ``owners`` and ``sources``), or a dict with a
                 ``from_pool`` key to allocate the value from a resource pool when saving.
                 A dict with both ``value`` and ``from_pool`` attaches that value to the pool.
 
@@ -138,6 +145,9 @@ class Attribute:
         for prop_name in ATTRIBUTE_METADATA_OBJECT:
             if prop_data := data.get(prop_name):
                 setattr(self, prop_name, NodeProperty(data=prop_data))
+
+        if not self._load_owners_response(data):
+            self._load_owners_input(data)
 
     @property
     def value(self) -> Any:
@@ -299,7 +309,9 @@ class Attribute:
 
         return graphql_payload
 
-    def _generate_query_data(self, property: bool = False, include_metadata: bool = False) -> dict | None:
+    def _generate_query_data(
+        self, property: bool = False, include_metadata: bool = False, include_owners: bool = False
+    ) -> dict | None:
         data: dict[str, Any] = {"value": None}
 
         if property:
@@ -314,6 +326,9 @@ class Attribute:
             data["updated_at"] = None
             for prop_name in ATTRIBUTE_METADATA_OBJECT:
                 data[prop_name] = {"id": None, "display_label": None, "__typename": None}
+
+        if include_owners:
+            data.update(owners_query_data())
 
         return data
 

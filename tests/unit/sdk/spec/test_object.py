@@ -1405,8 +1405,8 @@ OWNER_LOAD_CASES = [
             "config": {"value": {"owners": ["platform"]}},
             "node_metadata": {
                 "field_owners": [
-                    {"field": "ip_addresses", "owners": [{"kind": "CoreAccountGroup", "hfid": ["network-emea"]}]},
                     {"field": "rack", "owners": None},
+                    {"field": "ip_addresses", "owners": [{"kind": "CoreAccountGroup", "hfid": ["network-emea"]}]},
                 ]
             },
         },

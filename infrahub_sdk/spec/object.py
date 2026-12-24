@@ -258,7 +258,8 @@ def set_owners_input(
     """Give the node the owners and the sources of the file, which its next mutation sends."""
     node_metadata: dict[str, Any] = {key: normalize_metadata_nodes(nodes) for key, nodes in (value or {}).items()}
     if not gives_owners_to_nodes(schema):
-        node._field_owners_input = field_owners
+        for name, owners in field_owners.items():
+            getattr(node, name).owners = owners
     else:
         # On a profile or an object template, the owners and the sources of a field go to that field of its nodes.
         if field_owners:

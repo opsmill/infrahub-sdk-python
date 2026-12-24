@@ -48,6 +48,14 @@ from .mutation_result import (
     _save_report_query,
     _save_result_from_payload,
 )
+from .ownership import (
+    OWNERS_KEY,
+    SOURCES_KEY,
+    is_node_metadata_input,
+    is_owners_input,
+    metadata_nodes_input,
+    owners_query_data,
+)
 from .related_node import RelatedNode, RelatedNodeBase, RelatedNodeSync
 from .relationship import RelationshipManager, RelationshipManagerBase, RelationshipManagerSync
 
@@ -146,8 +154,6 @@ class InfrahubNodeBase:
         self._metadata: NodeMetadata | None = None
         # The `node_metadata` input (owners and sources) that the next mutation sends.
         self._node_metadata_input: dict[str, Any] | None = None
-        # The owners of each attribute and relationship, by name, that the next mutation sends.
-        self._field_owners_input: dict[str, list[dict[str, Any]] | None] = {}
         self._only_marker: OnlyMarker | None = None
         # Set only on a node from `only` whose response contained `hfid`, so default nodes keep calculating theirs.
         self._server_hfid: list[Any] | None = None
@@ -387,6 +393,53 @@ class InfrahubNodeBase:
 
         """
         return self._metadata
+
+    def set_owners(self, owners: Sequence[Any] | None) -> None:
+        """Set the owners of this node, which the next save sends.
+
+        Without a call, a save sends no owners and the server keeps the owners of the node. To read the owners,
+        query the node with ``include_owners=True`` and read ``get_node_metadata().ownership``.
+
+        Args:
+            owners (Sequence[Any] | None): A list of nodes, IDs or ``{"hfid": ..., "kind": ...}`` dictionaries gives
+                the node its own owners. An empty list gives it no owner. ``None`` lets it inherit its owners.
+
+        Raises:
+            TypeError: If ``owners`` is neither ``None`` nor a list or a tuple.
+            ValueError: If an owner has no ID, and no human-friendly ID with a kind.
+
+        """
+        self._set_node_metadata_input({OWNERS_KEY: owners})
+
+    def set_sources(self, sources: Sequence[Any] | None) -> None:
+        """Set the sources of this node, which the next save sends.
+
+        Without a call, a save sends no sources and the server keeps the sources of the node. To read the
+        sources, query the node with ``include_owners=True`` and read ``get_node_metadata().sources``.
+
+        Args:
+            sources (Sequence[Any] | None): A list of nodes, IDs or ``{"hfid": ..., "kind": ...}`` dictionaries gives
+                the node its sources. An empty list or ``None`` gives it no source.
+
+        Raises:
+            TypeError: If ``sources`` is neither ``None`` nor a list or a tuple.
+            ValueError: If a source has no ID, and no human-friendly ID with a kind.
+
+        """
+        self._set_node_metadata_input({SOURCES_KEY: sources})
+
+    def _set_node_metadata_input(self, value: dict[str, Any]) -> None:
+        node_metadata = dict(self._node_metadata_input or {})
+        for key, nodes in value.items():
+            node_metadata[key] = metadata_nodes_input(nodes, name=key)
+        self._node_metadata_input = node_metadata
+
+    def _mark_owners_sent(self) -> None:
+        self._node_metadata_input = None
+        for name in self._attributes:
+            self._attribute_data[name]._mark_owners_sent()
+        for name in self._relationships:
+            getattr(self, name)._mark_owners_sent()
 
     def _init_attributes(self, data: dict | None = None) -> None:
         for attr_schema in self._schema.attributes:
@@ -683,17 +736,35 @@ class InfrahubNodeBase:
 
     def _add_owners_input(self, data: dict[str, Any]) -> None:
         node_metadata = dict(self._node_metadata_input or {})
-        for name, owners in self._field_owners_input.items():
-            if name in self._attributes:
-                data.setdefault(name, {})["owners"] = owners
-            else:
-                # A server that takes each relationship as a list of peers reads the relationship owners here.
-                node_metadata.setdefault("field_owners", []).append({"field": name, "owners": owners})
+        for name in self._attributes:
+            if pending := self._attribute_data[name]._pending_owners_input():
+                data.setdefault(name, {}).update(pending)
+        for name in self._relationships:
+            pending = getattr(self, name)._pending_owners_input()
+            # A server that takes each relationship as a list of peers reads the relationship owners here.
+            if OWNERS_KEY in pending:
+                node_metadata.setdefault("field_owners", []).append({"field": name, OWNERS_KEY: pending[OWNERS_KEY]})
+            if SOURCES_KEY in pending:
+                node_metadata.setdefault("field_sources", []).append({"field": name, SOURCES_KEY: pending[SOURCES_KEY]})
         if node_metadata:
             data["node_metadata"] = node_metadata
 
     def _sends_relationship_input(self, data: dict[str, Any]) -> bool:
-        return "field_owners" in data.get("node_metadata", {}) or any(name in data for name in self._relationships)
+        node_metadata = data.get("node_metadata", {})
+        return (
+            "field_owners" in node_metadata
+            or "field_sources" in node_metadata
+            or any(name in data for name in self._relationships)
+        )
+
+    def _refuse_relationship_sources(self, data: dict[str, Any]) -> None:
+        # A server that takes each relationship as a list of peers has no input for the sources of a relationship.
+        if entries := data.get("node_metadata", {}).get("field_sources"):
+            names = ", ".join(repr(entry["field"]) for entry in entries)
+            raise FeatureNotSupportedError(
+                f"This Infrahub server takes no sources on a relationship, so the sources of {names} of "
+                f"{self._schema.kind} cannot be set."
+            )
 
     def _use_relationship_input_objects(self, data: dict[str, Any]) -> None:
         """Change each relationship input to the object that holds the peers and the owners of the relationship."""
@@ -704,8 +775,9 @@ class InfrahubNodeBase:
                 data[name] = {key: data[name]}
 
         node_metadata = data.get("node_metadata", {})
-        for entry in node_metadata.pop("field_owners", []):
-            data.setdefault(entry["field"], {})["owners"] = entry["owners"]
+        for metadata_key, key in (("field_owners", OWNERS_KEY), ("field_sources", SOURCES_KEY)):
+            for entry in node_metadata.pop(metadata_key, []):
+                data.setdefault(entry["field"], {})[key] = entry[key]
         if "node_metadata" in data and not node_metadata:
             data.pop("node_metadata")
 
@@ -848,6 +920,7 @@ class InfrahubNodeBase:
         partial_match: bool = False,
         order: Order | None = None,
         include_metadata: bool = False,
+        include_owners: bool = False,
     ) -> dict[str, Any | dict]:
         """Build the top-level ``count``/``edges`` skeleton of a GraphQL query for this kind.
 
@@ -866,6 +939,8 @@ class InfrahubNodeBase:
             partial_match (bool, optional): When ``True``, allow partial matches on filter
                 criteria. Defaults to ``False``.
             order (Order, optional): Ordering options to apply to the query.
+            include_owners (bool, optional): If True, includes the owners and the sources of the node,
+                of its attributes and of its relationships in the query.
             include_metadata (bool, optional): When ``True``, include ``node_metadata`` in
                 the result. Defaults to ``False``.
 
@@ -884,6 +959,8 @@ class InfrahubNodeBase:
 
         if include_metadata:
             data["edges"]["node_metadata"] = NodeMetadata._generate_query_data()
+        if include_owners:
+            data["edges"].setdefault("node_metadata", {}).update(owners_query_data())
 
         data["@filters"] = deepcopy(filters) if filters is not None else {}
 
@@ -914,6 +991,7 @@ class InfrahubNodeBase:
         partial_match: bool,
         order: Order | None,
         include_metadata: bool,
+        include_owners: bool,
         hfid: bool,
     ) -> dict[str, Any]:
         data = self.generate_query_data_init(
@@ -923,16 +1001,19 @@ class InfrahubNodeBase:
             partial_match=partial_match,
             order=order,
             include_metadata=include_metadata,
+            include_owners=include_owners,
         )
         if not hfid:
             del data["edges"]["node"]["hfid"]
         return data
 
     def _generate_only_attribute_data(
-        self, names: Iterable[str], property: bool, include_metadata: bool
+        self, names: Iterable[str], property: bool, include_metadata: bool, include_owners: bool = False
     ) -> dict[str, Any]:
         return {
-            name: self._attribute_data[name]._generate_query_data(property=property, include_metadata=include_metadata)
+            name: self._attribute_data[name]._generate_query_data(
+                property=property, include_metadata=include_metadata, include_owners=include_owners
+            )
             for name in names
         }
 
@@ -1039,10 +1120,11 @@ class InfrahubNodeBase:
         peer_data: dict[str, Any],
         property: bool,
         include_metadata: bool,
+        include_owners: bool = False,
     ) -> dict[str, Any] | None:
         if rel_schema.cardinality == RelationshipCardinality.ONE:
             rel_data = RelatedNodeBase._generate_query_data(
-                peer_data=peer_data, property=property, include_metadata=include_metadata
+                peer_data=peer_data, property=property, include_metadata=include_metadata, include_owners=include_owners
             )
             # Nodes involved in a hierarchy are required to inherit from a common ancestor node, and graphql
             # tries to resolve attributes in this ancestor instead of actual node. To avoid
@@ -1055,7 +1137,7 @@ class InfrahubNodeBase:
             return rel_data
         if rel_schema.cardinality == RelationshipCardinality.MANY:
             return RelationshipManagerBase._generate_query_data(
-                peer_data=peer_data, property=property, include_metadata=include_metadata
+                peer_data=peer_data, property=property, include_metadata=include_metadata, include_owners=include_owners
             )
         return None
 
@@ -1106,7 +1188,9 @@ class InfrahubNode(InfrahubNodeBase):
         super().__init__(schema=schema, branch=branch or client.default_branch, data=data)
 
         # Initialize metadata after base class init
-        if node_metadata_data:
+        if is_node_metadata_input(node_metadata_data):
+            self._set_node_metadata_input(node_metadata_data)
+        elif node_metadata_data:
             self._metadata = NodeMetadata(node_metadata_data)
 
     @classmethod
@@ -1217,11 +1301,16 @@ class InfrahubNode(InfrahubNodeBase):
                     message=f"Unable to find relationship schema for '{name}' on {self._schema.kind}",
                 )
             rel_schema = rel_schemas[0]
+            if is_owners_input(value):
+                # Owners or sources given without `peer` leave the peer in place.
+                self._relationship_cardinality_one_data[name]._load_owners_input(value)
+                return
             new_rel = RelatedNode(
                 name=rel_schema.name, branch=self._branch, client=self._client, schema=rel_schema, data=value
             )
             new_rel._peer_has_been_mutated = True
             new_rel._bind(node=self, present=True)
+            new_rel._copy_pending_owners_from(self._relationship_cardinality_one_data[name])
             self._relationship_cardinality_one_data[name] = new_rel
             return
 
@@ -1716,6 +1805,7 @@ class InfrahubNode(InfrahubNodeBase):
         property: bool = False,
         order: Order | None = None,
         include_metadata: bool = False,
+        include_owners: bool = False,
     ) -> dict[str, Any | dict]:
         """Generate the full GraphQL query payload for this node kind.
 
@@ -1741,6 +1831,8 @@ class InfrahubNode(InfrahubNodeBase):
             property (bool, optional): When ``True``, include attribute and relationship
                 properties (``source``, ``owner``, ``is_protected``, ...). Defaults to ``False``.
             order (Order, optional): Ordering options to apply to the query.
+            include_owners (bool, optional): If True, includes the owners and the sources of the node,
+                of its attributes and of its relationships in the query.
             include_metadata (bool, optional): When ``True``, include ``node_metadata`` and
                 ``relationship_metadata`` in the result. Defaults to ``False``.
 
@@ -1758,6 +1850,7 @@ class InfrahubNode(InfrahubNodeBase):
             partial_match=partial_match,
             order=order,
             include_metadata=include_metadata,
+            include_owners=include_owners,
         )
         data["edges"]["node"].update(
             await self.generate_query_data_node(
@@ -1767,6 +1860,7 @@ class InfrahubNode(InfrahubNodeBase):
                 inherited=True,
                 property=property,
                 include_metadata=include_metadata,
+                include_owners=include_owners,
             )
         )
 
@@ -1791,6 +1885,7 @@ class InfrahubNode(InfrahubNodeBase):
                     insert_alias=True,
                     property=property,
                     include_metadata=include_metadata,
+                    include_owners=include_owners,
                 )
 
                 if child_data:
@@ -1807,6 +1902,7 @@ class InfrahubNode(InfrahubNodeBase):
         prefetch_relationships: bool = False,
         property: bool = False,
         include_metadata: bool = False,
+        include_owners: bool = False,
     ) -> dict[str, Any | dict]:
         """Generate the node part of a GraphQL Query with attributes and nodes.
 
@@ -1817,6 +1913,8 @@ class InfrahubNode(InfrahubNodeBase):
                                         Defaults to True.
             insert_alias (bool, optional): If True, inserts aliases in the query for each attribute or relationship.
             prefetch_relationships (bool, optional): If True, pre-fetches relationship data as part of the query.
+            include_owners (bool, optional): If True, includes the owners and the sources of the node,
+                of its attributes and of its relationships in the query.
             include_metadata (bool, optional): If True, includes node_metadata and relationship_metadata in the query.
 
         Returns:
@@ -1834,7 +1932,9 @@ class InfrahubNode(InfrahubNodeBase):
             if not inherited and attr._schema.inherited:
                 continue
 
-            attr_data = attr._generate_query_data(property=property, include_metadata=include_metadata)
+            attr_data = attr._generate_query_data(
+                property=property, include_metadata=include_metadata, include_owners=include_owners
+            )
             if attr_data:
                 data[attr_name] = attr_data
                 if insert_alias:
@@ -1866,9 +1966,10 @@ class InfrahubNode(InfrahubNodeBase):
                 peer_data = await peer_node.generate_query_data_node(
                     property=property,
                     include_metadata=include_metadata,
+                    include_owners=include_owners,
                 )
 
-            rel_data = self._build_rel_query_data(rel_schema, peer_data, property, include_metadata)
+            rel_data = self._build_rel_query_data(rel_schema, peer_data, property, include_metadata, include_owners)
             if rel_data is None:
                 continue
 
@@ -1900,6 +2001,7 @@ class InfrahubNode(InfrahubNodeBase):
         property: bool = False,
         order: Order | None = None,
         include_metadata: bool = False,
+        include_owners: bool = False,
     ) -> dict[str, Any | dict]:
         """Generate the GraphQL query payload that requests the fields in `fields` and nothing else.
 
@@ -1915,6 +2017,7 @@ class InfrahubNode(InfrahubNodeBase):
             partial_match=partial_match,
             order=order,
             include_metadata=include_metadata,
+            include_owners=include_owners,
             hfid=fields.hfid,
         )
         node_data = data["edges"]["node"]
@@ -1924,6 +2027,7 @@ class InfrahubNode(InfrahubNodeBase):
                 prefetch_relationships=prefetch_relationships,
                 property=property,
                 include_metadata=include_metadata,
+                include_owners=include_owners,
             )
         )
         for kind_fields in fields.implementing_kinds.values():
@@ -1933,6 +2037,7 @@ class InfrahubNode(InfrahubNodeBase):
                 prefetch_relationships=prefetch_relationships,
                 property=property,
                 include_metadata=include_metadata,
+                include_owners=include_owners,
                 insert_alias=True,
             )
 
@@ -1944,10 +2049,14 @@ class InfrahubNode(InfrahubNodeBase):
         prefetch_relationships: bool,
         property: bool,
         include_metadata: bool,
+        include_owners: bool,
         insert_alias: bool = False,
     ) -> dict[str, Any]:
         data = self._generate_only_attribute_data(
-            names=fields.attributes, property=property, include_metadata=include_metadata
+            names=fields.attributes,
+            property=property,
+            include_metadata=include_metadata,
+            include_owners=include_owners,
         )
 
         for rel_name in fields.relationships:
@@ -1957,8 +2066,9 @@ class InfrahubNode(InfrahubNodeBase):
                 prefetch_relationships=prefetch_relationships,
                 property=property,
                 include_metadata=include_metadata,
+                include_owners=include_owners,
             )
-            rel_data = self._build_rel_query_data(rel_schema, peer_data, property, include_metadata)
+            rel_data = self._build_rel_query_data(rel_schema, peer_data, property, include_metadata, include_owners)
             if rel_data is not None:
                 data[rel_name] = rel_data
 
@@ -1971,6 +2081,7 @@ class InfrahubNode(InfrahubNodeBase):
                     prefetch_relationships=prefetch_relationships,
                     property=property,
                     include_metadata=False,
+                    include_owners=False,
                     exclude=list(HIERARCHY_FIELD_NAMES),
                 )
                 data[hierarchical_name] = self._build_hierarchy_query_data(
@@ -1989,6 +2100,7 @@ class InfrahubNode(InfrahubNodeBase):
         prefetch_relationships: bool,
         property: bool,
         include_metadata: bool,
+        include_owners: bool,
         exclude: list[str] | None = None,
     ) -> dict[str, Any]:
         if not prefetch_relationships:
@@ -1997,7 +2109,7 @@ class InfrahubNode(InfrahubNodeBase):
         peer_schema = await self._client.schema.get(kind=peer_kind, branch=self._branch)
         peer_node = InfrahubNode(client=self._client, schema=peer_schema, branch=self._branch)
         return await peer_node.generate_query_data_node(
-            exclude=exclude, property=property, include_metadata=include_metadata
+            exclude=exclude, property=property, include_metadata=include_metadata, include_owners=include_owners
         )
 
     async def add_relationships(self, relation_to_update: str, related_nodes: list[str]) -> None:
@@ -2064,6 +2176,7 @@ class InfrahubNode(InfrahubNodeBase):
         object_response: dict[str, Any] = response[mutation_name]["object"]
         self.id = object_response["id"]
         self._existing = True
+        self._mark_owners_sent()
 
         for attr_name in self._attributes:
             attr = getattr(self, attr_name)
@@ -2106,6 +2219,8 @@ class InfrahubNode(InfrahubNodeBase):
             await self._client._accepts_relationship_input_object()
         if self._client._relationship_input_object:
             self._use_relationship_input_objects(data=data)
+        else:
+            self._refuse_relationship_sources(data=data)
         return input_data
 
     @overload
@@ -2702,7 +2817,9 @@ class InfrahubNodeSync(InfrahubNodeBase):
         super().__init__(schema=schema, branch=branch or client.default_branch, data=data)
 
         # Initialize metadata after base class init
-        if node_metadata_data:
+        if is_node_metadata_input(node_metadata_data):
+            self._set_node_metadata_input(node_metadata_data)
+        elif node_metadata_data:
             self._metadata = NodeMetadata(node_metadata_data)
 
     @classmethod
@@ -2814,11 +2931,16 @@ class InfrahubNodeSync(InfrahubNodeBase):
                     message=f"Unable to find relationship schema for '{name}' on {self._schema.kind}",
                 )
             rel_schema = rel_schemas[0]
+            if is_owners_input(value):
+                # Owners or sources given without `peer` leave the peer in place.
+                self._relationship_cardinality_one_data[name]._load_owners_input(value)
+                return
             new_rel = RelatedNodeSync(
                 name=rel_schema.name, branch=self._branch, client=self._client, schema=rel_schema, data=value
             )
             new_rel._peer_has_been_mutated = True
             new_rel._bind(node=self, present=True)
+            new_rel._copy_pending_owners_from(self._relationship_cardinality_one_data[name])
             self._relationship_cardinality_one_data[name] = new_rel
             return
 
@@ -3306,6 +3428,7 @@ class InfrahubNodeSync(InfrahubNodeBase):
         property: bool = False,
         order: Order | None = None,
         include_metadata: bool = False,
+        include_owners: bool = False,
     ) -> dict[str, Any | dict]:
         """Generate the full GraphQL query payload for this node kind.
 
@@ -3331,6 +3454,8 @@ class InfrahubNodeSync(InfrahubNodeBase):
             property (bool, optional): When ``True``, include attribute and relationship
                 properties (``source``, ``owner``, ``is_protected``, ...). Defaults to ``False``.
             order (Order, optional): Ordering options to apply to the query.
+            include_owners (bool, optional): If True, includes the owners and the sources of the node,
+                of its attributes and of its relationships in the query.
             include_metadata (bool, optional): When ``True``, include ``node_metadata`` and
                 ``relationship_metadata`` in the result. Defaults to ``False``.
 
@@ -3348,6 +3473,7 @@ class InfrahubNodeSync(InfrahubNodeBase):
             partial_match=partial_match,
             order=order,
             include_metadata=include_metadata,
+            include_owners=include_owners,
         )
         data["edges"]["node"].update(
             self.generate_query_data_node(
@@ -3357,6 +3483,7 @@ class InfrahubNodeSync(InfrahubNodeBase):
                 inherited=True,
                 property=property,
                 include_metadata=include_metadata,
+                include_owners=include_owners,
             )
         )
 
@@ -3380,6 +3507,7 @@ class InfrahubNodeSync(InfrahubNodeBase):
                     insert_alias=True,
                     property=property,
                     include_metadata=include_metadata,
+                    include_owners=include_owners,
                 )
 
                 if child_data:
@@ -3396,6 +3524,7 @@ class InfrahubNodeSync(InfrahubNodeBase):
         prefetch_relationships: bool = False,
         property: bool = False,
         include_metadata: bool = False,
+        include_owners: bool = False,
     ) -> dict[str, Any | dict]:
         """Generate the node part of a GraphQL Query with attributes and nodes.
 
@@ -3406,6 +3535,8 @@ class InfrahubNodeSync(InfrahubNodeBase):
                                         Defaults to True.
             insert_alias (bool, optional): If True, inserts aliases in the query for each attribute or relationship.
             prefetch_relationships (bool, optional): If True, pre-fetches relationship data as part of the query.
+            include_owners (bool, optional): If True, includes the owners and the sources of the node,
+                of its attributes and of its relationships in the query.
             include_metadata (bool, optional): If True, includes node_metadata and relationship_metadata in the query.
 
         Returns:
@@ -3423,7 +3554,9 @@ class InfrahubNodeSync(InfrahubNodeBase):
             if not inherited and attr._schema.inherited:
                 continue
 
-            attr_data = attr._generate_query_data(property=property, include_metadata=include_metadata)
+            attr_data = attr._generate_query_data(
+                property=property, include_metadata=include_metadata, include_owners=include_owners
+            )
             if attr_data:
                 data[attr_name] = attr_data
                 if insert_alias:
@@ -3455,9 +3588,10 @@ class InfrahubNodeSync(InfrahubNodeBase):
                 peer_data = peer_node.generate_query_data_node(
                     property=property,
                     include_metadata=include_metadata,
+                    include_owners=include_owners,
                 )
 
-            rel_data = self._build_rel_query_data(rel_schema, peer_data, property, include_metadata)
+            rel_data = self._build_rel_query_data(rel_schema, peer_data, property, include_metadata, include_owners)
             if rel_data is None:
                 continue
 
@@ -3489,6 +3623,7 @@ class InfrahubNodeSync(InfrahubNodeBase):
         property: bool = False,
         order: Order | None = None,
         include_metadata: bool = False,
+        include_owners: bool = False,
     ) -> dict[str, Any | dict]:
         """Generate the GraphQL query payload that requests the fields in `fields` and nothing else.
 
@@ -3504,6 +3639,7 @@ class InfrahubNodeSync(InfrahubNodeBase):
             partial_match=partial_match,
             order=order,
             include_metadata=include_metadata,
+            include_owners=include_owners,
             hfid=fields.hfid,
         )
         node_data = data["edges"]["node"]
@@ -3513,6 +3649,7 @@ class InfrahubNodeSync(InfrahubNodeBase):
                 prefetch_relationships=prefetch_relationships,
                 property=property,
                 include_metadata=include_metadata,
+                include_owners=include_owners,
             )
         )
         for kind_fields in fields.implementing_kinds.values():
@@ -3522,6 +3659,7 @@ class InfrahubNodeSync(InfrahubNodeBase):
                 prefetch_relationships=prefetch_relationships,
                 property=property,
                 include_metadata=include_metadata,
+                include_owners=include_owners,
                 insert_alias=True,
             )
 
@@ -3533,10 +3671,14 @@ class InfrahubNodeSync(InfrahubNodeBase):
         prefetch_relationships: bool,
         property: bool,
         include_metadata: bool,
+        include_owners: bool,
         insert_alias: bool = False,
     ) -> dict[str, Any]:
         data = self._generate_only_attribute_data(
-            names=fields.attributes, property=property, include_metadata=include_metadata
+            names=fields.attributes,
+            property=property,
+            include_metadata=include_metadata,
+            include_owners=include_owners,
         )
 
         for rel_name in fields.relationships:
@@ -3546,8 +3688,9 @@ class InfrahubNodeSync(InfrahubNodeBase):
                 prefetch_relationships=prefetch_relationships,
                 property=property,
                 include_metadata=include_metadata,
+                include_owners=include_owners,
             )
-            rel_data = self._build_rel_query_data(rel_schema, peer_data, property, include_metadata)
+            rel_data = self._build_rel_query_data(rel_schema, peer_data, property, include_metadata, include_owners)
             if rel_data is not None:
                 data[rel_name] = rel_data
 
@@ -3560,6 +3703,7 @@ class InfrahubNodeSync(InfrahubNodeBase):
                     prefetch_relationships=prefetch_relationships,
                     property=property,
                     include_metadata=False,
+                    include_owners=False,
                     exclude=list(HIERARCHY_FIELD_NAMES),
                 )
                 data[hierarchical_name] = self._build_hierarchy_query_data(
@@ -3578,6 +3722,7 @@ class InfrahubNodeSync(InfrahubNodeBase):
         prefetch_relationships: bool,
         property: bool,
         include_metadata: bool,
+        include_owners: bool,
         exclude: list[str] | None = None,
     ) -> dict[str, Any]:
         if not prefetch_relationships:
@@ -3585,7 +3730,9 @@ class InfrahubNodeSync(InfrahubNodeBase):
 
         peer_schema = self._client.schema.get(kind=peer_kind, branch=self._branch)
         peer_node = InfrahubNodeSync(client=self._client, schema=peer_schema, branch=self._branch)
-        return peer_node.generate_query_data_node(exclude=exclude, property=property, include_metadata=include_metadata)
+        return peer_node.generate_query_data_node(
+            exclude=exclude, property=property, include_metadata=include_metadata, include_owners=include_owners
+        )
 
     def add_relationships(
         self,
@@ -3655,6 +3802,7 @@ class InfrahubNodeSync(InfrahubNodeBase):
         object_response: dict[str, Any] = response[mutation_name]["object"]
         self.id = object_response["id"]
         self._existing = True
+        self._mark_owners_sent()
 
         for attr_name in self._attributes:
             attr = getattr(self, attr_name)
@@ -3697,6 +3845,8 @@ class InfrahubNodeSync(InfrahubNodeBase):
             self._client._accepts_relationship_input_object()
         if self._client._relationship_input_object:
             self._use_relationship_input_objects(data=data)
+        else:
+            self._refuse_relationship_sources(data=data)
         return input_data
 
     @overload

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from .ownership import MetadataNode, Ownership
 from .property import NodeProperty
 
 
@@ -7,7 +8,7 @@ class NodeMetadata:
     """Represents metadata about a node (created_at, created_by, updated_at, updated_by).
 
     Populated from the ``node_metadata`` GraphQL block when ``include_metadata=True``
-    is passed to a query. The ``*_by`` fields point to the user who created or last
+    or ``include_owners=True`` is passed to a query. The ``*_by`` fields point to the user who created or last
     updated the node, exposed as :class:`NodeProperty` references.
 
     Attributes:
@@ -15,6 +16,10 @@ class NodeMetadata:
         created_by (NodeProperty | None): The account that created the node.
         updated_at (str | None): ISO-8601 timestamp of the most recent update.
         updated_by (NodeProperty | None): The account that performed the most recent update.
+        ownership (Ownership | None): The owners that apply to the node and where they come from. Populated
+            when the query was executed with ``include_owners=True``.
+        sources (list[MetadataNode] | None): The sources of the node. Populated when the query was executed
+            with ``include_owners=True``.
 
     """
 
@@ -31,8 +36,14 @@ class NodeMetadata:
         self.created_by: NodeProperty | None = None
         self.updated_at: str | None = None
         self.updated_by: NodeProperty | None = None
+        self.ownership: Ownership | None = None
+        self.sources: list[MetadataNode] | None = None
 
         if data:
+            if "ownership" in data:
+                ownership = data["ownership"]
+                self.ownership = Ownership(ownership) if isinstance(ownership, dict) else None
+                self.sources = [MetadataNode(source) for source in data.get("sources") or []]
             self.created_at = data.get("created_at")
             self.updated_at = data.get("updated_at")
             if data.get("created_by"):
