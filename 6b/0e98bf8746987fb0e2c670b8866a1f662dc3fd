@@ -1,0 +1,50 @@
+docs/docs/python-sdk/sdk_ref/infrahub_sdk/node/metadata.mdx
+  s_1bdebc09672c52::t_6dc1006bbbb56a 15,24-27
+docs/docs/python-sdk/sdk_ref/infrahub_sdk/node/attribute.mdx
+  s_1bdebc09672c52::t_e899b34c831ddd 33-38
+docs/docs/python-sdk/sdk_ref/infrahub_sdk/node/ownership.mdx
+  s_990ac67bff3cd9::t_9df704fdcf46a3 52-63
+  s_1bdebc09672c52::t_f6114b56dda304 1-49,64-168
+  s_cbc9f6490a2862::t_f8b3d277b3b61a 50
+  s_990ac67bff3cd9::t_4b1a1dcfef80c6 51
+docs/docs/python-sdk/sdk_ref/infrahub_sdk/node/related_node.mdx
+  s_1bdebc09672c52::t_a7fad1a3e7eb88 27-33
+docs/docs/python-sdk/sdk_ref/infrahub_sdk/client.mdx
+  s_1bdebc09672c52::t_83af52ad230387 19,28,34,40,46,52,58,80-81,278,287,293,316-317,338,347,353,377-378,619,628,634,640,646,652,658,680-681,930,939,945,968-969,990,999,1005,1029-1030
+docs/docs/python-sdk/sdk_ref/infrahub_sdk/node/node.mdx
+  s_1bdebc09672c52::t_d652f4ae6d0f25 380,408-409,421,434-435,1091,1119-1120,1132,1145-1146,1597-1638,1784,1805-1806
+docs/docs/python-sdk/sdk_ref/infrahub_sdk/node/relationship.mdx
+  s_1bdebc09672c52::t_de7fc4a1b146d8 29-34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6b0e98bf8746987fb0e2c670b8866a1f662dc3fd",
+  "prompts": {},
+  "sessions": {
+    "s_1bdebc09672c52": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "742c928b-642f-4bc0-b3ff-f66ace531271",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    },
+    "s_990ac67bff3cd9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "58094c86-0ecf-45f8-9546-2ac64a4bc827",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    },
+    "s_cbc9f6490a2862": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a37774b8-b921-4670-b7fd-8c0046a96fdc",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    }
+  }
+}
