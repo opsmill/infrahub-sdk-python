@@ -912,6 +912,26 @@ async def test_ordering_refreshes_the_schema_once_when_a_member_kind_is_not_cach
 
 
 @pytest.mark.parametrize("client_type", client_types)
+async def test_ordering_refreshes_the_schema_once_when_a_mandatory_peer_is_not_cached(
+    clients: BothClients, client_type: str, schema_query_05_data: dict, httpx_mock: HTTPXMock
+) -> None:
+    """A cache filled for some namespaces only can lack the generic a mandatory relationship points to."""
+    client = clients.standard if client_type == "standard" else clients.sync
+    nodes = [node_schema("Address"), node_schema("Session", relationships=[mandatory("src", "ReproEndpoint")])]
+    client.schema.set_cache(schema=_schema_with(schema_query_05_data, *nodes), branch="main")
+    endpoint = {**node_schema("Endpoint"), "used_by": ["ReproAddress"]}
+    refreshed = _schema_with(schema_query_05_data, *nodes)
+    refreshed["generics"] = [*refreshed["generics"], endpoint]
+    httpx_mock.add_response(method="GET", url="http://mock/api/schema?branch=main", json=refreshed)
+    candidates = [("ReproAddress", TARGET_ID), ("ReproSession", DEPENDENT_ID)]
+
+    ordered = await _order(clients=clients, client_type=client_type, candidates=candidates)
+
+    assert ordered == [("ReproSession", DEPENDENT_ID), ("ReproAddress", TARGET_ID)]
+    assert len(httpx_mock.get_requests()) == 1
+
+
+@pytest.mark.parametrize("client_type", client_types)
 async def test_ordering_sends_no_schema_request_when_every_member_kind_is_cached(
     clients: BothClients, client_type: str, schema_query_05_data: dict, httpx_mock: HTTPXMock
 ) -> None:

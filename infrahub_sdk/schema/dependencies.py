@@ -66,7 +66,9 @@ class DeletionOrder:
     `schemas` holds every schema of the branch, generics included, because a peer that is a generic
     is resolved through the generic's `used_by`.
 
-    A kind missing from the schema cannot be ordered, so its nodes go last.
+    A kind missing from the schema cannot be ordered, so its nodes go last. `unknown_kinds` names
+    those kinds, and `unknown_peers` names the peers of mandatory relationships that are missing from
+    the schema, so the caller can load the full schema and order again.
     """
 
     def __init__(self, candidates: list[tuple[str, str]], schemas: Mapping[str, MainSchemaTypesAPI]) -> None:
@@ -76,6 +78,11 @@ class DeletionOrder:
         self.unknown_kinds = {kind for kind in kinds if kind not in schemas}
 
         candidate_kinds = set(self.kinds)
+        self.unknown_peers = {
+            schemas[kind].get_relationship(name).peer
+            for kind in self.kinds
+            for name in schemas[kind].mandatory_relationship_names
+        } - set(schemas)
         self.relationships = {
             kind: _mandatory_peer_kinds(schema=schemas[kind], schemas=schemas, candidate_kinds=candidate_kinds)
             for kind in self.kinds

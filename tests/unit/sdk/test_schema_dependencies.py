@@ -52,6 +52,18 @@ def test_deletion_order_resolves_a_generic_peer_through_its_used_by() -> None:
     ]
 
 
+def test_deletion_order_names_the_mandatory_peers_missing_from_the_schema() -> None:
+    """A generic missing from a partial schema cannot be resolved through its used_by, so it is named."""
+    schemas = node_schemas(
+        node_schema("Address"),
+        node_schema("Session", relationships=[mandatory("src", "ReproEndpoint"), mandatory("owner", "ReproAddress")]),
+    )
+    order = DeletionOrder(candidates=[("ReproAddress", TARGET_ID), ("ReproSession", DEPENDENT_ID)], schemas=schemas)
+
+    assert order.unknown_kinds == set()
+    assert order.unknown_peers == {"ReproEndpoint"}
+
+
 def test_deletion_order_follows_a_chain_of_kinds() -> None:
     schemas = node_schemas(
         node_schema("First"),
