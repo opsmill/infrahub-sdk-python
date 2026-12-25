@@ -98,6 +98,16 @@ def decode_json(response: httpx.Response) -> dict:
         raise JsonDecodeError(content=response.text, url=str(response.url)) from exc
 
 
+def response_errors(response: httpx.Response) -> list[dict[str, Any]]:
+    """Read the errors that Infrahub reports in a response, or none when its body holds none."""
+    try:
+        body = response.json()
+    except json.decoder.JSONDecodeError:
+        return []
+    errors = body.get("errors") if isinstance(body, dict) else None
+    return [error for error in errors if isinstance(error, dict)] if isinstance(errors, list) else []
+
+
 def generate_uuid() -> str:
     return str(uuid4())
 
@@ -286,26 +296,24 @@ async def extract_fields(selection_set: SelectionSetNode | None) -> dict[str, di
     if not selection_set:
         return None
 
-    fields = {}
+    fields: dict[str, Any] = {}
     for node in selection_set.selections:
-        sub_selection_set = getattr(node, "selection_set", None)
         if isinstance(node, FieldNode):
-            value = await extract_fields(sub_selection_set)
-            if node.name.value not in fields:
-                fields[node.name.value] = value
-            elif isinstance(fields[node.name.value], dict) and isinstance(value, dict):
-                fields[node.name.value].update(value)
-
+            _merge_extracted_field(fields=fields, name=node.name.value, value=await extract_fields(node.selection_set))
         elif isinstance(node, InlineFragmentNode):
-            for sub_node in node.selection_set.selections:
-                sub_sub_selection_set = getattr(sub_node, "selection_set", None)
-                value = await extract_fields(sub_sub_selection_set)
-                if sub_node.name.value not in fields:
-                    fields[sub_node.name.value] = await extract_fields(sub_sub_selection_set)
-                elif isinstance(fields[sub_node.name.value], dict) and isinstance(value, dict):
-                    fields[sub_node.name.value].update(value)
+            # The fields of an inline fragment, and of any inline fragment nested in it, belong to the enclosing level.
+            for name, value in (await extract_fields(node.selection_set) or {}).items():
+                _merge_extracted_field(fields=fields, name=name, value=value)
 
     return fields
+
+
+def _merge_extracted_field(fields: dict[str, Any], name: str, value: dict | None) -> None:
+    """Record one selection of a field, keeping the sub-fields of every earlier selection of the same field."""
+    if fields.get(name) is None:
+        fields[name] = value
+    elif value is not None:
+        deep_merge_dict(fields[name], value)
 
 
 async def extract_fields_first_node(info: GraphQLResolveInfo) -> dict[str, dict]:
@@ -373,7 +381,8 @@ def calculate_time_diff(value: str) -> str | None:
         return None
 
     delta: TimeDelta = Timestamp().get_obj().difference(time_value.get_obj())
-    (hrs, mins, secs, nanos) = delta.in_hrs_mins_secs_nanos()
+    units = delta.in_units(["hours", "minutes", "seconds", "nanoseconds"])
+    hrs, mins, secs, nanos = units["hours"], units["minutes"], units["seconds"], units["nanoseconds"]
 
     if nanos and nanos > 500_000_000:
         secs += 1

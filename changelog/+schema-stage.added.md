@@ -1,0 +1,1 @@
+Added the `--stage` option to `infrahubctl schema load` and the `client.schema.stage` method, to stage a schema change on a branch and calculate its impact without changing the schema or the data of the branch; both require Infrahub 1.13.0 or later.

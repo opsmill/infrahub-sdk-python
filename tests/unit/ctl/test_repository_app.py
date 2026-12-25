@@ -16,8 +16,10 @@ runner = CliRunner()
 
 @pytest.fixture
 def mock_client() -> mock.Mock:
-    """Fixture for a mocked InfrahubClient."""
-    return mock.create_autospec(InfrahubClient)
+    """Fixture for a mocked InfrahubClient of a server that takes each relationship input as a list of peers."""
+    client = mock.create_autospec(InfrahubClient)
+    client._accepts_relationship_input_object.return_value = False
+    return client
 
 
 # ---------------------------------------------------------
@@ -183,6 +185,58 @@ mutation {
             }
             credential: {
                 id: "1234"
+            }
+        }
+    ){
+        ok
+    }
+}
+""",
+            tracker="mutation-repository-create",
+        )
+
+    @mock.patch("infrahub_sdk.ctl.repository.initialize_client")
+    def test_repo_credential_as_relationship_object(self, mock_init_client: mock.Mock, mock_client: mock.Mock) -> None:
+        """Case send the credential as an object to a server that takes each relationship input as an object."""
+        mock_cred = mock.AsyncMock()
+        mock_cred.id = "1234"
+        mock_client.create.return_value = mock_cred
+        mock_client._accepts_relationship_input_object.return_value = True
+
+        mock_init_client.return_value = mock_client
+        output = runner.invoke(
+            app,
+            [
+                "repository",
+                "add",
+                "Gitlab",
+                "https://gitlab.com/opsmill/example-repo.git",
+                "--password",
+                "mySup3rSecureP@ssw0rd",
+            ],
+        )
+        assert output.exit_code == 0
+        mock_client.execute_graphql.assert_called_once_with(
+            query="""
+mutation {
+    CoreRepositoryCreate(
+        data: {
+            name: {
+                value: "Gitlab"
+            }
+            location: {
+                value: "https://gitlab.com/opsmill/example-repo.git"
+            }
+            description: {
+                value: ""
+            }
+            default_branch: {
+                value: ""
+            }
+            credential: {
+                peer: {
+                    id: "1234"
+                }
             }
         }
     ){

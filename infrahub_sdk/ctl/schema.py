@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import asyncio
 import difflib
+import sys
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
+import httpx
 import typer
 import yaml
 from rich.console import Console
@@ -17,8 +19,27 @@ from rich.table import Table
 from ..async_typer import AsyncTyper
 from ..ctl.client import initialize_client
 from ..ctl.utils import catch_exception, init_logging
+from ..exceptions import (
+    ApiError,
+    AuthenticationError,
+    InvalidResponseError,
+    JsonDecodeError,
+    SchemaNamespaceNotFoundError,
+    URLNotFoundError,
+    VersionNotSupportedError,
+)
 from ..queries import SCHEMA_HASH_SYNC_STATUS
-from ..schema import NodeSchemaAPI, SchemaWarning, validate_schema
+from ..schema import (
+    NodeSchemaAPI,
+    SchemaExportMode,
+    SchemaStageResponse,
+    SchemaWarning,
+    SchemaWarningType,
+    split_by_namespace,
+    validate_schema,
+)
+from ..schema.export import EXPORT_ELEMENT_SECTIONS
+from ..utils import response_errors
 from ..yaml import SchemaFile
 from .parameters import CONFIG_PARAM
 from .schema_format import (
@@ -30,7 +51,30 @@ from .schema_format import (
 )
 from .utils import load_yamlfile_from_disk_and_exit
 
+if TYPE_CHECKING:
+    from ..client import InfrahubClient
+
 SchemaContainer = Literal["nodes", "generics", "relationships"]
+
+_EXPORT_LINE_WIDTH = sys.maxsize
+"""Line width for the exported files, so that a long value such as a Jinja2 template stays on one line."""
+
+
+class _ExportDumper(yaml.SafeDumper):
+    """Writes a list that holds no mapping inline, as in `[[device, name__value]]`, as schema files usually do."""
+
+
+def _represent_export_list(dumper: yaml.SafeDumper, data: list[Any]) -> yaml.Node:
+    return dumper.represent_sequence("tag:yaml.org,2002:seq", data, flow_style=not _holds_mapping(data))
+
+
+def _holds_mapping(value: Any) -> bool:
+    if isinstance(value, dict):
+        return True
+    return isinstance(value, list) and any(_holds_mapping(item) for item in value)
+
+
+_ExportDumper.add_representer(list, _represent_export_list)
 
 app = AsyncTyper()
 console = Console()
@@ -62,7 +106,9 @@ def validate_schema_content_and_exit(schemas: list[SchemaFile]) -> None:
         if result.valid:
             continue
         has_error = True
-        console.print(f"[red]Schema not valid, found '{len(result.errors)}' error(s) in {schema_file.location}")
+        console.print(
+            f"[red]Schema not valid, found '{len(result.errors)}' error(s) in {escape(str(schema_file.location))}"
+        )
         for error in result.errors:
             console.print(f"  {escape(error.message)}")
 
@@ -71,10 +117,13 @@ def validate_schema_content_and_exit(schemas: list[SchemaFile]) -> None:
 
 
 def display_schema_load_errors(
-    response: dict[str, Any], schemas_data: list[SchemaFile], output: Console | None = None
+    response: dict[str, Any],
+    schemas_data: list[SchemaFile],
+    output: Console | None = None,
+    action: Literal["load", "stage"] = "load",
 ) -> None:
     out = output or console
-    out.print("[red]Unable to load the schema:")
+    out.print(f"[red]Unable to {action} the schema:")
     if "detail" not in response:
         handle_non_detail_errors(response=response, output=out)
         return
@@ -158,12 +207,12 @@ def _resolve_attribute_label(error_data: list[dict[str, Any]], attribute: Any) -
 def handle_non_detail_errors(response: dict[str, Any], output: Console | None = None) -> None:
     out = output or console
     if "error" in response:
-        out.print(f"  {response.get('error')}")
+        out.print(f"  {response.get('error')}", markup=False)
     elif "errors" in response:
         for error in response["errors"]:
-            out.print(f"  {error.get('message')}")
+            out.print(f"  {error.get('message')}", markup=False)
     else:
-        out.print(f"  '{response}'")
+        out.print(f"  '{response}'", markup=False)
 
 
 def valid_error_path(loc_path: list[Any]) -> bool:
@@ -201,18 +250,37 @@ async def load(
     debug: bool = False,
     branch: str = typer.Option(None, help="Branch on which to load the schema."),
     wait: int = typer.Option(0, help="Time in seconds to wait until the schema has converged across all workers"),
+    force: bool = typer.Option(False, help="Load the schema even when a schema change is staged on the branch."),
+    do_stage: bool = typer.Option(
+        False,
+        "--stage",
+        help=(
+            "Stage the schema files instead of loading them: Infrahub stores the change and calculates its impact, "
+            "without changing the schema or the data. Replaces a schema change already staged on the branch, "
+            "unless the files change nothing. Cannot be combined with --force or --wait. "
+            "Requires Infrahub 1.13.0 or later."
+        ),
+    ),
     _: str = CONFIG_PARAM,
 ) -> None:
     """Load one or multiple schema files into Infrahub."""
     init_logging(debug=debug)
+
+    if do_stage and (force or wait > 0):
+        console.print("[red]Error: --stage cannot be combined with --force or --wait.")
+        raise typer.Exit(code=2)
 
     schemas_data = load_yamlfile_from_disk_and_exit(paths=schemas, file_type=SchemaFile, console=console)
     schema_definition = "schema" if len(schemas_data) == 1 else "schemas"
     client = initialize_client()
     validate_schema_content_and_exit(schemas=schemas_data)
 
+    if do_stage:
+        await _stage_schemas(client=client, schemas_data=schemas_data, branch=branch or client.default_branch)
+        return
+
     start_time = time.time()
-    response = await client.schema.load(schemas=[item.payload for item in schemas_data], branch=branch)
+    response = await client.schema.load(schemas=[item.payload for item in schemas_data], branch=branch, force=force)
     loading_time = time.time() - start_time
 
     if response.errors:
@@ -221,7 +289,7 @@ async def load(
 
     if response.schema_updated:
         for schema_file in schemas_data:
-            console.print(f"[green] schema '{schema_file.location}' loaded successfully")
+            console.print(f"[green] schema '{escape(str(schema_file.location))}' loaded successfully")
     else:
         console.print("[green] The schema in Infrahub was already up to date, no changes were required")
 
@@ -246,6 +314,50 @@ async def load(
                 await asyncio.sleep(delay=1)
 
 
+async def _stage_schemas(client: InfrahubClient, schemas_data: list[SchemaFile], branch: str) -> None:
+    try:
+        response = await client.schema.stage(schemas=[item.payload for item in schemas_data], branch=branch)
+    except VersionNotSupportedError as exc:
+        console.print(f"[red]Error: {escape(str(exc))}")
+        raise typer.Exit(code=1) from exc
+    except httpx.HTTPStatusError as exc:
+        messages = [error["message"] for error in response_errors(response=exc.response) if error.get("message")]
+        if not messages:
+            raise
+        for message in messages:
+            console.print(f"[red]Error: {escape(str(message))}")
+        raise typer.Exit(code=1) from exc
+
+    if response.errors:
+        display_schema_load_errors(response=response.errors, schemas_data=schemas_data, action="stage")
+        raise typer.Exit(code=1)
+
+    _display_stage_result(response=response, schemas_data=schemas_data, branch=branch)
+
+
+def _display_stage_result(response: SchemaStageResponse, schemas_data: list[SchemaFile], branch: str) -> None:
+    branch_name = escape(branch)
+    if response.is_schema_staged:
+        for schema_file in schemas_data:
+            location = escape(str(schema_file.location))
+            console.print(f"[green] schema '{location}' staged successfully on branch '{branch_name}'")
+        if response.task_id:
+            console.print(f"[green] Infrahub is calculating the impact (task {escape(response.task_id)})")
+            console.print("[green] Review the staged schema change in Infrahub, then apply or discard it.")
+        else:
+            console.print(
+                "[yellow] Infrahub could not start the calculation of the impact: "
+                "recalculate it before you apply the staged schema change."
+            )
+    else:
+        console.print(
+            f"[green] The schema files change nothing on branch '{branch_name}': nothing was staged, "
+            "and a schema change already staged on the branch is kept."
+        )
+
+    _display_schema_warnings(console=console, warnings=response.warnings)
+
+
 @app.command(short_help="Check if schema files are valid and their impact on Infrahub.")
 @catch_exception(console=console)
 async def check(
@@ -268,7 +380,7 @@ async def check(
         return
 
     for schema_file in schemas_data:
-        console.print(f"[green] schema '{schema_file.location}' is Valid!")
+        console.print(f"[green] schema '{escape(str(schema_file.location))}' is Valid!")
 
     warnings = response.pop("warnings", [])
     schema_warnings = [SchemaWarning.model_validate(warning) for warning in warnings]
@@ -283,53 +395,104 @@ def _display_schema_warnings(console: Console, warnings: list[SchemaWarning]) ->
     for warning in warnings:
         # A warning about a top-level key has no kind to attribute it to.
         kinds = f" [{', '.join(kind.display for kind in warning.kinds)}]" if warning.kinds else ""
-        console.print(f"[yellow] {warning.type.value}: {escape(warning.message)}{escape(kinds)}")
+        warning_type = warning.type.value if isinstance(warning.type, SchemaWarningType) else warning.type
+        console.print(f"[yellow] {escape(warning_type)}: {escape(warning.message)}{escape(kinds)}")
 
 
 def _default_export_directory() -> Path:
-    timestamp = datetime.now(timezone.utc).astimezone().strftime("%Y%m%d-%H%M%S")
+    timestamp = datetime.now(UTC).astimezone().strftime("%Y%m%d-%H%M%S")
     return Path(f"infrahub-schema-export-{timestamp}")
 
 
 @app.command()
 @catch_exception(console=console)
 async def export(
-    directory: Path = typer.Option(_default_export_directory, help="Directory path to store schema files"),
+    directory: Path = typer.Option(
+        _default_export_directory,
+        show_default="./infrahub-schema-export-<YYYYMMDD-HHMMSS>",
+        help="Directory to write the schema files to. Created if it does not exist; existing files with the same name are overwritten.",
+    ),
     branch: str = typer.Option(None, help="Branch from which to export the schema"),
     namespaces: list[str] = typer.Option([], help="Namespace(s) to export (default: all user-defined)"),
+    mode: SchemaExportMode = typer.Option(
+        SchemaExportMode.BRIEF,
+        help="BRIEF leaves out the values Infrahub derives when the schema is loaded; FULL writes every value",
+    ),
+    single_file: bool = typer.Option(False, "--single-file", help="Write all namespaces to one file, schema.yml"),
     debug: bool = False,
     _: str = CONFIG_PARAM,
 ) -> None:
-    """Export the schema from Infrahub as YAML files, one per namespace."""
+    """Export the schema from Infrahub as YAML files: one per namespace, or one file with --single-file."""
     init_logging(debug=debug)
 
     client = initialize_client()
-    user_schemas = await client.schema.export(
-        branch=branch,
-        namespaces=namespaces or None,
-    )
+    try:
+        # Written as received, so the files keep the fields an older SDK version does not know.
+        document = await client.schema._export_payload(branch=branch, namespaces=namespaces or None, mode=mode)
+    except SchemaNamespaceNotFoundError as exc:
+        for message in exc.messages:
+            console.print(f"[red]Error: {escape(message)}")
+        raise typer.Exit(code=1) from exc
+    except (
+        VersionNotSupportedError,
+        URLNotFoundError,
+        JsonDecodeError,
+        InvalidResponseError,
+        ApiError,
+    ) as exc:
+        if isinstance(exc, AuthenticationError):
+            raise
+        console.print(f"[red]Error: {escape(str(exc))}")
+        raise typer.Exit(code=1) from exc
 
-    if not user_schemas.namespaces:
+    if not any(document.get(section) for section in EXPORT_ELEMENT_SECTIONS):
         console.print("[yellow]No user-defined schema found to export.")
         return
 
+    if single_file:
+        output_file = directory / "schema.yml"
+        files = [(output_file, document, f"Exported schema to {escape(str(output_file))}")]
+    else:
+        files = [
+            (
+                directory / f"{ns.lower()}.yml",
+                namespace_document,
+                f"Exported namespace '{escape(ns)}' to {escape(str(directory / f'{ns.lower()}.yml'))}",
+            )
+            for ns, namespace_document in sorted(split_by_namespace(document).items())
+        ]
+
+    try:
+        # Every file is rendered before any is written, so a failure leaves no partial export behind.
+        rendered = [(output_file, _render_schema_file(content), message) for output_file, content, message in files]
+    except FormatError as exc:
+        console.print(f"[red]Error: {escape(str(exc))}")
+        raise typer.Exit(code=1) from exc
+
     directory.mkdir(parents=True, exist_ok=True)
+    for output_file, text, message in rendered:
+        output_file.write_text(text, encoding="utf-8")
+        console.print(f"[green] {message}")
 
-    for ns, data in sorted(user_schemas.namespaces.items()):
-        payload: dict[str, Any] = {"version": "1.0"}
-        if data.generics:
-            payload["generics"] = data.generics
-        if data.nodes:
-            payload["nodes"] = data.nodes
+    console.print(f"[green] Schema exported to {escape(str(directory))}")
 
-        output_file = directory / f"{ns.lower()}.yml"
-        output_file.write_text(
-            yaml.dump(payload, default_flow_style=False, sort_keys=False, allow_unicode=True),
-            encoding="utf-8",
-        )
-        console.print(f"[green] Exported namespace '{ns}' to {output_file}")
 
-    console.print(f"[green] Schema exported to {directory}")
+def _render_schema_file(document: dict[str, Any]) -> str:
+    """Return an exported document as YAML in the layout that `infrahubctl schema format` gives a schema file.
+
+    Raises:
+        FormatError: When formatting would change a value of the document.
+
+    """
+    text = yaml.dump(
+        document,
+        Dumper=_ExportDumper,
+        default_flow_style=False,
+        sort_keys=False,
+        allow_unicode=True,
+        width=_EXPORT_LINE_WIDTH,
+    )
+    return format_schema_text(text)
 
 
 @app.command(name="list")

@@ -72,6 +72,23 @@ def test_node_key_order_is_canonical() -> None:
     ]
 
 
+def test_value_longer_than_4096_characters_stays_on_one_line() -> None:
+    template = "{{ name__value }}-" * 300
+    raw = f'version: "1.0"\nnodes:\n  - namespace: Dcim\n    name: Device\n    display_label: "{template}"\n'
+
+    text = format_schema_text(raw)
+
+    assert f'display_label: "{template}"' in [line.strip() for line in text.splitlines()]
+
+
+def test_infrahub_version_follows_version() -> None:
+    raw = 'nodes:\n  - name: Device\n    namespace: Dcim\ninfrahub_version: "1.13.0"\nversion: "1.0"\n'
+
+    text = format_schema_text(raw)
+
+    assert _keys_of(text, []) == ["version", "infrahub_version", "nodes"]
+
+
 def test_attribute_relationship_and_choice_inner_order() -> None:
     text = format_schema_text(NODE_DOC)
 
@@ -81,6 +98,28 @@ def test_attribute_relationship_and_choice_inner_order() -> None:
 
     assert _keys_of(text, ["nodes", 0, "attributes", 0, "choices", 0]) == ["name", "label", "color"]
     assert _keys_of(text, ["nodes", 0, "relationships", 0]) == ["name", "peer"]
+
+
+def test_choice_state_follows_the_known_keys() -> None:
+    doc = """\
+---
+version: "1.0"
+nodes:
+  - namespace: Dcim
+    name: Device
+    attributes:
+      - name: status
+        kind: Dropdown
+        choices:
+          - id: "1234"
+            state: absent
+            color: "#fff"
+            name: active
+"""
+
+    text = format_schema_text(doc)
+
+    assert _keys_of(text, ["nodes", 0, "attributes", 0, "choices", 0]) == ["name", "color", "state", "id"]
 
 
 def test_restricted_namespace_nodes_are_untouched() -> None:
@@ -301,6 +340,9 @@ nodes:
       - name: a
         kind: Text
         optional: false
+        read_only: false
+        unique: false
+        allow_override: any
       - name: b
         kind: Text
         optional: true
@@ -323,9 +365,10 @@ def test_strip_defaults_removes_only_default_values() -> None:
     attrs = {a["name"]: a for a in node["attributes"]}
     rels = {r["name"]: r for r in node["relationships"]}
 
-    # Attribute default optional:false stripped; non-default optional:true kept.
-    assert "optional" not in attrs["a"]
+    # Attribute optional is always kept; the other attribute defaults are stripped.
+    assert attrs["a"]["optional"] is False
     assert attrs["b"]["optional"] is True
+    assert set(attrs["a"].keys()) == {"name", "kind", "optional"}
 
     # Relationship defaults (optional:true, cardinality:many, kind:Generic) stripped.
     assert set(rels["r1"].keys()) == {"name", "peer"}
@@ -472,3 +515,48 @@ def test_is_schema_document() -> None:
     assert not is_schema_document({"nodes": []})
     assert not is_schema_document({"apiVersion": "infrahub.app/v1", "kind": "Menu"})
     assert not is_schema_document("not a dict")
+
+
+NULL_AND_EMPTY_DOC = """\
+---
+# yaml-language-server: $schema=https://schema.infrahub.app/infrahub/schema/latest.json
+version: "1.0"
+nodes:
+  - name: Device
+    namespace: Dcim
+    attributes:
+      - name: asset
+        kind: Text
+        parameters: null
+      - name: serial
+        kind: Text
+        parameters:
+          regex:
+          min_length: ~
+      - name: model
+        kind: Text
+        parameters: NULL
+"""
+
+
+@pytest.mark.parametrize("strip_defaults", [False, True])
+def test_written_null_and_empty_value_keep_their_text(strip_defaults: bool) -> None:
+    text = format_schema_text(NULL_AND_EMPTY_DOC, FormatOptions(strip_defaults=strip_defaults))
+
+    assert text == NULL_AND_EMPTY_DOC
+
+
+@pytest.mark.parametrize(
+    "attribute",
+    [
+        pytest.param("      - {name: asset, kind: Text, description: , label: null}\n", id="flow-style-empty-value"),
+        pytest.param(
+            "      - name: asset\n        kind: Text\n        description: !!null ''\n", id="tagged-quoted-null"
+        ),
+    ],
+)
+def test_format_refuses_to_turn_an_empty_value_into_null_or_back(attribute: str) -> None:
+    document = 'version: "1.0"\nnodes:\n  - name: Device\n    namespace: Dcim\n    attributes:\n' + attribute
+
+    with pytest.raises(FormatError):
+        format_schema_text(document)

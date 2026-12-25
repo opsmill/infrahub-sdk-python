@@ -23,7 +23,7 @@ $ infrahubctl branch [OPTIONS] COMMAND [ARGS]...
 * `delete`: Delete a branch.
 * `rebase`: Rebase a Branch with main.
 * `merge`: Merge a Branch with main.
-* `validate`: Validate if a branch has some conflict and...
+* `validate`: Validate that a branch has no conflicts.
 * `report`: Generate branch cleanup status report.
 
 ## `infrahubctl branch list`
@@ -121,7 +121,7 @@ $ infrahubctl branch merge [OPTIONS] BRANCH_NAME
 
 ## `infrahubctl branch validate`
 
-Validate if a branch has some conflict and is passing all the tests (NOT IMPLEMENTED YET).
+Validate that a branch has no conflicts.
 
 **Usage**:
 

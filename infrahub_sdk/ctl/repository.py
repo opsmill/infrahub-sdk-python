@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import typer
 import yaml
@@ -116,7 +117,7 @@ async def add(
     """Add a new repository."""
     init_logging(debug=debug)
 
-    input_data = {
+    input_data: dict[str, dict[str, Any]] = {
         "data": {
             "name": {"value": name},
             "location": {"value": location},
@@ -138,7 +139,9 @@ async def add(
             password=password,
         )
         await credential.save(allow_upsert=True)
-        input_data["data"]["credential"] = {"id": credential.id}
+        peer = {"id": credential.id}
+        accepts_object = await client._accepts_relationship_input_object()
+        input_data["data"]["credential"] = {"peer": peer} if accepts_object else peer
 
     query = Mutation(
         mutation="CoreReadOnlyRepositoryCreate" if read_only else "CoreRepositoryCreate",

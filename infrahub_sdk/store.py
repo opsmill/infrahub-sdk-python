@@ -234,7 +234,7 @@ class NodeStoreBase:
 
         self._branches[branch].set(node=node, key=key)
 
-    def _get(  # type: ignore[no-untyped-def]
+    def _get(
         self,
         key: str | list[str],
         kind: type[SchemaType | SchemaTypeSync] | str | None = None,

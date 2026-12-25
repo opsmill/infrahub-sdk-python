@@ -217,5 +217,5 @@ async def test_allocate_next_ip_prefix(
         )
 
     assert ip_prefix
-    assert str(cast("InfrahubNodeSync", ip_prefix).prefix.value) == "192.0.2.0/31"  # type: ignore[unresolved-attribute]
-    assert cast("InfrahubNodeSync", ip_prefix).description.value == "test"  # type: ignore[unresolved-attribute]
+    assert str(cast("InfrahubNodeSync", ip_prefix).prefix.value) == "192.0.2.0/31"
+    assert cast("InfrahubNodeSync", ip_prefix).description.value == "test"

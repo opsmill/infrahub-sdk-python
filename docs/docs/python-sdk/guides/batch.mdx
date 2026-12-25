@@ -143,3 +143,34 @@ async def main():
 if __name__ == "__main__":
     asyncio.run(main())
 ```
+
+## Reporting what each save changed
+
+To find out what each save in a batch changed, pass `report_changes=True` to `batch.add`. The batch passes the argument to each `save`, and `execute()` yields a `(node, result)` pair for each save, where `result` is the `SaveResult` of that save. This requires Infrahub 1.13.0 or later.
+
+```python
+import asyncio
+from infrahub_sdk import InfrahubClient
+from infrahub_sdk.node import NodeMutationAction
+
+
+async def main():
+    client = InfrahubClient()
+    batch = await client.create_batch()
+
+    for idx in range(100):
+        tag = await client.create(kind="BuiltinTag", name=f"tag-{idx}")
+        batch.add(task=tag.save, node=tag, allow_upsert=True, report_changes=True)
+
+    async for node, result in batch.execute():
+        if result.outcome == NodeMutationAction.UNCHANGED:
+            print(f"{node.name.value} is already up to date")
+            continue
+        for affected_node in result.affected_nodes:
+            print(affected_node.action.value, affected_node.kind, affected_node.id)
+
+if __name__ == "__main__":
+    asyncio.run(main())
+```
+
+The [create, update and delete guide](./create_update_delete.mdx#reporting-what-a-mutation-changed) describes the fields of `SaveResult` and the limitations of the report.

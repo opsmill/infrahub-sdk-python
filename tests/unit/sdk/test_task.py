@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import pytest
@@ -214,29 +214,29 @@ async def test_method_get_full(clients: BothClients, mock_query_tasks_05: HTTPXM
     assert task.model_dump() == {
         "available_actions": [],
         "branch": "main",
-        "created_at": datetime(2025, 1, 18, 22, 12, 20, 228112, tzinfo=timezone.utc),
+        "created_at": datetime(2025, 1, 18, 22, 12, 20, 228112, tzinfo=UTC),
         "error": None,
         "id": "32116fcd-9071-43a7-9f14-777901020b5b",
         "logs": [
             {
                 "message": "Found 1 check definitions in the repository",
                 "severity": "info",
-                "timestamp": datetime(2025, 1, 18, 22, 12, 20, 371699, tzinfo=timezone.utc),
+                "timestamp": datetime(2025, 1, 18, 22, 12, 20, 371699, tzinfo=UTC),
             },
             {
                 "message": "Found 3 Python transforms in the repository",
                 "severity": "info",
-                "timestamp": datetime(2025, 1, 18, 22, 12, 20, 603709, tzinfo=timezone.utc),
+                "timestamp": datetime(2025, 1, 18, 22, 12, 20, 603709, tzinfo=UTC),
             },
             {
                 "message": "Found 4 generator definitions in the repository",
                 "severity": "info",
-                "timestamp": datetime(2025, 1, 18, 22, 12, 21, 259186, tzinfo=timezone.utc),
+                "timestamp": datetime(2025, 1, 18, 22, 12, 21, 259186, tzinfo=UTC),
             },
             {
                 "message": "Processing generator update_upstream_interfaces_description (generators/upstream_interfaces.py)",
                 "severity": "info",
-                "timestamp": datetime(2025, 1, 18, 22, 12, 21, 259692, tzinfo=timezone.utc),
+                "timestamp": datetime(2025, 1, 18, 22, 12, 21, 259692, tzinfo=UTC),
             },
         ],
         "parameters": None,
@@ -251,7 +251,7 @@ async def test_method_get_full(clients: BothClients, mock_query_tasks_05: HTTPXM
         "state": TaskState.COMPLETED,
         "tags": None,
         "title": "Import Python file",
-        "updated_at": datetime(2025, 1, 18, 22, 12, 22, 44921, tzinfo=timezone.utc),
+        "updated_at": datetime(2025, 1, 18, 22, 12, 22, 44921, tzinfo=UTC),
         "workflow": "import-python-files",
     }
 

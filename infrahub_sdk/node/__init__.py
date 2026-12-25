@@ -14,6 +14,7 @@ from .constants import (
     SAFE_VALUE,
     UPLOAD_IF_CHANGED_FEATURE_NOT_SUPPORTED_MESSAGE,
 )
+from .mutation_result import AffectedNode, DeleteResult, MutationResult, NodeMutationAction, SaveResult
 from .node import InfrahubNode, InfrahubNodeBase, InfrahubNodeSync, PoolAllocation, UploadResult
 from .parsers import parse_human_friendly_id
 from .property import NodeProperty
@@ -38,10 +39,14 @@ __all__ = [
     "PROPERTIES_OBJECT",
     "SAFE_VALUE",
     "UPLOAD_IF_CHANGED_FEATURE_NOT_SUPPORTED_MESSAGE",
+    "AffectedNode",
     "Attribute",
+    "DeleteResult",
     "InfrahubNode",
     "InfrahubNodeBase",
     "InfrahubNodeSync",
+    "MutationResult",
+    "NodeMutationAction",
     "NodeProperty",
     "PoolAllocation",
     "RelatedNode",
@@ -52,6 +57,7 @@ __all__ = [
     "RelationshipManager",
     "RelationshipManagerBase",
     "RelationshipManagerSync",
+    "SaveResult",
     "UploadResult",
     "parse_human_friendly_id",
 ]

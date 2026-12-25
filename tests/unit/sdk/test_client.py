@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from infrahub_sdk import Config, InfrahubClient, InfrahubClientSync
+from infrahub_sdk.context import ContextAccount, RequestContext
 from infrahub_sdk.exceptions import (
     ApiError,
     NodeNotFoundError,
@@ -161,10 +162,8 @@ async def test_validate_method_signature(
 
 
 def test_init_with_invalid_address() -> None:
-    with pytest.raises(ValueError) as exc:
+    with pytest.raises(ValueError, match="The configured address is not a valid url"):
         InfrahubClient(address="missing-schema")
-
-    assert "The configured address is not a valid url" in str(exc.value)
 
 
 async def test_get_repositories(
@@ -751,6 +750,54 @@ async def test_clone(clients: BothClients, client_type: str) -> None:
 
 
 @pytest.mark.parametrize("client_type", client_types)
+async def test_clone_keeps_request_context(clients: BothClients, client_type: str) -> None:
+    """A cloned client sends its requests with the same account as the original client."""
+    client = getattr(clients, client_type)
+    client.request_context = RequestContext(account=ContextAccount(id="account-1"))
+
+    clone = client.clone(branch="my_other_branch")
+
+    assert clone.request_context == RequestContext(account=ContextAccount(id="account-1"))
+
+
+@dataclass
+class CloneRelationshipInputCase:
+    name: str
+    answer: bool | None
+
+
+CLONE_RELATIONSHIP_INPUT_CASES = [
+    CloneRelationshipInputCase(name="server-not-asked-yet", answer=None),
+    CloneRelationshipInputCase(name="server-takes-lists", answer=False),
+    CloneRelationshipInputCase(name="server-takes-objects", answer=True),
+]
+
+
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in CLONE_RELATIONSHIP_INPUT_CASES])
+@pytest.mark.parametrize("client_type", client_types)
+async def test_clone_keeps_the_relationship_input_of_the_server(
+    clients: BothClients, client_type: str, case: CloneRelationshipInputCase
+) -> None:
+    client = getattr(clients, client_type)
+    client._relationship_input_object = case.answer
+
+    # The clone talks to the same server, so it does not ask again.
+    assert client.clone()._relationship_input_object is case.answer
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_clone_request_context_is_independent(clients: BothClients, client_type: str) -> None:
+    """Changing the account of a cloned client does not change the account of the original client."""
+    client = getattr(clients, client_type)
+    client.request_context = RequestContext(account=ContextAccount(id="account-1"))
+
+    clone = client.clone()
+    clone.request_context.account = ContextAccount(id="account-2")
+
+    assert client.request_context == RequestContext(account=ContextAccount(id="account-1"))
+
+
+@pytest.mark.parametrize("client_type", client_types)
 async def test_clone_define_branch(clients: BothClients, client_type: str) -> None:
     """Validate that the clone branch parameter sets the correct branch of the cloned client."""
     clone_branch = "my_other_branch"
@@ -1025,3 +1072,48 @@ async def test_both_clients_raise_the_same_catalogued_exception(
     assert exc_info.value.code == case.code
     for attribute, value in case.expected_attributes.items():
         assert getattr(exc_info.value, attribute) == value
+
+
+@dataclass
+class RelationshipInputCase:
+    name: str
+    members_type: dict[str, Any] | None
+    expected: bool
+
+
+RELATIONSHIP_INPUT_CASES = [
+    RelationshipInputCase(
+        name="list-of-peers", members_type={"kind": "LIST", "ofType": {"kind": "INPUT_OBJECT"}}, expected=False
+    ),
+    RelationshipInputCase(name="object", members_type={"kind": "INPUT_OBJECT", "ofType": None}, expected=True),
+    RelationshipInputCase(
+        name="required-object", members_type={"kind": "NON_NULL", "ofType": {"kind": "INPUT_OBJECT"}}, expected=True
+    ),
+    RelationshipInputCase(name="no-members-field", members_type=None, expected=False),
+]
+
+
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in RELATIONSHIP_INPUT_CASES])
+@pytest.mark.parametrize("client_type", client_types)
+async def test_accepts_relationship_input_object(
+    httpx_mock: HTTPXMock, clients: BothClients, client_type: str, case: RelationshipInputCase
+) -> None:
+    input_fields: list[dict[str, Any]] = [{"name": "name", "type": {"kind": "INPUT_OBJECT", "ofType": None}}]
+    if case.members_type is not None:
+        input_fields.append({"name": "members", "type": case.members_type})
+    httpx_mock.add_response(
+        method="POST",
+        json={"data": {"relationship_input": {"inputFields": input_fields}}},
+        match_headers={"X-Infrahub-Tracker": "query-relationship-input"},
+    )
+
+    if client_type == "standard":
+        first = await clients.standard._accepts_relationship_input_object()
+        second = await clients.standard._accepts_relationship_input_object()
+    else:
+        first = clients.sync._accepts_relationship_input_object()
+        second = clients.sync._accepts_relationship_input_object()
+
+    assert (first, second) == (case.expected, case.expected)
+    # The client keeps the answer, so the second call sends no query.
+    assert len(httpx_mock.get_requests()) == 1

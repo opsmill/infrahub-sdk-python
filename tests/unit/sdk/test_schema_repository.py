@@ -11,6 +11,7 @@ from infrahub_sdk.exceptions import FragmentFileNotFoundError, RepositoryFileNot
 from infrahub_sdk.schema.repository import (
     MALFORMED_WATCH_MESSAGE,
     MISSING_WATCH_MESSAGE,
+    InfrahubCheckDefinitionConfig,
     InfrahubGeneratorDefinitionConfig,
     InfrahubJinja2TransformConfig,
     InfrahubPythonTransformConfig,
@@ -444,13 +445,44 @@ def test_generator_watch_list_form_rejected() -> None:
         )
 
 
+def test_check_definition_watch_omitted_defaults_to_none() -> None:
+    """A check definition without a watch block parses, with watch defaulting to None.
+
+    The check config sets extra="forbid", so this also proves watch is a recognised optional
+    field rather than a rejected extra key.
+    """
+    config = InfrahubCheckDefinitionConfig.model_validate({"name": "my_check", "file_path": "checks/c.py"})
+    assert config.watch is None
+
+
+def test_check_definition_watch_parses_object_form() -> None:
+    """The object form `watch: {files: [...]}` parses into an InfrahubWatchConfig with the files preserved."""
+    config = InfrahubCheckDefinitionConfig.model_validate(
+        {"name": "my_check", "file_path": "checks/c.py", "watch": {"files": ["a", "dir/"]}}
+    )
+    assert config.watch is not None
+    assert config.watch.files == ["a", "dir/"]
+
+
+def test_check_definition_watch_list_form_rejected() -> None:
+    """A bare list `watch: [a, b]` is rejected: the realistic YAML mistake of a list instead of an object.
+
+    Matching the message confirms the rejection is the watch model-type error, not some unrelated failure.
+    """
+    with pytest.raises(ValidationError, match="valid dictionary or instance of InfrahubWatchConfig"):
+        InfrahubCheckDefinitionConfig.model_validate(
+            {"name": "my_check", "file_path": "checks/c.py", "watch": ["a", "b"]}
+        )
+
+
 # --- Advisory 'watch' warning carried by the generated JSON schema ---
 #
 # The JSON schema generated from InfrahubRepositoryConfig is published to the infrahub-jsonschema
 # repository, where YAML language servers use it to validate .infrahub.yml while it is edited. Two
 # advisory rules exist purely so editors can nudge:
 #
-#   - Python transforms and generators declare 'watch' as required, flagging an absent block.
+#   - Python transforms, generators and check definitions declare 'watch' as required, flagging an
+#     absent block.
 #   - A 'watch' value must be a mapping, flagging the bare 'watch:' and 'watch: null' forms that
 #     parse to None and so record nothing, along with any other non-mapping value.
 #
@@ -461,6 +493,7 @@ def test_generator_watch_list_form_rejected() -> None:
 PYTHON_TRANSFORM = {"name": "device_config", "file_path": "transforms/device.py"}
 GENERATOR = {"name": "build_interfaces", "file_path": "generators/iface.py", "query": "q", "targets": "grp"}
 JINJA2_TRANSFORM = {"name": "device_config", "query": "q", "template_path": "templates/device.j2"}
+CHECK_DEFINITION = {"name": "my_check", "file_path": "check.py"}
 
 
 def _validation_errors(document: dict[str, Any]) -> list[Any]:
@@ -561,8 +594,21 @@ WATCH_WARNING_CASES = [
         document={"jinja2_transforms": [JINJA2_TRANSFORM]},
     ),
     WatchWarningCase(
-        name="check-definition-has-no-watch-to-warn-about",
-        document={"check_definitions": [{"name": "my_check", "file_path": "check.py"}]},
+        name="check-definition-without-watch",
+        document={"check_definitions": [CHECK_DEFINITION]},
+        missing=["check_definitions/0"],
+    ),
+    WatchWarningCase(
+        name="empty-check-definition-watch-block-is-a-deliberate-choice",
+        document={"check_definitions": [CHECK_DEFINITION | {"watch": {}}]},
+    ),
+    WatchWarningCase(
+        name="empty-check-definition-files-list-is-a-deliberate-choice",
+        document={"check_definitions": [CHECK_DEFINITION | {"watch": {"files": []}}]},
+    ),
+    WatchWarningCase(
+        name="check-definition-with-watch",
+        document={"check_definitions": [CHECK_DEFINITION | {"watch": {"files": ["lib/"]}}]},
     ),
 ]
 
@@ -580,9 +626,14 @@ def test_watch_warnings_carry_their_guidance_messages() -> None:
     of which tells anyone why they should care.
     """
     defs = InfrahubRepositoryConfig.model_json_schema()["$defs"]
-    for name in ("InfrahubPythonTransformConfig", "InfrahubGeneratorDefinitionConfig"):
+    for name in ("InfrahubPythonTransformConfig", "InfrahubGeneratorDefinitionConfig", "InfrahubCheckDefinitionConfig"):
         assert defs[name]["allOf"] == [{"required": ["watch"], "errorMessage": MISSING_WATCH_MESSAGE}]
-    for name in ("InfrahubPythonTransformConfig", "InfrahubGeneratorDefinitionConfig", "InfrahubJinja2TransformConfig"):
+    for name in (
+        "InfrahubPythonTransformConfig",
+        "InfrahubGeneratorDefinitionConfig",
+        "InfrahubCheckDefinitionConfig",
+        "InfrahubJinja2TransformConfig",
+    ):
         watch = defs[name]["properties"]["watch"]
         assert watch["type"] == "object"
         assert watch["errorMessage"] == MALFORMED_WATCH_MESSAGE
@@ -613,6 +664,7 @@ def test_genuine_required_fields_survive_alongside_the_watch_warning() -> None:
     defs = InfrahubRepositoryConfig.model_json_schema()["$defs"]
     assert defs["InfrahubPythonTransformConfig"]["required"] == ["name", "file_path"]
     assert defs["InfrahubGeneratorDefinitionConfig"]["required"] == ["name", "file_path", "query", "targets"]
+    assert defs["InfrahubCheckDefinitionConfig"]["required"] == ["name", "file_path"]
 
 
 def test_watch_field_keeps_its_nullable_reference() -> None:

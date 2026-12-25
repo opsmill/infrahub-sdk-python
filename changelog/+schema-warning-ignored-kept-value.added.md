@@ -1,0 +1,1 @@
+Added the `ignored_value` and `kept_value` types to `SchemaWarningType`, so the client parses a schema load response that reports a `null` the server ignored or a stored value the server kept because the file leaves out its key.

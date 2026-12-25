@@ -33,6 +33,7 @@ class InfrahubCheck:
     name: str | None = None
     query: str = ""
     timeout: int = 60
+    check_instance: str | None = None
 
     def __init__(
         self,
@@ -148,7 +149,17 @@ class InfrahubCheck:
 
     async def collect_data(self) -> dict:
         """Query the result of the GraphQL Query defined in self.query and return the result."""
-        return await self.client.query_gql_query(name=self.query, branch_name=self.branch_name, variables=self.params)
+        if not self.check_instance:
+            return await self.client.query_gql_query(
+                name=self.query, branch_name=self.branch_name, variables=self.params
+            )
+        return await self.client.query_gql_query(
+            name=self.query,
+            branch_name=self.branch_name,
+            variables=self.params,
+            update_group=True,
+            subscribers=[self.check_instance],
+        )
 
     async def run(self, data: dict | None = None) -> bool:
         """Execute the check after collecting the data from the GraphQL query.

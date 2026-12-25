@@ -2,14 +2,22 @@ from __future__ import annotations
 
 import contextlib
 from enum import Enum
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeGuard
 
 from pydantic import BaseModel, Field
 from pydantic import ValidationError as PydanticValidationError
 
 from ..exceptions import ObjectValidationError, ValidationError
 from ..node.inline_peers import peers_are_inline_input
-from ..schema import GenericSchemaAPI, RelationshipCardinality, RelationshipKind, RelationshipSchemaAPI
+from ..schema import (
+    GenericSchemaAPI,
+    NodeSchemaAPI,
+    ProfileSchemaAPI,
+    RelationshipCardinality,
+    RelationshipKind,
+    RelationshipSchemaAPI,
+    TemplateSchemaAPI,
+)
 from ..utils import is_valid_uuid
 from ..yaml import InfrahubFile, InfrahubFileKind
 from .models import InfrahubObjectParameters
@@ -25,8 +33,12 @@ def validate_list_of_scalars(value: list[Any]) -> bool:
     return all(isinstance(item, (str, int, float, bool)) for item in value)
 
 
+def is_hfid_reference_dict(value: Any) -> TypeGuard[dict[str, Any]]:
+    return isinstance(value, dict) and ("hfid" in value or "kind" in value) and "data" not in value
+
+
 def validate_list_of_hfids(value: list[Any]) -> bool:
-    return all(isinstance(item, (str, list)) for item in value)
+    return all(isinstance(item, (str, list)) or is_hfid_reference_dict(item) for item in value)
 
 
 def validate_list_of_data_dicts(value: list[Any]) -> bool:
@@ -58,14 +70,206 @@ def normalize_hfid_reference(value: str | list[str]) -> str | list[str]:
     return [value]
 
 
-def normalize_hfid_references(values: list[str | list[str]]) -> list[str | list[str]]:
-    """Normalize a list of reference values to HFID format.
+def normalize_kind_hfid_reference(value: dict[str, Any]) -> dict[str, Any]:
+    """Normalize a ``{"kind": ..., "hfid": ...}`` reference so that ``hfid`` is always a list."""
+    hfid = value["hfid"]
+    return {"hfid": hfid if isinstance(hfid, list) else [hfid], "kind": value["kind"]}
 
-    Only call this function when the peer schema has human_friendly_id defined.
 
-    Each string that is not a valid UUID will be wrapped in a list to treat it as a single-component HFID.
+NODE_METADATA_KEY = "node_metadata"
+NODE_METADATA_KEYS = ("owners", "sources", "target_owners", "target_sources")
+TARGET_METADATA_KEYS = ("target_owners", "target_sources")
+OWNERS_KEY = "owners"
+SOURCES_KEY = "sources"
+PLAIN_NAME_KIND = "CoreAccountGroup"
+ATTRIBUTE_VALUE_KEYS = {"value", "from_pool"}
+
+
+def is_metadata_node_reference(value: Any) -> bool:
+    """Return whether ``value`` is an owner or a source: a name, or a ``{"kind": ..., "hfid": ...}`` reference."""
+    if isinstance(value, str):
+        return bool(value)
+    if not isinstance(value, dict) or set(value) != {"kind", "hfid"}:
+        return False
+    hfid = value["hfid"]
+    parts = hfid if isinstance(hfid, list) else [hfid]
+    return bool(parts) and all(isinstance(part, str) and part for part in [value["kind"], *parts])
+
+
+def validate_metadata_nodes(value: Any, position: list[int | str], key: str) -> list[ObjectValidationError]:
+    """Check a list of owners or sources. ``None`` is valid: it gives inherit for owners, and no sources."""
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        return [ObjectValidationError(position=position, message=f"{key} must be a list or null")]
+    return [
+        ObjectValidationError(
+            position=[*position, idx + 1],
+            message="an owner or a source must be a name or a dict with only kind and hfid",
+        )
+        for idx, item in enumerate(value)
+        if not is_metadata_node_reference(item)
+    ]
+
+
+def normalize_metadata_nodes(value: list[Any] | None) -> list[dict[str, Any]] | None:
+    """Convert owners or sources to the form of the mutation input. A plain name is an account group."""
+    if value is None:
+        return None
+    return [
+        {"hfid": [item], "kind": PLAIN_NAME_KIND} if isinstance(item, str) else normalize_kind_hfid_reference(item)
+        for item in value
+    ]
+
+
+def gives_owners_to_nodes(schema: MainSchemaTypesAPI) -> bool:
+    return isinstance(schema, (ProfileSchemaAPI, TemplateSchemaAPI))
+
+
+def field_metadata_keys(schema: MainSchemaTypesAPI) -> set[str]:
+    """Return the keys of a field that give its owners, and on a profile or an object template, its sources."""
+    return {OWNERS_KEY, SOURCES_KEY} if gives_owners_to_nodes(schema) else {OWNERS_KEY}
+
+
+def has_field_metadata(schema: MainSchemaTypesAPI, name: str, value: Any) -> bool:
+    """Return whether the value of an attribute or a relationship gives the owners or the sources of that field."""
+    keys = field_metadata_keys(schema)
+    if not isinstance(value, dict) or not keys & set(value):
+        return False
+    if name in schema.relationship_names:
+        return True
+    # Without `value`, a dict is the value of a JSON attribute, not its owners.
+    return name in schema.attribute_names and ("value" in value or schema.get_attribute(name).kind != "JSON")
+
+
+def has_misplaced_sources(schema: MainSchemaTypesAPI, name: str, value: Any) -> bool:
+    """Return whether a field gives `sources` without a value or peers, on a kind that takes no sources on a field."""
+    if gives_owners_to_nodes(schema) or not isinstance(value, dict) or SOURCES_KEY not in value:
+        return False
+    if not set(value) <= {OWNERS_KEY, SOURCES_KEY}:
+        return False
+    if name in schema.relationship_names:
+        return True
+    # A dict without `value` is the value of a JSON attribute, so `sources` is a key of that value.
+    return name in schema.attribute_names and schema.get_attribute(name).kind != "JSON"
+
+
+def gives_field(schema: MainSchemaTypesAPI, name: str, data: dict[str, Any]) -> bool:
+    """Return whether the data gives a field. An attribute given only its owners or its sources has no value."""
+    if name not in data:
+        return False
+    is_metadata_only = (
+        name in schema.attribute_names
+        and has_field_metadata(schema=schema, name=name, value=data[name])
+        and set(data[name]) <= field_metadata_keys(schema)
+    )
+    return not is_metadata_only
+
+
+def validate_field_metadata(
+    schema: MainSchemaTypesAPI, name: str, value: Any, position: list[int | str]
+) -> tuple[list[ObjectValidationError], bool]:
+    """Check the owners and the sources of a field.
+
+    Returns:
+        The errors, and whether the field needs no other check: it gives only owners or sources, or is refused.
+
     """
-    return [normalize_hfid_reference(v) for v in values]
+    if has_misplaced_sources(schema=schema, name=name, value=value):
+        message = f"{SOURCES_KEY} is valid only on a profile or an object template"
+        return [ObjectValidationError(position=position, message=message)], True
+    if not has_field_metadata(schema=schema, name=name, value=value):
+        return [], False
+
+    field_schema = schema.get_attribute(name) if name in schema.attribute_names else schema.get_relationship(name)
+    if field_schema.read_only:
+        given_keys = " and ".join(sorted(field_metadata_keys(schema) & set(value)))
+        message = f"{given_keys} cannot be set on {name}, which is read-only"
+        return [ObjectValidationError(position=position, message=message)], True
+
+    errors: list[ObjectValidationError] = []
+    given = sorted(field_metadata_keys(schema) & set(value))
+    for given_key in given:
+        errors.extend(validate_metadata_nodes(value[given_key], position=[*position, given_key], key=given_key))
+    other_keys = set(value) - set(given)
+    if name in schema.relationship_names:
+        if other_keys:
+            message = f"{' and '.join(given)} cannot be next to the peers of a relationship"
+            errors.append(ObjectValidationError(position=position, message=message))
+        return errors, True
+    if other_keys and not other_keys & ATTRIBUTE_VALUE_KEYS:
+        message = f"{' and '.join(given)} next to {', '.join(sorted(other_keys))} needs value or from_pool"
+        errors.append(ObjectValidationError(position=position, message=message))
+    return errors, False
+
+
+def split_field_metadata(
+    schema: MainSchemaTypesAPI, data: dict[str, Any]
+) -> tuple[dict[str, Any], dict[str, list[dict[str, Any]] | None], dict[str, list[dict[str, Any]] | None]]:
+    """Separate the owners and the sources of the fields from the data.
+
+    A field that gives only owners or sources has no value left.
+    """
+    keys = field_metadata_keys(schema)
+    fields: dict[str, Any] = {}
+    field_owners: dict[str, list[dict[str, Any]] | None] = {}
+    field_sources: dict[str, list[dict[str, Any]] | None] = {}
+    for key, value in data.items():
+        if not has_field_metadata(schema=schema, name=key, value=value):
+            fields[key] = value
+            continue
+        if OWNERS_KEY in value:
+            field_owners[key] = normalize_metadata_nodes(value[OWNERS_KEY])
+        if SOURCES_KEY in keys and SOURCES_KEY in value:
+            field_sources[key] = normalize_metadata_nodes(value[SOURCES_KEY])
+        if rest := {k: v for k, v in value.items() if k not in keys}:
+            fields[key] = rest
+    return fields, field_owners, field_sources
+
+
+def validate_node_metadata(
+    schema: MainSchemaTypesAPI, value: Any, position: list[int | str]
+) -> list[ObjectValidationError]:
+    if not isinstance(value, dict):
+        return [ObjectValidationError(position=position, message=f"{NODE_METADATA_KEY} must be a dict")]
+
+    errors: list[ObjectValidationError] = []
+    for key, nodes in value.items():
+        if key not in NODE_METADATA_KEYS:
+            message = (
+                f"{key} is not a valid key of {NODE_METADATA_KEY}, use owners, sources, target_owners or target_sources"
+            )
+            errors.append(ObjectValidationError(position=[*position, key], message=message))
+        elif key in TARGET_METADATA_KEYS and not gives_owners_to_nodes(schema):
+            message = f"{key} is valid only on a profile or an object template"
+            errors.append(ObjectValidationError(position=[*position, key], message=message))
+        else:
+            errors.extend(validate_metadata_nodes(nodes, position=[*position, key], key=key))
+    return errors
+
+
+def set_owners_input(
+    node: InfrahubNode,
+    schema: MainSchemaTypesAPI,
+    value: dict[str, Any] | None,
+    field_owners: dict[str, list[dict[str, Any]] | None],
+    field_sources: dict[str, list[dict[str, Any]] | None],
+) -> None:
+    """Give the node the owners and the sources of the file, which its next mutation sends."""
+    node_metadata: dict[str, Any] = {key: normalize_metadata_nodes(nodes) for key, nodes in (value or {}).items()}
+    if not gives_owners_to_nodes(schema):
+        node._field_owners_input = field_owners
+    else:
+        # On a profile or an object template, the owners and the sources of a field go to that field of its nodes.
+        if field_owners:
+            node_metadata["target_field_owners"] = [
+                {"field": name, "owners": owners} for name, owners in field_owners.items()
+            ]
+        if field_sources:
+            node_metadata["target_field_sources"] = [
+                {"field": name, "sources": sources} for name, sources in field_sources.items()
+            ]
+    node._node_metadata_input = node_metadata
 
 
 class RelationshipDataFormat(str, Enum):
@@ -87,6 +291,9 @@ class RelationshipInfo(BaseModel):
     reason_relationship_not_valid: str | None = None
     format: RelationshipDataFormat = RelationshipDataFormat.UNKNOWN
     peer_human_friendly_id: list[str] | None = None
+    peer_is_generic_without_hfid: bool = False
+    peer_has_default_filter: bool = False
+    peer_used_by: list[str] = Field(default_factory=list)
 
     @property
     def peer_has_hfid(self) -> bool:
@@ -175,14 +382,26 @@ async def get_relationship_info(
 
     info = RelationshipInfo(name=name, peer_kind=rel_schema.peer, rel_schema=rel_schema)
 
-    if isinstance(value, dict) and "data" not in value:
+    if isinstance(value, dict) and "data" not in value and not is_hfid_reference_dict(value):
         info.reason_relationship_not_valid = f"Relationship {name} must be a dict with 'data'"
         return info
 
     if isinstance(value, dict) and "kind" in value:
         info.peer_kind = value["kind"]
 
-    peer_schema = await client.schema.get(kind=info.peer_kind, branch=branch)
+    declared_peer_schema = await client.schema.get(kind=rel_schema.peer, branch=branch)
+    if isinstance(declared_peer_schema, GenericSchemaAPI):
+        info.peer_used_by = declared_peer_schema.used_by
+        info.peer_is_generic_without_hfid = not declared_peer_schema.human_friendly_id
+        info.peer_has_default_filter = bool(declared_peer_schema.default_filter)
+
+    # A peer reference with a kind outside the peer's hierarchy is reported during validation, so its schema is not fetched.
+    reference_outside_hierarchy = is_hfid_reference_dict(value) and info.peer_kind not in info.peer_used_by
+    peer_schema = (
+        declared_peer_schema
+        if info.peer_kind == rel_schema.peer or reference_outside_hierarchy
+        else await client.schema.get(kind=info.peer_kind, branch=branch)
+    )
     info.peer_human_friendly_id = peer_schema.human_friendly_id
 
     with contextlib.suppress(ValueError):
@@ -197,7 +416,9 @@ async def get_relationship_info(
         else:
             info.reason_relationship_not_valid = "Too many objects provided for a relationship of cardinality one"
 
-    elif rel_schema.cardinality == RelationshipCardinality.ONE and isinstance(value, str):
+    elif rel_schema.cardinality == RelationshipCardinality.ONE and (
+        isinstance(value, str) or is_hfid_reference_dict(value)
+    ):
         info.format = RelationshipDataFormat.ONE_REF
 
     elif rel_schema.cardinality == RelationshipCardinality.ONE and isinstance(value, dict) and "data" in value:
@@ -297,11 +518,28 @@ class InfrahubObjectFileData(BaseModel):
             errors.extend(
                 ObjectValidationError(position=[*position, element], message=f"{element} is mandatory")
                 for element in schema.mandatory_input_names
-                if not any([element in data, element in context])
+                if not any([gives_field(schema=schema, name=element, data=data), element in context])
+            )
+
+        if NODE_METADATA_KEY in data:
+            errors.extend(
+                validate_node_metadata(
+                    schema=schema, value=data[NODE_METADATA_KEY], position=[*position, NODE_METADATA_KEY]
+                )
             )
 
         # Validate if all attributes are valid
         for key, value in data.items():
+            if key == NODE_METADATA_KEY:
+                continue
+
+            metadata_errors, is_metadata_only = validate_field_metadata(
+                schema=schema, name=key, value=value, position=[*position, key]
+            )
+            errors.extend(metadata_errors)
+            if is_metadata_only:
+                continue
+
             if key not in schema.attribute_names and key not in schema.relationship_names:
                 errors.append(
                     ObjectValidationError(
@@ -361,10 +599,17 @@ class InfrahubObjectFileData(BaseModel):
         context = context.copy() if context else {}
         errors: list[ObjectValidationError] = []
 
-        if isinstance(data, (list, str)) and rel_info.format == RelationshipDataFormat.ONE_REF:
-            return errors
-
-        if isinstance(data, list) and rel_info.format == RelationshipDataFormat.MANY_REF:
+        if rel_info.is_reference:
+            references = (
+                [([*position, idx + 1], item) for idx, item in enumerate(data)]
+                if isinstance(data, list) and rel_info.format == RelationshipDataFormat.MANY_REF
+                else [(position, data)]
+            )
+            for ref_position, reference in references:
+                if is_hfid_reference_dict(reference):
+                    errors.extend(
+                        await cls._validate_kind_hfid_reference(client, rel_info, reference, ref_position, branch)
+                    )
             return errors
 
         if isinstance(data, dict) and rel_info.format == RelationshipDataFormat.ONE_OBJ:
@@ -453,8 +698,116 @@ class InfrahubObjectFileData(BaseModel):
         return errors
 
     @classmethod
+    async def _validate_kind_hfid_reference(
+        cls,
+        client: InfrahubClient,
+        rel_info: RelationshipInfo,
+        value: dict[str, Any],
+        position: list[int | str],
+        branch: str | None = None,
+    ) -> list[ObjectValidationError]:
+        """Check a ``{"kind": ..., "hfid": ...}`` peer reference against the schema, without querying nodes."""
+        if set(value) != {"kind", "hfid"}:
+            message = f"only `kind` and `hfid` are allowed in a peer reference, and both are required, got {', '.join(sorted(value))}"
+            if "hfid" not in value:
+                message += "; to create a new peer, put its attributes under `data:`"
+            return [ObjectValidationError(position=position, message=message)]
+
+        kind = value["kind"]
+        peer = rel_info.rel_schema.peer
+        if kind != peer and kind not in rel_info.peer_used_by:
+            message = f"{kind} is not {peer} and does not inherit from it"
+            return [ObjectValidationError(position=position, message=message)]
+
+        hfid_paths = (await client.schema.get(kind=kind, branch=branch)).human_friendly_id
+        if not hfid_paths:
+            return [ObjectValidationError(position=position, message=f"{kind} has no human_friendly_id")]
+
+        hfid = value["hfid"]
+        hfid = [hfid] if isinstance(hfid, str) else hfid
+        if not isinstance(hfid, list) or not all(isinstance(part, str) for part in hfid):
+            return [ObjectValidationError(position=position, message="`hfid` must be a string or a list of strings")]
+        if len(hfid) != len(hfid_paths):
+            message = f"expected {len(hfid_paths)} values for {kind} ({', '.join(hfid_paths)}), got {len(hfid)}"
+            return [ObjectValidationError(position=position, message=message)]
+
+        return []
+
+    @classmethod
     def enrich_node(cls, data: dict, context: dict) -> dict:  # noqa: ARG003
         return data
+
+    @classmethod
+    async def _clean_reference(
+        cls,
+        client: InfrahubClient,
+        rel_info: RelationshipInfo,
+        value: Any,
+        position: list[int | str],
+        branch: str | None = None,
+    ) -> Any:
+        """Convert one peer reference from an object file to the format used to create the node."""
+        if is_hfid_reference_dict(value):
+            return normalize_kind_hfid_reference(value)
+        # A plain string for a generic with a default_filter is sent as an id, so the server looks it up with that filter.
+        if rel_info.peer_is_generic_without_hfid and (
+            isinstance(value, list)
+            or (isinstance(value, str) and not is_valid_uuid(value) and not rel_info.peer_has_default_filter)
+        ):
+            return await cls._resolve_generic_hfid(client, rel_info, value, position, branch)
+        return normalize_hfid_reference(value) if rel_info.peer_has_hfid else value
+
+    @classmethod
+    async def _resolve_generic_hfid(
+        cls,
+        client: InfrahubClient,
+        rel_info: RelationshipInfo,
+        hfid: str | list[str],
+        position: list[int | str],
+        branch: str | None = None,
+    ) -> dict[str, str]:
+        """Find the single node, among the kinds that inherit from the generic peer, that matches ``hfid``.
+
+        Returns the node's id, so the server does not look the node up again.
+
+        Raises:
+            ObjectValidationError: When no node or more than one node matches ``hfid``.
+        """
+        hfid = hfid if isinstance(hfid, list) else [hfid]
+        candidates = []
+        for kind in rel_info.peer_used_by:
+            kind_schema = await client.schema.get(kind=kind, branch=branch)
+            # Profile and template kinds are in a generic's used_by, but client.get cannot look them up by HFID.
+            if (
+                isinstance(kind_schema, NodeSchemaAPI)
+                and kind_schema.human_friendly_id
+                and len(kind_schema.human_friendly_id) == len(hfid)
+            ):
+                candidates.append(kind)
+
+        # One query per candidate kind; a (kind, hfid) cache could reduce this for large files.
+        matches = [
+            node
+            for kind in candidates
+            if (node := await client.get(kind=kind, hfid=hfid, branch=branch, raise_when_missing=False)) is not None
+        ]
+
+        if not matches:
+            searched = (
+                f" among {', '.join(candidates)}"
+                if candidates
+                else f"; no kind that inherits from it has an HFID with {len(hfid)} values"
+            )
+            raise ObjectValidationError(
+                position=position,
+                message=f"no {rel_info.rel_schema.peer} with HFID {hfid}{searched}",
+            )
+        if len(matches) > 1:
+            raise ObjectValidationError(
+                position=position,
+                message=f"HFID {hfid} matches {', '.join(node.get_kind() for node in matches)}; add `kind:` to the reference",
+            )
+        return {"id": matches[0].id}
 
     @classmethod
     async def create_node(
@@ -486,12 +839,13 @@ class InfrahubObjectFileData(BaseModel):
             raise ObjectValidationError(position=position, message="Object is not valid - " + ", ".join(messages))
 
         clean_data: dict[str, Any] = {}
+        fields, field_owners, field_sources = split_field_metadata(schema=schema, data=data)
 
         # List of relationships that need to be processed after the current object has been created
         remaining_rels = []
         rels_info: dict[str, RelationshipInfo] = {}
 
-        for key, value in data.items():
+        for key, value in fields.items():
             if key in schema.attribute_names:
                 clean_data[key] = value
                 continue
@@ -511,11 +865,13 @@ class InfrahubObjectFileData(BaseModel):
                 #  - if the relationship is bidirectional and is not mandatory on the other side, then we need should create the related object First
                 #  - if the relationship is not bidirectional, then we need to create the related object First
                 if rel_info.format == RelationshipDataFormat.MANY_REF and isinstance(value, list):
-                    # Cardinality-many reference: normalize string HFIDs to list format if peer has HFID defined
-                    clean_data[key] = normalize_hfid_references(value) if rel_info.peer_has_hfid else value
+                    # Cardinality-many reference: normalize HFIDs, and resolve HFID-only references to a generic peer
+                    clean_data[key] = [
+                        await cls._clean_reference(client, rel_info, item, [*position, key, idx + 1], branch)
+                        for idx, item in enumerate(value)
+                    ]
                 elif rel_info.format == RelationshipDataFormat.ONE_REF:
-                    # Cardinality-one reference: normalize string to HFID list if peer has HFID, else pass as-is
-                    clean_data[key] = normalize_hfid_reference(value) if rel_info.peer_has_hfid else value
+                    clean_data[key] = await cls._clean_reference(client, rel_info, value, [*position, key], branch)
                 elif rel_info.peers_are_inline_fields:
                     # Infrahub refuses these peers when they are created afterwards as nodes of
                     # their own, against the ones the object already holds.
@@ -568,6 +924,13 @@ class InfrahubObjectFileData(BaseModel):
         clean_data = cls.enrich_node(data=clean_data, context=context or {})
 
         node = await client.create(kind=schema.kind, branch=branch, data=clean_data)
+        set_owners_input(
+            node=node,
+            schema=schema,
+            value=data.get(NODE_METADATA_KEY),
+            field_owners=field_owners,
+            field_sources=field_sources,
+        )
         await node.save(allow_upsert=True)
 
         display_label = node.get_human_friendly_id_as_string() or f"{node.get_kind()} : {node.id}"

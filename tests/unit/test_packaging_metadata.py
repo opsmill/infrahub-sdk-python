@@ -11,6 +11,7 @@ from __future__ import annotations
 import ast
 import re
 import sys
+import tomllib
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,12 +23,6 @@ from packaging.specifiers import SpecifierSet
 from packaging.version import Version
 
 from tests.constants import PACKAGE_DIR, PYPROJECT_FILE, REPO_ROOT
-
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    # Drop this branch, and the suppression, once Python 3.10 support ends.
-    import tomli as tomllib  # type: ignore[import-not-found]
 
 PROJECT_NAME = "infrahub-sdk"
 BASE_SECTION = "project.dependencies"
@@ -55,12 +50,6 @@ IMPORT_NAME_TO_DISTRIBUTION = {
     "ruamel": "ruamel.yaml",
     "yaml": "pyyaml",
 }
-
-# Standard library on a Python newer than the interpreter running these checks, so absent from
-# this interpreter's `sys.stdlib_module_names`. They are imported behind a `sys.version_info`
-# guard alongside a declared backport, and must not be mistaken for undeclared packages on the
-# older interpreters in the test matrix.
-STDLIB_ON_NEWER_PYTHON = frozenset({"tomllib"})
 
 # Distributions declared on purpose without being imported, with the reason why.
 DECLARED_WITHOUT_IMPORT = {
@@ -221,11 +210,7 @@ def _imports_of(path: Path, *, include_deferred: bool) -> set[str]:
             continue
         for module in modules:
             top_level = module.split(".")[0]
-            if (
-                top_level in sys.stdlib_module_names
-                or top_level in STDLIB_ON_NEWER_PYTHON
-                or top_level == PACKAGE_DIR.name
-            ):
+            if top_level in sys.stdlib_module_names or top_level == PACKAGE_DIR.name:
                 continue
             distributions.add(_normalize(IMPORT_NAME_TO_DISTRIBUTION.get(top_level, top_level)))
     return distributions

@@ -7,7 +7,7 @@ past dates, malformed input), ``next_delay`` selection/clamping, and the retry b
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -58,7 +58,7 @@ def test_parse_retry_after_delta_seconds() -> None:
 
 def test_parse_retry_after_http_date() -> None:
     handler = make_handler()
-    now = datetime(2026, 7, 7, 12, 0, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 7, 7, 12, 0, 0, tzinfo=UTC)
     future = now + timedelta(seconds=120)
     header = future.strftime("%a, %d %b %Y %H:%M:%S GMT")
     assert handler.parse_retry_after(header, now=now) == pytest.approx(120.0, abs=1.0)
@@ -66,7 +66,7 @@ def test_parse_retry_after_http_date() -> None:
 
 def test_parse_retry_after_past_date_is_zero() -> None:
     handler = make_handler()
-    now = datetime(2026, 7, 7, 12, 0, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 7, 7, 12, 0, 0, tzinfo=UTC)
     past = now - timedelta(seconds=120)
     header = past.strftime("%a, %d %b %Y %H:%M:%S GMT")
     assert handler.parse_retry_after(header, now=now) == pytest.approx(0.0)

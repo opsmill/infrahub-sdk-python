@@ -19,7 +19,7 @@ Foundational library for programmatically interacting with Infrahub. Abstracts t
 ```bash
 uv sync --all-groups --all-extras   # Install all deps
 uv run invoke format                # Format code
-uv run invoke lint                  # Full pipeline: ruff, yamllint, ty, mypy, rumdl, vale
+uv run invoke lint                  # Full pipeline: ruff, yamllint, ty, rumdl, vale
 uv run invoke lint-code             # All linters for Python code
 uv run invoke docs-generate         # Generate all docs (CLI + SDK)
 uv run invoke docs-validate         # Check generated docs match committed version
@@ -29,7 +29,7 @@ uv run pytest tests/integration/    # Integration tests
 
 ## Tech stack
 
-Python 3.10-3.13, UV, pydantic >=2.0, httpx, graphql-core
+Python (supported versions: `requires-python` in `pyproject.toml`), UV, pydantic >=2.0, httpx, graphql-core
 
 ## Code pattern
 
@@ -52,6 +52,22 @@ infrahub_sdk/
 ├── ctl/                # CLI (infrahubctl)
 └── pytest_plugin/      # Custom pytest plugin
 ```
+
+## Branches
+
+| Branch | Holds |
+|--------|-------|
+| `stable` | The released SDK and its fixes |
+| `develop` | SDK features that work with the current Infrahub version |
+| `infrahub-release-x.y` | The SDK that ships with Infrahub `x.y`; created from `infrahub-develop` when Infrahub cuts `release-x.y` |
+| `infrahub-develop` | SDK changes that need the next Infrahub version |
+
+The Infrahub repository pins `python_sdk` to the branch that matches its own: `stable` to `stable`,
+`release-x.y` to `infrahub-release-x.y`, `develop` to `infrahub-develop`.
+
+A bot opens a pull request to sync each branch into the next one, in this order:
+`stable` → `develop` → `infrahub-release-x.y` → `infrahub-develop`. The rules are in
+[opsmill/infrahub-github-bot `config.yaml`](https://github.com/opsmill/infrahub-github-bot/blob/main/config.yaml).
 
 ## Markdown style
 

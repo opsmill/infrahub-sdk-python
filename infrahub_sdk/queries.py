@@ -1,3 +1,8 @@
+from __future__ import annotations
+
+from typing import Any
+
+
 def get_commit_update_mutation(is_read_only: bool = False) -> str:
     mutation_commit_update_base = """
     mutation ($repository_id: String!, $commit: String!) {{
@@ -42,6 +47,38 @@ query {
   }
 }
 """
+
+# Every Infrahub has this core input. Its `members` is a list of peers until the server takes each relationship
+# input as an object with the peers, the owners and the sources.
+QUERY_RELATIONSHIP_INPUT = """
+query {
+  relationship_input: __type(name: "CoreStandardGroupCreateInput") {
+    inputFields {
+      name
+      type {
+        kind
+        ofType {
+          kind
+        }
+      }
+    }
+  }
+}
+"""
+
+
+def relationship_input_is_object(response: dict[str, Any]) -> bool:
+    """Tell from the answer to `QUERY_RELATIONSHIP_INPUT` if the server takes each relationship input as an object."""
+    input_type = response.get("relationship_input") or {}
+    for input_field in input_type.get("inputFields") or []:
+        if input_field.get("name") != "members":
+            continue
+        field_type = input_field.get("type") or {}
+        if field_type.get("kind") == "NON_NULL":
+            field_type = field_type.get("ofType") or {}
+        return field_type.get("kind") == "INPUT_OBJECT"
+    return False
+
 
 QUERY_USER = """
 query GET_PROFILE_DETAILS {

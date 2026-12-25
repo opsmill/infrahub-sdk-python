@@ -20,7 +20,7 @@ import re
 import sys
 from calendar import month_name
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
@@ -137,7 +137,7 @@ def _get_commit_date(client: httpx.Client, repo: str, sha: str) -> str:
     resp = client.get(f"{API_BASE}/repos/{repo}/git/commits/{sha}")
     resp.raise_for_status()
     date_str = resp.json()["committer"]["date"]
-    dt = datetime.fromisoformat(date_str.replace("Z", "+00:00"))
+    dt = datetime.fromisoformat(date_str)
     return dt.strftime("%Y-%m-%d")
 
 
@@ -220,7 +220,7 @@ def _derive_version_ranges(
         min_sdk = min(entries, key=lambda e: _version_sort_key(e[0]))[0]
         # Find the earliest date for the month label
         earliest_date = min(entries, key=operator.itemgetter(1))[1]
-        dt = datetime.strptime(earliest_date, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+        dt = datetime.strptime(earliest_date, "%Y-%m-%d").replace(tzinfo=UTC)
         month_year = f"{month_name[dt.month]} {dt.year}"
         ranges.append((f"{minor_key}.x", min_sdk, month_year))
 

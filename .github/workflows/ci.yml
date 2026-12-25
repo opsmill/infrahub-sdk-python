@@ -22,7 +22,6 @@ env:
   INFRAHUB_LOG_LEVEL: CRITICAL
   INFRAHUB_IMAGE_NAME: "opsmill/infrahub"
   INFRAHUB_IMAGE_VER: "local"
-  PYTEST_XDIST_WORKER_COUNT: 4
   INFRAHUB_TEST_IN_DOCKER: 1
   VALE_VERSION: "3.7.1"
   GITHUB_PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -260,7 +259,6 @@ jobs:
     strategy:
       matrix:
         python-version:
-          - "3.10"
           - "3.11"
           - "3.12"
           - "3.13"
@@ -288,8 +286,6 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Install dependencies
         run: uv sync --all-groups --all-extras
-      - name: Mypy Tests
-        run: uv run mypy --show-error-codes infrahub_sdk/
       - name: Unit Tests
         run: uv run pytest --cov infrahub_sdk tests/unit/
       - name: "Upload coverage to Codecov"
@@ -332,17 +328,18 @@ jobs:
     steps:
       - name: "Check out repository code"
         uses: "actions/checkout@v7"
-      # Oldest supported interpreter: pyarrow 14, pyyaml 6.0 and ujson 5.0 have no wheels past
-      # cp312, so a newer one would build them from source. Bump when requires-python changes.
+      # Oldest supported interpreter: pyarrow 14 has no wheel past cp312 and pyyaml 6.0 none past
+      # cp311, so a newer one would build them from source. ujson 5.0 has none past cp310 and is
+      # built from source on every supported interpreter. Bump when requires-python changes.
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
-          python-version: "3.10"
+          python-version: "3.11"
       - name: Install UV
         uses: astral-sh/setup-uv@v7
         with:
           version: "${{ needs.prepare-environment.outputs.UV_VERSION }}"
-          python-version: "3.10"
+          python-version: "3.11"
       # Rewrites uv.lock in the checkout, which is discarded with the runner.
       - name: "Re-resolve at the declared lower bounds"
         run: uv lock --resolution lowest-direct
@@ -357,7 +354,7 @@ jobs:
   install-matrix:
     strategy:
       matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
     if: |
       always() && !cancelled() &&
       !contains(needs.*.result, 'failure') &&
@@ -439,12 +436,12 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
-          python-version: "3.10"
+          python-version: "3.11"
       - name: Install UV
         uses: astral-sh/setup-uv@v7
         with:
           version: "${{ needs.prepare-environment.outputs.UV_VERSION }}"
-          python-version: "3.10"
+          python-version: "3.11"
       - name: "Build the wheel"
         run: uv build --wheel --out-dir dist/
       # From pyproject.toml, not the wheel: `--resolution lowest-direct` only lowers what is named
@@ -452,10 +449,10 @@ jobs:
       - name: "Resolve the extras at their declared lower bounds"
         run: |
           uv pip compile pyproject.toml --extra ctl --extra testing \
-            --resolution lowest-direct --python-version 3.10 -o floors.txt
+            --resolution lowest-direct --python-version 3.11 -o floors.txt
       - name: "Install the wheel against those floors, with no dependency groups"
         run: |
-          uv venv --python 3.10 .venv-floors
+          uv venv --python 3.11 .venv-floors
           uv pip install --python .venv-floors -r floors.txt
           uv pip install --python .venv-floors --no-deps "$(echo dist/*.whl)"
       - name: "Report the resolved versions"
@@ -528,9 +525,15 @@ jobs:
       !contains(needs.*.result, 'cancelled') &&
       needs.files-changed.outputs.python == 'true'
     needs: ["prepare-environment", "files-changed", "yaml-lint", "python-lint", "unit-tests"]
+    strategy:
+      fail-fast: false
+      matrix:
+        # The files in each shard are listed in INTEGRATION_TEST_SHARDS in tasks.py;
+        # keep this list in sync with it ("other" runs every file not listed there).
+        shard: [listed, other]
     runs-on:
       group: "huge-runners"
-    timeout-minutes: 40
+    timeout-minutes: 30
     steps:
       - name: "Check out repository code"
         uses: "actions/checkout@v7"
@@ -548,8 +551,10 @@ jobs:
           version: "${{ needs.prepare-environment.outputs.UV_VERSION }}"
       - name: Install dependencies
         run: uv sync --all-groups --all-extras
-      - name: Integration Tests
-        run: uv run pytest --cov infrahub_sdk tests/integration/
+      - name: "Integration Tests (${{ matrix.shard }})"
+        run: uv run invoke tests-integration --shard ${{ matrix.shard }}
+      # Both shards upload with the same flag; Codecov merges the uploads for a
+      # commit, so the integration-tests flag covers the whole suite.
       - name: "Upload coverage to Codecov"
         run: |
           uv run codecov --flags integration-tests

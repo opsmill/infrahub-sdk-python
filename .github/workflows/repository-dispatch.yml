@@ -47,7 +47,6 @@ jobs:
           - "opsmill/infrahub-sync"
           - "opsmill/infrahub-sync-lab"
           - "opsmill/nornir-infrahub"
-          - "INFRAHUB_CUSTOMER1_REPOSITORY"
 
     steps:
       - name: Checkout code
