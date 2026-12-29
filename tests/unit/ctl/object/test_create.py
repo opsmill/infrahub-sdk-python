@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from typer.testing import CliRunner
 
 from infrahub_sdk.ctl.cli_commands import app
+from tests.unit.ctl.object.conftest import DEVICE_ID, sent_mutations
+
+if TYPE_CHECKING:
+    from pytest_httpx import HTTPXMock
 
 runner = CliRunner()
 
@@ -218,3 +223,29 @@ def test_create_malformed_set_arg(bad_arg: str) -> None:
         result = runner.invoke(app, ["object", "create", "InfraDevice", "--set", bad_arg])
 
     assert result.exit_code != 0
+
+
+def test_create_leaves_out_an_optional_relationship_that_is_null(mock_device_schema: HTTPXMock) -> None:
+    mock_device_schema.add_response(
+        method="POST",
+        url="http://mock/graphql/main",
+        json={"data": {"DemoDeviceUpsert": {"ok": True, "object": {"id": DEVICE_ID}}}},
+    )
+
+    result = runner.invoke(
+        app,
+        ["object", "create", "DemoDevice", "--set", "name=device1", "--set", "site=site1", "--set", "backup_site=null"],
+    )
+
+    assert result.exit_code == 0, result.output
+    [mutation] = sent_mutations(mock_device_schema)
+    assert 'site: { hfid: [ "site1", ] }' in mutation
+    assert "backup_site" not in mutation
+
+
+def test_create_refuses_null_for_a_mandatory_relationship(mock_device_schema: HTTPXMock) -> None:
+    result = runner.invoke(app, ["object", "create", "DemoDevice", "--set", "name=device1", "--set", "site=null"])
+
+    assert result.exit_code == 2
+    assert "'site' cannot be null, because it is a mandatory relationship" in result.stderr
+    assert not sent_mutations(mock_device_schema)

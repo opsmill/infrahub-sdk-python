@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -37,6 +38,12 @@ DEVICE_SCHEMA: dict[str, Any] = {
         },
     ],
 }
+
+
+def sent_mutations(httpx_mock: HTTPXMock) -> list[str]:
+    """Return the mutations that the command sent, each on one line."""
+    queries = [json.loads(request.content)["query"] for request in httpx_mock.get_requests(method="POST")]
+    return [" ".join(query.split()) for query in queries if query.lstrip().startswith("mutation")]
 
 
 def _peer(name: str, kind: str) -> dict[str, Any]:
