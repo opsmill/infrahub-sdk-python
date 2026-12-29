@@ -54,7 +54,12 @@ def load_repository_config(repo_config_file: Path) -> InfrahubRepositoryConfig:
     try:
         yaml_data = repo_config_file.read_text()
         data = yaml.safe_load(yaml_data)
-    except yaml.YAMLError as exc:
+    except (yaml.YAMLError, ValueError) as exc:
         raise FileNotValidError(name=str(repo_config_file)) from exc
+
+    if data is None:
+        return InfrahubRepositoryConfig()
+    if not isinstance(data, dict):
+        raise FileNotValidError(name=str(repo_config_file))
 
     return InfrahubRepositoryConfig(**data)
