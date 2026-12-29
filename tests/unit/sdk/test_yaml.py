@@ -114,3 +114,54 @@ def test_load_from_disk_reports_incorrect_encoding_and_reads_the_other_files(tmp
     ]
     assert yaml_files[0].error_message == "Unable to read 1_latin.yml with utf-8 encoding"
     assert yaml_files[1].content == {"name": "café"}
+
+
+@dataclass
+class NotLoadableContentCase:
+    name: str
+    text: str
+
+
+NOT_LOADABLE_CONTENT_CASES = [
+    NotLoadableContentCase(name="list", text="- red\n- blue\n"),
+    NotLoadableContentCase(name="text", text="red\n"),
+    NotLoadableContentCase(name="impossible-date", text="kind: Object\nspec:\n  day: 2024-13-45\n"),
+]
+
+
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in NOT_LOADABLE_CONTENT_CASES])
+def test_load_from_disk_marks_not_loadable_content_as_invalid(case: NotLoadableContentCase, tmp_path: Path) -> None:
+    invalid_file = tmp_path / "1_invalid.yml"
+    invalid_file.write_text(case.text, encoding="utf-8")
+    valid_file = tmp_path / "2_valid.yml"
+    valid_file.write_text("kind: Object\n", encoding="utf-8")
+
+    yaml_files = YamlFile.load_from_disk(paths=[tmp_path])
+
+    assert [(yaml_file.location, yaml_file.valid) for yaml_file in yaml_files] == [
+        (invalid_file, False),
+        (valid_file, True),
+    ]
+    assert yaml_files[0].error_message == "Invalid YAML/JSON file"
+
+
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in NOT_LOADABLE_CONTENT_CASES])
+def test_load_content_marks_not_loadable_content_as_invalid(case: NotLoadableContentCase, tmp_path: Path) -> None:
+    location = tmp_path / "invalid.yml"
+    location.write_text(case.text, encoding="utf-8")
+
+    yaml_file = YamlFile(location=location)
+    yaml_file.load_content()
+
+    assert yaml_file.valid is False
+    assert yaml_file.error_message == "Invalid YAML/JSON file"
+    assert yaml_file.content is None
+
+
+def test_read_multiple_files_with_a_list_in_the_first_document(tmp_path: Path) -> None:
+    location = tmp_path / "multiple.yml"
+    location.write_text("---\n- red\n---\nkind: Object\n", encoding="utf-8")
+
+    yaml_files = YamlFile.load_file_from_disk(path=location)
+
+    assert [(yaml_file.document_position, yaml_file.valid) for yaml_file in yaml_files] == [(1, False), (2, True)]
