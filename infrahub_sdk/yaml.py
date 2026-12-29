@@ -7,7 +7,6 @@ from typing import Any, Self
 import yaml
 from pydantic import BaseModel, Field
 from pydantic import ValidationError as PydanticValidationError
-from yaml.parser import ParserError
 
 from .exceptions import FileNotValidError, ValidationError
 from .utils import read_file
@@ -42,17 +41,23 @@ class LocalFile(BaseModel):
 class YamlFile(LocalFile):
     def load_content(self) -> None:
         try:
-            self.content = yaml.safe_load(read_file(self.location))
+            content = yaml.safe_load(read_file(self.location))
         except FileNotValidError as exc:
             self.error_message = exc.message
             self.valid = False
             return
 
-        except yaml.YAMLError:
+        except (yaml.YAMLError, ValueError):
             self.error_message = "Invalid YAML/JSON file"
             self.valid = False
             return
 
+        if content and not isinstance(content, dict):
+            self.error_message = "Invalid YAML/JSON file"
+            self.valid = False
+            return
+
+        self.content = content
         if not self.content:
             self.error_message = "Empty YAML/JSON file"
             self.valid = False
@@ -61,9 +66,12 @@ class YamlFile(LocalFile):
         pass
 
     @classmethod
-    def init(cls, location: Path, multiple_documents: bool, content: dict | None) -> Self:
+    def init(cls, location: Path, multiple_documents: bool, content: Any) -> Self:
         if not content:
             return cls._file_is_empty(path=location, has_multiple_document=multiple_documents)
+
+        if not isinstance(content, dict):
+            return cls._file_is_invalid(path=location, has_multiple_document=multiple_documents)
 
         return cls(location=location, multiple_documents=multiple_documents, content=content)
 
@@ -107,7 +115,8 @@ class YamlFile(LocalFile):
                     )
                 )
 
-        except (yaml.YAMLError, ParserError):
+        except (yaml.YAMLError, ValueError):
+            # PyYAML raises a plain ValueError for a value that it cannot convert, such as an impossible date.
             yaml_files.append(cls._file_is_invalid(path, has_multiple_document))
 
         if has_multiple_document:
