@@ -262,9 +262,10 @@ async def test_object_store_get_without_identifier_raises_http_error(
 ) -> None:
     """An artifact that Infrahub has not generated yet has no storage ID."""
     httpx_mock.add_response(method="GET", status_code=404)
+    client = getattr(clients, client_type)
 
     with pytest.raises(httpx.HTTPStatusError, match="404 Not Found"):
         if client_type == "standard":
-            await clients.standard.object_store.get(identifier=None)  # type: ignore[arg-type]
+            await client.object_store.get(identifier=None)
         else:
-            clients.sync.object_store.get(identifier=None)  # type: ignore[arg-type]
+            client.object_store.get(identifier=None)
