@@ -2,6 +2,7 @@ import logging
 import sys
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
+from urllib.parse import urlencode
 
 import typer
 from rich.console import Console
@@ -58,7 +59,7 @@ async def check_git_files_changed(client: "InfrahubClient", branch: str) -> bool
         Any exceptions from the API call are propagated to the caller
 
     """
-    url = f"{client.address}/api/diff/files?branch={branch}"
+    url = f"{client.address}/api/diff/files?{urlencode({'branch': branch})}"
     resp = await client._get(url=url, timeout=client.default_timeout)
     resp.raise_for_status()
     data = decode_json(response=resp)

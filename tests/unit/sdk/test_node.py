@@ -1272,6 +1272,89 @@ async def test_query_data_generic_fragment(
     }
 
 
+ENDPOINT_GENERIC = {
+    "name": "Endpoint",
+    "namespace": "Testing",
+    "used_by": ["TestingPort"],
+    "attributes": [{"name": "name", "kind": "Text"}],
+}
+
+
+def endpoint_schema(port_attribute: str, cable_attribute: str) -> dict[str, Any]:
+    return {
+        "version": "1.0",
+        "generics": [ENDPOINT_GENERIC],
+        "nodes": [
+            {
+                "name": "Port",
+                "namespace": "Testing",
+                "inherit_from": ["TestingEndpoint"],
+                "attributes": [
+                    {"name": "name", "kind": "Text", "inherited": True},
+                    {"name": port_attribute, "kind": "Text"},
+                ],
+                "relationships": [{"name": "cable", "peer": "TestingCable", "cardinality": "one", "optional": True}],
+            },
+            {
+                "name": "Cable",
+                "namespace": "Testing",
+                "attributes": [{"name": cable_attribute, "kind": "Text"}],
+            },
+        ],
+    }
+
+
+@dataclass
+class DefaultBranchSchemaCase:
+    name: str
+    schema: dict[str, Any]
+
+
+DEFAULT_BRANCH_SCHEMA_CASES = [
+    DefaultBranchSchemaCase(name="kinds-missing", schema={"version": "1.0", "generics": [], "nodes": []}),
+    DefaultBranchSchemaCase(
+        name="kinds-with-other-attributes", schema=endpoint_schema(port_attribute="mtu", cable_attribute="length")
+    ),
+]
+
+
+@pytest.mark.parametrize("client_type", client_types)
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in DEFAULT_BRANCH_SCHEMA_CASES])
+async def test_query_data_generic_fragment_uses_the_schema_of_the_node_branch(
+    clients: BothClients, client_type: str, case: DefaultBranchSchemaCase, httpx_mock: HTTPXMock
+) -> None:
+    httpx_mock.add_response(
+        method="GET", url="http://mock/api/schema?branch=main", json=case.schema, is_optional=True, is_reusable=True
+    )
+    branch_schema = endpoint_schema(port_attribute="speed", cable_attribute="color")
+
+    if client_type == "standard":
+        clients.standard.schema.set_cache(branch_schema, branch="feature")
+        schema = await clients.standard.schema.get(kind="TestingEndpoint", branch="feature")
+        node = InfrahubNode(client=clients.standard, schema=schema, branch="feature")
+        data = await node.generate_query_data(fragment=True, prefetch_relationships=True)
+    else:
+        clients.sync.schema.set_cache(branch_schema, branch="feature")
+        schema = clients.sync.schema.get(kind="TestingEndpoint", branch="feature")
+        node = InfrahubNodeSync(client=clients.sync, schema=schema, branch="feature")
+        data = node.generate_query_data(fragment=True, prefetch_relationships=True)
+
+    port_data = data["TestingEndpoint"]["edges"]["node"]["...on TestingPort"]
+    assert port_data == {
+        "speed": {"@alias": "__alias__TestingPort__speed", "value": None},
+        "cable": {
+            "@alias": "__alias__TestingPort__cable",
+            "node": {
+                "id": None,
+                "hfid": None,
+                "display_label": None,
+                "__typename": None,
+                "color": {"value": None},
+            },
+        },
+    }
+
+
 @pytest.mark.parametrize("client_type", client_types)
 async def test_query_data_include_property(
     client: InfrahubClient,

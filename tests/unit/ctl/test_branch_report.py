@@ -61,6 +61,18 @@ async def test_check_git_files_changed_with_files(
     assert result is True
 
 
+@pytest.mark.parametrize("branch", ["fix#123", "fix&123", "fix+123", "fix%41", "fix/123"])
+async def test_check_git_files_changed_reads_the_named_branch(branch: str, httpx_mock: HTTPXMock) -> None:
+    httpx_mock.add_response(method="GET", json={branch: {"repo-id-1": {"files": [{"path": "file1.py"}]}}})
+    client = InfrahubClient(config=Config(address="http://mock"))
+
+    assert await check_git_files_changed(client, branch=branch) is True
+
+    (request,) = httpx_mock.get_requests()
+    assert request.url.path == "/api/diff/files"
+    assert request.url.params.multi_items() == [("branch", branch)]
+
+
 async def test_check_git_files_changed_no_files(httpx_mock: HTTPXMock) -> None:
     """Test check_git_files_changed returns False when no files."""
     response = {"test-branch": {"repo-id-1": {"files": []}}}

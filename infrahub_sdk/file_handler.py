@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO, cast, overload
+from urllib.parse import urlencode
 
 import anyio
 import httpx
@@ -228,7 +229,7 @@ class FileHandler(FileHandlerBase):
         """
         url = f"{self._client.address}/api/storage/files/{node_id}"
         if branch:
-            url = f"{url}?branch={branch}"
+            url = f"{url}?{urlencode({'branch': branch})}"
         return url
 
     @overload
@@ -360,7 +361,7 @@ class FileHandlerSync(FileHandlerBase):
         """
         url = f"{self._client.address}/api/storage/files/{node_id}"
         if branch:
-            url = f"{url}?branch={branch}"
+            url = f"{url}?{urlencode({'branch': branch})}"
         return url
 
     @overload

@@ -314,6 +314,23 @@ async def test_file_handler_build_url_with_branch(client_type: str, clients: Bot
 
 
 @pytest.mark.parametrize("client_type", client_types)
+@pytest.mark.parametrize("branch", ["fix#123", "fix&123", "fix+123", "fix%41", "fix/123"])
+async def test_file_handler_downloads_from_the_named_branch(
+    client_type: str, branch: str, clients: BothClients, httpx_mock: HTTPXMock
+) -> None:
+    httpx_mock.add_response(method="GET", content=FILE_CONTENT_BYTES)
+
+    if client_type == "standard":
+        await FileHandler(client=clients.standard).download(node_id=NODE_ID, branch=branch)
+    else:
+        FileHandlerSync(client=clients.sync).download(node_id=NODE_ID, branch=branch)
+
+    (request,) = httpx_mock.get_requests()
+    assert request.url.path == f"/api/storage/files/{NODE_ID}"
+    assert request.url.params.multi_items() == [("branch", branch)]
+
+
+@pytest.mark.parametrize("client_type", client_types)
 async def test_file_handler_build_url_without_branch(client_type: str, clients: BothClients) -> None:
     """Test URL building without branch parameter."""
     client = getattr(clients, client_type)
