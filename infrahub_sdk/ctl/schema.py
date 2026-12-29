@@ -470,15 +470,16 @@ def _format_one_schema_file(
         The :class:`FormatOutcome` for this file.
 
     """
+    for entry in entries:
+        if not entry.valid or entry.content is None:
+            console.print(f"[red] {location}: {entry.error_message or 'invalid file'}")
+            return FormatOutcome.ERROR
+
     if len(entries) > 1:
         console.print(f"[yellow] Skipped {location}: multi-document files are not supported by format")
         return FormatOutcome.SKIPPED
 
     schema_file = entries[0]
-    if not schema_file.valid or schema_file.content is None:
-        console.print(f"[red] {location}: {schema_file.error_message or 'invalid file'}")
-        return FormatOutcome.ERROR
-
     if not is_schema_document(schema_file.content):
         return FormatOutcome.SKIPPED
 

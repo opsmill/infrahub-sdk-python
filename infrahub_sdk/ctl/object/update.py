@@ -17,7 +17,7 @@ from infrahub_sdk.ctl.object.inline_peers import raise_if_set_edits_inline_peers
 from infrahub_sdk.ctl.object.utils import prepare_relationship_data, resolve_node
 from infrahub_sdk.ctl.parameters import CONFIG_PARAM
 from infrahub_sdk.ctl.parsers import parse_set_args, validate_set_fields
-from infrahub_sdk.ctl.utils import catch_exception
+from infrahub_sdk.ctl.utils import catch_exception, load_yamlfile_from_disk_and_exit
 from infrahub_sdk.node.relationship import RelatedNode
 from infrahub_sdk.schema.main import RelationshipCardinality
 from infrahub_sdk.spec.object import ObjectFile
@@ -159,7 +159,7 @@ async def _update_with_file(
         branch: Optional target branch.
 
     """
-    files = ObjectFile.load_from_disk(paths=[file])
+    files = load_yamlfile_from_disk_and_exit(paths=[file], file_type=ObjectFile, console=console)
     for obj_file in files:
         await obj_file.validate_format(client=client, branch=branch)
         await obj_file.process(client=client, branch=branch)
