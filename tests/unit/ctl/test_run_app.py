@@ -35,3 +35,24 @@ def test_run_names_the_method_that_the_script_does_not_have(tmp_path: Path) -> N
     assert result.exit_code == 1
     assert f"Unable to Load the method deploy in the Python script at {script}" in output
     assert "Traceback" not in output
+
+
+def test_run_gives_the_script_the_whole_value_of_a_variable(tmp_path: Path) -> None:
+    script = tmp_path / "script_that_prints_its_variables.py"
+    script.write_text("async def run(client, log, branch, **variables):\n    print(variables)\n", encoding="utf-8")
+
+    result = runner.invoke(app, ["run", str(script), "description=mtu=9000"])
+
+    assert result.exit_code == 0
+    assert result.stdout == "{'description': 'mtu=9000'}\n"
+
+
+def test_run_refuses_a_variable_that_is_not_key_value(tmp_path: Path) -> None:
+    script = tmp_path / "script_that_must_not_run.py"
+    script.write_text("async def run(client, log, branch, **variables):\n    print('script ran')\n", encoding="utf-8")
+
+    result = runner.invoke(app, ["run", str(script), "site", "atl1"])
+
+    assert result.exit_code == 2
+    assert "Invalid format 'site'. Expected key=value." in result.stderr
+    assert "script ran" not in result.output

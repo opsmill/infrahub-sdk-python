@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import typer
 
 from infrahub_sdk.client import InfrahubClient
 from infrahub_sdk.config import Config
@@ -262,3 +263,16 @@ async def test_variables_given_on_the_command_line_bypass_the_group(cli: CliHarn
         GeneratorRun(identifier="process_pending_rules", params={"rule_id": "12345"}, data=QUERY_RESULT)
     ]
     assert cli.queries == [ExecutedQuery(name="pending_rules_context", variables={"rule_id": "12345"})]
+
+
+async def test_refuses_a_malformed_variable_instead_of_running_for_the_whole_group(
+    cli: CliHarness, node_client: InfrahubClient, rule_schema: NodeSchemaAPI
+) -> None:
+    cli.members = [
+        build_rule(client=node_client, schema=rule_schema, node_id="5d2c0f96", rule_id=12345, status="draft")
+    ]
+
+    with pytest.raises(typer.BadParameter, match="Invalid format 'rule_id'"):
+        await run_cli(variables=["rule_id", "12345"])
+
+    assert not cli.runs

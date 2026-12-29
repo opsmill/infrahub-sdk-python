@@ -15,6 +15,7 @@ from infrahub_sdk.ctl.utils import (
     catch_exception,
     display_object_validate_format_error,
     handle_exception,
+    parse_cli_vars,
     print_graphql_errors,
     print_graphql_query_errors,
 )
@@ -425,3 +426,30 @@ def test_display_object_validate_format_error_keeps_brackets() -> None:
         " File 'menus/[main].yml' is not valid!\n"
         " spec | Input should be a valid dictionary, received '[/devices]' (dict_type)\n"
     )
+
+
+@dataclass
+class CliVarsCase:
+    name: str
+    variables: list[str] | None
+    expected: dict[str, str]
+
+
+CLI_VARS_CASES = [
+    CliVarsCase(name="none", variables=None, expected={}),
+    CliVarsCase(name="two-variables", variables=["site=atl1", "role=leaf"], expected={"site": "atl1", "role": "leaf"}),
+    CliVarsCase(name="equals-sign-in-value", variables=["description=mtu=9000"], expected={"description": "mtu=9000"}),
+    CliVarsCase(name="value-ends-with-equals-sign", variables=["key=YWJj=="], expected={"key": "YWJj=="}),
+    CliVarsCase(name="empty-value", variables=["site="], expected={"site": ""}),
+]
+
+
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in CLI_VARS_CASES])
+def test_parse_cli_vars(case: CliVarsCase) -> None:
+    assert parse_cli_vars(case.variables) == case.expected
+
+
+@pytest.mark.parametrize("variable", ["atl1", "=atl1", ""])
+def test_parse_cli_vars_refuses_an_argument_that_is_not_key_value(variable: str) -> None:
+    with pytest.raises(typer.BadParameter, match=f"Invalid format '{variable}'"):
+        parse_cli_vars(["role=leaf", variable])
