@@ -1357,6 +1357,9 @@ class InfrahubNode(InfrahubNodeBase):
         :meth:`save` round-trip if you need to rename without changing
         content.
 
+        A tracking client adds the node to its group whether or not the file
+        was uploaded, as it does after :meth:`save`.
+
         Args:
             source: Content to upload. ``bytes`` and ``BinaryIO`` sources
                 must supply ``name``; for a ``Path`` the filename is derived
@@ -1393,6 +1396,7 @@ class InfrahubNode(InfrahubNodeBase):
         local_digest = sha1_of_source(source)
 
         if have_server_state and local_digest == server_checksum.value:  # type: ignore[union-attr]
+            await self._add_to_group_context()
             return UploadResult(was_uploaded=False, checksum=server_checksum.value)  # type: ignore[union-attr]
 
         # Either no server state, or checksum mismatched — stage + save.
@@ -1476,6 +1480,12 @@ class InfrahubNode(InfrahubNodeBase):
         else:
             await self.update(timeout=timeout, request_context=request_context, priority=priority)
 
+        await self._add_to_group_context(update_group_context=update_group_context)
+
+        self._client.store.set(node=self)
+
+    async def _add_to_group_context(self, update_group_context: bool | None = None) -> None:
+        """Record that this run used the node, when the client tracks the nodes it uses."""
         if update_group_context is None and self._client.mode == InfrahubClientMode.TRACKING:
             update_group_context = True
 
@@ -1490,8 +1500,6 @@ class InfrahubNode(InfrahubNodeBase):
                 )
         else:
             await self._client.group_context.add_related_nodes(ids=[self.id], update_group_context=update_group_context)
-
-        self._client.store.set(node=self)
 
     async def _process_hierarchical_fields(
         self,
@@ -2709,6 +2717,9 @@ class InfrahubNodeSync(InfrahubNodeBase):
         :meth:`save` round-trip if you need to rename without changing
         content.
 
+        A tracking client adds the node to its group whether or not the file
+        was uploaded, as it does after :meth:`save`.
+
         Args:
             source: Content to upload. ``bytes`` and ``BinaryIO`` sources
                 must supply ``name``; for a ``Path`` the filename is derived
@@ -2745,6 +2756,7 @@ class InfrahubNodeSync(InfrahubNodeBase):
         local_digest = sha1_of_source(source)
 
         if have_server_state and local_digest == server_checksum.value:  # type: ignore[union-attr]
+            self._add_to_group_context()
             return UploadResult(was_uploaded=False, checksum=server_checksum.value)  # type: ignore[union-attr]
 
         # Either no server state, or checksum mismatched — stage + save.
@@ -2826,6 +2838,12 @@ class InfrahubNodeSync(InfrahubNodeBase):
         else:
             self.update(timeout=timeout, request_context=request_context, priority=priority)
 
+        self._add_to_group_context(update_group_context=update_group_context)
+
+        self._client.store.set(node=self)
+
+    def _add_to_group_context(self, update_group_context: bool | None = None) -> None:
+        """Record that this run used the node, when the client tracks the nodes it uses."""
         if update_group_context is None and self._client.mode == InfrahubClientMode.TRACKING:
             update_group_context = True
 
@@ -2836,8 +2854,6 @@ class InfrahubNodeSync(InfrahubNodeBase):
                 self._client.group_context.add_related_nodes(ids=[self.id], update_group_context=update_group_context)
         else:
             self._client.group_context.add_related_nodes(ids=[self.id], update_group_context=update_group_context)
-
-        self._client.store.set(node=self)
 
     def _process_hierarchical_fields(
         self,

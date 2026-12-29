@@ -236,6 +236,9 @@ server-side filename. Use a regular :meth:`upload_from_path` /
 :meth:`save` round-trip if you need to rename without changing
 content.
 
+A tracking client adds the node to its group whether or not the file
+was uploaded, as it does after :meth:`save`.
+
 **Args:**
 
 - `source`: Content to upload. ``bytes`` and ``BinaryIO`` sources
@@ -794,6 +797,9 @@ checksum the upload is skipped even if ``name`` differs from the
 server-side filename. Use a regular :meth:`upload_from_path` /
 :meth:`save` round-trip if you need to rename without changing
 content.
+
+A tracking client adds the node to its group whether or not the file
+was uploaded, as it does after :meth:`save`.
 
 **Args:**
 
