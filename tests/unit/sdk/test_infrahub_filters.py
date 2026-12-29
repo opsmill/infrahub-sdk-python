@@ -300,6 +300,19 @@ class TestClientDependentFilters:
         result = await jinja.render(variables={"hfid": ["configs", "base.conf"]})
         assert result == "hfid list content"
 
+    async def test_file_object_content_by_hfid_requests_the_given_hfid(
+        self, client: InfrahubClient, httpx_mock: HTTPXMock
+    ) -> None:
+        httpx_mock.add_response(method="GET", text="hfid content", headers={"content-type": "text/plain"})
+        jinja = Jinja2Template(
+            template='{{ hfid | file_object_content_by_hfid(kind="CoreFileObject") }}', client=client
+        )
+
+        assert await jinja.render(variables={"hfid": ["R&D #1", "50%41+"]}) == "hfid content"
+
+        (request,) = httpx_mock.get_requests()
+        assert request.url.params.multi_items() == [("hfid", "R&D #1"), ("hfid", "50%41+")]
+
 
 class TestFromJsonFilter:
     def test_valid_json(self) -> None:

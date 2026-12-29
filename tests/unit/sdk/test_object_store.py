@@ -1,4 +1,5 @@
 import inspect
+from dataclasses import dataclass
 
 import httpx
 import pytest
@@ -177,3 +178,93 @@ async def test_object_store_upload_raises_on_500(client_type: str, clients: Both
         else:
             client.object_store.upload(content="irrelevant")
     assert exc.value.response.status_code == 500
+
+
+@dataclass
+class HFIDCase:
+    name: str
+    hfid: list[str]
+
+
+HFID_CASES = [
+    HFIDCase(name="ampersand", hfid=["a&b"]),
+    HFIDCase(name="hash", hfid=["g#h"]),
+    HFIDCase(name="plus", hfid=["p+q"]),
+    HFIDCase(name="percent", hfid=["r%41"]),
+    HFIDCase(name="equal", hfid=["a=b"]),
+    HFIDCase(name="space", hfid=["p q"]),
+    HFIDCase(name="slash", hfid=["Ethernet1/1"]),
+    HFIDCase(name="accent", hfid=["Orléans"]),
+    HFIDCase(name="several-values", hfid=["atl1-edge1", "R&D #1"]),
+]
+
+
+@pytest.mark.parametrize("client_type", client_types)
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in HFID_CASES])
+async def test_get_file_by_hfid_requests_the_given_hfid(
+    client_type: str, case: HFIDCase, clients: BothClients, httpx_mock: HTTPXMock
+) -> None:
+    httpx_mock.add_response(method="GET", text=FILE_CONTENT_01)
+
+    if client_type == "standard":
+        content = await clients.standard.object_store.get_file_by_hfid(kind="TestingFile", hfid=case.hfid)
+    else:
+        content = clients.sync.object_store.get_file_by_hfid(kind="TestingFile", hfid=case.hfid)
+
+    assert content == FILE_CONTENT_01
+    (request,) = httpx_mock.get_requests()
+    assert request.url.path == "/api/storage/files/by-hfid/TestingFile"
+    assert request.url.params.multi_items() == [("hfid", value) for value in case.hfid]
+
+
+@dataclass
+class IdentifierCase:
+    name: str
+    method: str
+    argument: str
+    path: str
+
+
+IDENTIFIER_CASES = [
+    IdentifierCase(name="object", method="get", argument="identifier", path="/api/storage/object"),
+    IdentifierCase(
+        name="storage-id",
+        method="get_file_by_storage_id",
+        argument="storage_id",
+        path="/api/storage/files/by-storage-id",
+    ),
+    IdentifierCase(name="node-id", method="get_file_by_id", argument="node_id", path="/api/storage/files"),
+]
+
+
+@pytest.mark.parametrize("client_type", client_types)
+@pytest.mark.parametrize("identifier", ["a#b", "a?b", "a%41", "a b"])
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in IDENTIFIER_CASES])
+async def test_object_store_requests_the_given_identifier(
+    client_type: str, identifier: str, case: IdentifierCase, clients: BothClients, httpx_mock: HTTPXMock
+) -> None:
+    httpx_mock.add_response(method="GET", text=FILE_CONTENT_01)
+    method = getattr(getattr(clients, client_type).object_store, case.method)
+
+    if client_type == "standard":
+        await method(**{case.argument: identifier})
+    else:
+        method(**{case.argument: identifier})
+
+    (request,) = httpx_mock.get_requests()
+    assert request.url.path == f"{case.path}/{identifier}"
+    assert not request.url.query
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_object_store_get_without_identifier_raises_http_error(
+    client_type: str, clients: BothClients, httpx_mock: HTTPXMock
+) -> None:
+    """An artifact that Infrahub has not generated yet has no storage ID."""
+    httpx_mock.add_response(method="GET", status_code=404)
+
+    with pytest.raises(httpx.HTTPStatusError, match="404 Not Found"):
+        if client_type == "standard":
+            await clients.standard.object_store.get(identifier=None)  # type: ignore[arg-type]
+        else:
+            clients.sync.object_store.get(identifier=None)  # type: ignore[arg-type]
