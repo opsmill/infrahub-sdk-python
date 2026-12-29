@@ -231,8 +231,10 @@ async def get_relationship_info(
         info.format = RelationshipDataFormat.MANY_OBJ_DICT_LIST
 
     elif rel_schema.cardinality == RelationshipCardinality.MANY and isinstance(value, dict) and "data" not in value:
-        info.reason_relationship_not_valid = "Invalid structure for a relationship of cardinality many,"
-        " either provide a dict with data as a list or a list of objects"
+        info.reason_relationship_not_valid = (
+            "Invalid structure for a relationship of cardinality many,"
+            " either provide a dict with data as a list or a list of objects"
+        )
 
     elif rel_schema.cardinality == RelationshipCardinality.MANY and isinstance(value, list):
         if validate_list_of_data_dicts(value):
@@ -240,8 +242,10 @@ async def get_relationship_info(
         elif validate_list_of_hfids(value):
             info.format = RelationshipDataFormat.MANY_REF
         else:
-            info.reason_relationship_not_valid = "Invalid structure for a relationship of cardinality many,"
-            " either provide a list of dict with data or a list of hfids"
+            info.reason_relationship_not_valid = (
+                "Invalid structure for a relationship of cardinality many,"
+                " either provide a list of dict with data or a list of hfids"
+            )
 
     return info
 
