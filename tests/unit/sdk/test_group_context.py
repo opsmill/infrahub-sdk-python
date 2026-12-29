@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import inspect
 import json
 import pickle  # noqa: S403 - round-tripping our own exception, no untrusted data involved
@@ -24,6 +25,7 @@ from infrahub_sdk.exceptions import (
     URLNotFoundError,
     graphql_error_from_response,
 )
+from infrahub_sdk.node import InfrahubNode, InfrahubNodeSync
 from infrahub_sdk.query_groups import (
     InfrahubGroupContext,
     InfrahubGroupContextBase,
@@ -405,6 +407,51 @@ async def test_cascade_deleted_member_is_dropped_without_a_failure(
     requests = httpx_mock.get_requests()
     assert len(requests) == 3
     assert TAG_ID not in requests[-1].read().decode()
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_a_file_node_with_an_unchanged_file_stays_in_the_group(
+    clients: BothClients,
+    client_type: str,
+    schema_query_05_data: dict,
+    file_object_schema: NodeSchemaAPI,
+    httpx_mock: HTTPXMock,
+) -> None:
+    """A run that finds the file unchanged used the node, so the cleanup must not delete it."""
+    httpx_mock.add_response(
+        method="POST", url="http://mock/graphql/main", json=_group_query_response(member_ids=[TAG_ID])
+    )
+    httpx_mock.add_response(
+        method="POST",
+        url="http://mock/graphql/main",
+        match_headers={"X-Infrahub-Tracker": "mutation-builtintag-delete"},
+        json={"data": {"BuiltinTagDelete": {"ok": True}}},
+        is_optional=True,
+    )
+    httpx_mock.add_response(
+        method="POST",
+        url="http://mock/graphql/main",
+        match_headers={"X-Infrahub-Tracker": "mutation-corestandardgroup-upsert"},
+        json=UPSERT_RESPONSE,
+    )
+    content = b"unchanged content"
+    data = {"id": TAG_ID, "checksum": {"value": hashlib.sha1(content, usedforsecurity=False).hexdigest()}}
+
+    if client_type == "standard":
+        clients.standard.schema.set_cache(schema=schema_query_05_data, branch="main")
+        async with clients.standard.start_tracking(identifier=IDENTIFIER, delete_unused_nodes=True) as client:
+            node = InfrahubNode(client=client, schema=file_object_schema, data=data)
+            result = await node.upload_if_changed(source=content, name="contract.txt")
+    else:
+        clients.sync.schema.set_cache(schema=schema_query_05_data, branch="main")
+        with clients.sync.start_tracking(identifier=IDENTIFIER, delete_unused_nodes=True) as client_sync:
+            node_sync = InfrahubNodeSync(client=client_sync, schema=file_object_schema, data=data)
+            result = node_sync.upload_if_changed(source=content, name="contract.txt")
+
+    assert result.was_uploaded is False
+    trackers = [request.headers["X-Infrahub-Tracker"] for request in httpx_mock.get_requests()]
+    assert trackers == ["query-corestandardgroup-page1", "mutation-corestandardgroup-upsert"]
+    assert TAG_ID in httpx_mock.get_requests()[-1].read().decode()
 
 
 @pytest.mark.parametrize("client_type", client_types)

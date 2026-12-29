@@ -1,11 +1,13 @@
 import hashlib
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 
 import anyio
 import pytest
 from pytest_httpx import HTTPXMock
 
+from infrahub_sdk.constants import InfrahubClientMode
 from infrahub_sdk.exceptions import FeatureNotSupportedError
 from infrahub_sdk.node import InfrahubNode, InfrahubNodeSync, UploadResult
 from infrahub_sdk.schema import NodeSchemaAPI
@@ -408,6 +410,31 @@ class TestMatchesLocalChecksum:
                 node.matches_local_checksum(b"anything")
 
 
+@dataclass
+class TrackingCase:
+    name: str
+    mode: InfrahubClientMode
+    update_group_context: bool
+    expected_node_ids: list[str]
+
+
+TRACKING_CASES = [
+    TrackingCase(
+        name="tracking-session",
+        mode=InfrahubClientMode.TRACKING,
+        update_group_context=False,
+        expected_node_ids=["already-on-server"],
+    ),
+    TrackingCase(
+        name="client-that-updates-the-group-context",
+        mode=InfrahubClientMode.DEFAULT,
+        update_group_context=True,
+        expected_node_ids=["already-on-server"],
+    ),
+    TrackingCase(name="no-tracking", mode=InfrahubClientMode.DEFAULT, update_group_context=False, expected_node_ids=[]),
+]
+
+
 @pytest.mark.parametrize("client_type", client_types)
 class TestUploadIfChanged:
     async def test_skips_when_checksum_matches(
@@ -438,6 +465,35 @@ class TestUploadIfChanged:
         assert result.was_uploaded is False
         assert result.checksum == digest
         # No HTTP request should have been issued.
+        assert httpx_mock.get_requests() == []
+
+    @pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in TRACKING_CASES])
+    async def test_tracks_an_unchanged_node_like_a_saved_one(
+        self,
+        client_type: str,
+        clients: BothClients,
+        file_object_schema: NodeSchemaAPI,
+        httpx_mock: HTTPXMock,
+        case: TrackingCase,
+    ) -> None:
+        payload = b"unchanged content"
+        data = {
+            "id": "already-on-server",
+            "checksum": {"value": hashlib.sha1(payload, usedforsecurity=False).hexdigest()},
+        }
+        client = getattr(clients, client_type)
+        client.mode = case.mode
+        client.update_group_context = case.update_group_context
+
+        if client_type == "standard":
+            node = InfrahubNode(client=client, schema=file_object_schema, data=data)
+            result = await node.upload_if_changed(source=payload, name="f.bin")
+        else:
+            node_sync = InfrahubNodeSync(client=client, schema=file_object_schema, data=data)
+            result = node_sync.upload_if_changed(source=payload, name="f.bin")
+
+        assert result.was_uploaded is False
+        assert client.group_context.related_node_ids == case.expected_node_ids
         assert httpx_mock.get_requests() == []
 
     async def test_uploads_when_checksum_differs(
