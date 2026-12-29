@@ -1523,7 +1523,13 @@ class InfrahubClient(BaseClient):
             related_nodes = []
             batch_process = await self.create_batch()
             count = await self.count(
-                kind=schema.kind, branch=branch, partial_match=partial_match, priority=priority, **filters
+                kind=schema.kind,
+                at=at,
+                branch=branch,
+                timeout=timeout,
+                partial_match=partial_match,
+                priority=priority,
+                **filters,
             )
             total_pages = (count + pagination_size - 1) // pagination_size
 
@@ -3565,7 +3571,13 @@ class InfrahubClientSync(BaseClient):
             batch_process = self.create_batch()
 
             count = self.count(
-                kind=schema.kind, branch=branch, partial_match=partial_match, priority=priority, **filters
+                kind=schema.kind,
+                at=at,
+                branch=branch,
+                timeout=timeout,
+                partial_match=partial_match,
+                priority=priority,
+                **filters,
             )
             total_pages = (count + pagination_size - 1) // pagination_size
 
