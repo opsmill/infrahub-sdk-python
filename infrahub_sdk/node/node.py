@@ -1415,6 +1415,7 @@ class InfrahubNode(InfrahubNodeBase):
         # Either no server state, or checksum mismatched — stage + save.
         if isinstance(source, Path):
             self.upload_from_path(path=source)
+            self._file_name = resolved_name
         else:
             self.upload_from_bytes(content=source, name=resolved_name)
 
@@ -2777,6 +2778,7 @@ class InfrahubNodeSync(InfrahubNodeBase):
         # Either no server state, or checksum mismatched — stage + save.
         if isinstance(source, Path):
             self.upload_from_path(path=source)
+            self._file_name = resolved_name
         else:
             self.upload_from_bytes(content=source, name=resolved_name)
 
