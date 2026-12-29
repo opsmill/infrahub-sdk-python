@@ -60,7 +60,7 @@ RESULT_CASES = [
     ResultCase(name="section-in-brackets", text="[defaults]\ntimeout = 30"),
     ResultCase(name="path-in-brackets", text="path [/etc/hosts]"),
     ResultCase(name="long-line", text="servers = " + ",".join(str(number) for number in range(200))),
-    ResultCase(name="ipv6-address-with-emoji-code", text="address 2001:db8:a:1::1/64"),
+    ResultCase(name="ipv6-address-with-emoji-code", text="address 2001:a:b::1/64"),
     ResultCase(name="tab", text="interface eth0\n\tmtu 9000"),
     ResultCase(name="escape-sequence", text="\x1b[1mbanner\x1b[0m"),
 ]
