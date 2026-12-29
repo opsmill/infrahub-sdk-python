@@ -242,10 +242,19 @@ def print_tracking_group_failures(console: Console, failures: dict[str, str]) ->
 
 
 def parse_cli_vars(variables: list[str] | None) -> dict[str, str]:
-    if not variables:
-        return {}
+    """Parse key=value arguments. The value is everything after the first ``=`` and stays a string.
 
-    return {var.split("=")[0]: var.split("=")[1] for var in variables if "=" in var}
+    Raises:
+        typer.BadParameter: If an argument is not in key=value format.
+
+    """
+    result: dict[str, str] = {}
+    for variable in variables or []:
+        key, separator, value = variable.partition("=")
+        if not separator or not key.strip():
+            raise typer.BadParameter(f"Invalid format '{variable}'. Expected key=value.")
+        result[key] = value
+    return result
 
 
 def find_graphql_query(name: str, directory: str | Path = ".") -> str:
