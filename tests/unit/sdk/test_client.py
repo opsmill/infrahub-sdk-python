@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import httpx
 import pytest
 
 from infrahub_sdk import Config, InfrahubClient, InfrahubClientSync
@@ -18,6 +19,7 @@ from infrahub_sdk.exceptions import (
 )
 from infrahub_sdk.node import InfrahubNode, InfrahubNodeSync
 from infrahub_sdk.repository import GitRepoManager
+from infrahub_sdk.timestamp import Timestamp
 from tests.helpers.fixtures import read_fixture
 from tests.helpers.utils import change_directory
 
@@ -348,6 +350,56 @@ async def test_method_all_batching(
         assert clients.sync.store.count() == 30
 
     assert len(locations) == 30
+
+
+@pytest.mark.parametrize("method", ["all", "filters"])
+@pytest.mark.parametrize(("client_type", "use_parallel"), batch_client_types)
+async def test_query_at_returns_the_nodes_deleted_since(
+    httpx_mock: HTTPXMock,
+    clients: BothClients,
+    mock_schema_query_01: HTTPXMock,
+    client_type: str,
+    use_parallel: bool,
+    method: str,
+) -> None:
+    names_at = ["tag-1", "tag-2", "tag-3", "tag-4", "tag-5"]
+    names_now = names_at[:1]
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        names = names_at if "at" in request.url.params else names_now
+        variables = json.loads(request.content).get("variables") or {"offset": 0, "limit": 0}
+        page = names[variables["offset"] : variables["offset"] + variables["limit"]]
+        edges = [{"node": {"id": name, "__typename": "BuiltinTag", "name": {"value": name}}} for name in page]
+        return httpx.Response(200, json={"data": {"BuiltinTag": {"count": len(names), "edges": edges}}})
+
+    httpx_mock.add_callback(respond, method="POST", is_reusable=True)
+    at = Timestamp("2026-01-01T00:00:00Z")
+
+    if client_type == "standard":
+        nodes = await getattr(clients.standard, method)(kind="BuiltinTag", at=at, parallel=use_parallel)
+    else:
+        nodes = getattr(clients.sync, method)(kind="BuiltinTag", at=at, parallel=use_parallel)
+
+    assert sorted(node.name.value for node in nodes) == names_at
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_method_all_batching_uses_the_timeout_for_every_request(
+    httpx_mock: HTTPXMock, clients: BothClients, mock_schema_query_01: HTTPXMock, client_type: str
+) -> None:
+    httpx_mock.add_response(method="POST", json={"data": {"BuiltinTag": {"count": 1, "edges": []}}}, is_reusable=True)
+
+    if client_type == "standard":
+        await clients.standard.all(kind="BuiltinTag", parallel=True, timeout=123)
+    else:
+        clients.sync.all(kind="BuiltinTag", parallel=True, timeout=123)
+
+    timeouts = {
+        json.loads(request.content)["operationName"]: request.extensions["timeout"]["read"]
+        for request in httpx_mock.get_requests()
+        if request.method == "POST"
+    }
+    assert timeouts == {"Count_BuiltinTag": 123, "All_BuiltinTag": 123}
 
 
 @pytest.mark.parametrize("client_type", client_types)
