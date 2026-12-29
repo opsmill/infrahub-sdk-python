@@ -82,6 +82,9 @@ class ConfiguredSettings:
         """
         try:
             self.load(config_file=config_file, config_data=config_data)
+        except tomllib.TOMLDecodeError as exc:
+            print(f"Configuration file {config_file} is not valid TOML: {exc}")
+            raise typer.Abort from None
         except ValidationError as exc:
             print(f"Configuration not valid, found {len(exc.errors())} error(s)")
             for error in exc.errors():

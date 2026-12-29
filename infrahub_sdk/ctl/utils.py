@@ -8,6 +8,7 @@ from functools import wraps
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn, TypeVar
 
+import click
 import typer
 from httpx import HTTPError
 from rich.console import Console
@@ -69,6 +70,10 @@ def handle_exception(exc: Exception, console: Console, exit_code: int) -> NoRetu
     brackets (a branch name, an identifier) and rich would read those as a style tag and delete them.
     """
     if isinstance(exc, typer.Exit):
+        raise exc
+    # Usage errors raised inside a command (for example an unknown --state value) are
+    # reported by Click itself, without a traceback.
+    if isinstance(exc, click.ClickException):
         raise exc
     if isinstance(exc, ApiError) and code_names_the_failure(exc.code):
         if exc.errors:
