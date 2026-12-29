@@ -55,7 +55,8 @@ async def get_command(
       infrahubctl object get InfraDevice --output yaml > backup.yml
 
     Exit codes: 0 = results found, 1 = error (including not found in detail
-    mode), 80 = list query succeeded but returned zero objects.
+    mode), 2 = wrong option or argument, 80 = list query succeeded but
+    returned zero objects.
     """
     client = initialize_client(branch=branch)
     schema = await client.schema.get(kind=kind, branch=branch)

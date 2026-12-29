@@ -16,6 +16,7 @@ import ujson
 from rich.console import Console
 from rich.layout import Layout
 from rich.logging import RichHandler
+from rich.markup import escape
 from rich.panel import Panel
 from rich.pretty import Pretty
 from rich.table import Table
@@ -180,10 +181,12 @@ async def run(
     try:
         module = importlib.import_module(module_name)
     except ModuleNotFoundError as exc:
-        raise typer.Abort(f"Unable to Load the Python script at {script}") from exc
+        console.print(f"[red]Unable to Load the Python script at {escape(str(script))}: {escape(str(exc))}")
+        raise typer.Exit(1) from exc
 
     if not hasattr(module, method):
-        raise typer.Abort(f"Unable to Load the method {method} in the Python script at {script}")
+        console.print(f"[red]Unable to Load the method {escape(method)} in the Python script at {escape(str(script))}")
+        raise typer.Exit(1)
 
     client = initialize_client(
         branch=branch,

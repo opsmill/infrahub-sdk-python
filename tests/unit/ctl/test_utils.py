@@ -394,12 +394,7 @@ def test_catch_exception_sync_passes_through_typer_exit() -> None:
     assert "Error: 1" not in stdout
 
 
-def test_catch_exception_renders_typer_abort_as_an_unhandled_error() -> None:
-    """Why a command that has already printed its failure must exit rather than abort.
-
-    `Abort` is an ordinary exception, and this handler has no branch for it, so it reaches the tail
-    that dumps a traceback - after the command has already rendered the real message.
-    """
+def test_catch_exception_adds_no_traceback_when_a_command_aborts_after_its_message() -> None:
     console = Console()
     app = typer.Typer()
 
@@ -414,7 +409,7 @@ def test_catch_exception_renders_typer_abort_as_an_unhandled_error() -> None:
 
     assert result.exit_code == 1
     assert "human-readable failure message" in stdout
-    assert "Traceback" in stdout, "the tail branch dumps one, which is what `typer.Exit` avoids"
+    assert "Traceback" not in stdout
 
 
 def test_display_object_validate_format_error_keeps_brackets() -> None:

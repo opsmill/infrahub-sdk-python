@@ -68,7 +68,8 @@ def handle_exception(exc: Exception, console: Console, exit_code: int) -> NoRetu
     Every message reaching the console is escaped: a server's own words routinely contain
     brackets (a branch name, an identifier) and rich would read those as a style tag and delete them.
     """
-    if isinstance(exc, typer.Exit):
+    # Typer renders these itself: a stopped command, a refused prompt, a wrong option or argument.
+    if isinstance(exc, (typer.Exit, typer.Abort, typer.BadParameter)):
         raise exc
     if isinstance(exc, ApiError) and code_names_the_failure(exc.code):
         if exc.errors:
