@@ -165,3 +165,67 @@ def test_read_multiple_files_with_a_list_in_the_first_document(tmp_path: Path) -
     yaml_files = YamlFile.load_file_from_disk(path=location)
 
     assert [(yaml_file.document_position, yaml_file.valid) for yaml_file in yaml_files] == [(1, False), (2, True)]
+
+
+@dataclass
+class DocumentsCase:
+    name: str
+    text: str
+    documents: list[tuple[int | None, bool]]
+    """Position and validity of each document."""
+
+
+DOCUMENTS_CASES = [
+    DocumentsCase(
+        name="two-documents-without-leading-separator",
+        text="kind: Object\n---\nkind: Menu\n",
+        documents=[(1, True), (2, True)],
+    ),
+    DocumentsCase(
+        name="two-documents-with-leading-separator",
+        text="---\nkind: Object\n---\nkind: Menu\n",
+        documents=[(1, True), (2, True)],
+    ),
+    DocumentsCase(
+        name="syntax-error-in-the-second-document",
+        text="kind: Object\n---\nkind: [\n",
+        documents=[(1, True), (2, False)],
+    ),
+    DocumentsCase(
+        name="impossible-date-in-the-second-document",
+        text="kind: Object\n---\nday: 2024-13-45\n",
+        documents=[(1, True), (2, False)],
+    ),
+    DocumentsCase(
+        name="empty-second-document",
+        text="---\nkind: Object\n---\n",
+        documents=[(1, True), (2, False)],
+    ),
+    DocumentsCase(name="one-document-without-separator", text="kind: Object\n", documents=[(None, True)]),
+    DocumentsCase(name="one-document-with-leading-separator", text="---\nkind: Object\n", documents=[(None, True)]),
+    DocumentsCase(
+        name="separator-text-in-a-block-scalar",
+        text="---\nbanner: |\n  ---\n  Welcome\n  ---\n",
+        documents=[(None, True)],
+    ),
+    DocumentsCase(
+        name="separator-text-in-comments",
+        text="# --- header ---\nkind: Object\n",
+        documents=[(None, True)],
+    ),
+    DocumentsCase(name="json", text='{"kind": "Object"}\n', documents=[(None, True)]),
+    DocumentsCase(name="json-with-text-after-the-document", text='{"kind": "Object"}}\n', documents=[(None, False)]),
+    DocumentsCase(name="empty-file", text="", documents=[(None, False)]),
+    DocumentsCase(name="only-a-separator", text="---\n", documents=[(None, False)]),
+]
+
+
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in DOCUMENTS_CASES])
+def test_load_file_from_disk_documents(case: DocumentsCase, tmp_path: Path) -> None:
+    location = tmp_path / "file.yml"
+    location.write_text(case.text, encoding="utf-8")
+
+    yaml_files = YamlFile.load_file_from_disk(path=location)
+
+    assert [(yaml_file.document_position, yaml_file.valid) for yaml_file in yaml_files] == case.documents
+    assert {yaml_file.multiple_documents for yaml_file in yaml_files} == {len(case.documents) > 1}
