@@ -67,10 +67,10 @@ class UploadResult:
     value).
 
     The comparison used by ``upload_if_changed`` reads the node's
-    ``checksum`` attribute, which was populated when the node was
-    fetched via ``client.get(...)``. A server-side change to the file
-    between the fetch and the call will not be detected unless the
-    caller re-fetches the node first.
+    ``checksum`` attribute, which is populated when the node is
+    fetched via ``client.get(...)`` and updated when the node uploads a
+    file. A server-side change to the file between that moment and the
+    call will not be detected unless the caller re-fetches the node first.
     """
 
     was_uploaded: bool
@@ -543,6 +543,18 @@ class InfrahubNodeBase:
         """Clear any pending file content."""
         self._file_content = None
         self._file_name = None
+
+    def _generate_mutation_result_fields(self) -> dict[str, Any]:
+        """Return the fields of the saved node to request, with its new checksum when a file is uploaded."""
+        fields: dict[str, Any] = {"id": None}
+        if self._file_object_support and self._file_content is not None:
+            fields["checksum"] = {"value": None}
+        return fields
+
+    def _store_uploaded_checksum(self, object_response: dict[str, Any]) -> None:
+        """Store the checksum that Infrahub returned for an uploaded file."""
+        if self._file_object_support and "checksum" in object_response and "checksum" in self._attribute_data:
+            self._attribute_data["checksum"]._load_value(object_response["checksum"]["value"])
 
     async def _get_file_for_upload(self) -> PreparedFile:
         """Get the file content as a file-like object for upload (async version)."""
@@ -1254,9 +1266,10 @@ class InfrahubNode(InfrahubNodeBase):
                   ``dest`` (which must be provided) and compare against the
                   node's ``checksum`` attribute. If they match, return ``0``
                   without hitting the network. The ``checksum`` is the value
-                  loaded when this node was fetched — a later server-side
-                  change to the file will not be detected unless the caller
-                  re-fetches the node first.
+                  loaded when this node was fetched, or updated when it last
+                  uploaded a file — a later server-side change to the file
+                  will not be detected unless the caller re-fetches the node
+                  first.
 
         Returns:
             If ``dest`` is None: The file content as bytes.
@@ -1309,10 +1322,10 @@ class InfrahubNode(InfrahubNodeBase):
         centralised in the SDK.
 
         The comparison is against the ``checksum`` attribute as loaded
-        when this node was retrieved from the server. If the server's
-        file has been replaced since the node was fetched, this method
-        will not see that change — re-fetch the node to refresh the
-        checksum before comparing.
+        when this node was retrieved from the server, or as updated when
+        this node last uploaded a file. If the server's file has been
+        replaced since then, this method will not see that change —
+        re-fetch the node to refresh the checksum before comparing.
 
         Args:
             source: Local content to hash and compare. Accepts the same
@@ -1875,7 +1888,7 @@ class InfrahubNode(InfrahubNodeBase):
         await self._client.execute_graphql(query=query, branch_name=self._branch, tracker=tracker)
 
     def _generate_mutation_query(self) -> dict[str, Any]:
-        query_result: dict[str, Any] = {"ok": None, "object": {"id": None}}
+        query_result: dict[str, Any] = {"ok": None, "object": self._generate_mutation_result_fields()}
 
         for attr_name in self._attributes:
             attr: Attribute = getattr(self, attr_name)
@@ -1900,6 +1913,7 @@ class InfrahubNode(InfrahubNodeBase):
         object_response: dict[str, Any] = response[mutation_name]["object"]
         self.id = object_response["id"]
         self._existing = True
+        self._store_uploaded_checksum(object_response)
 
         for attr_name in self._attributes:
             attr = getattr(self, attr_name)
@@ -2614,9 +2628,10 @@ class InfrahubNodeSync(InfrahubNodeBase):
                   ``dest`` (which must be provided) and compare against the
                   node's ``checksum`` attribute. If they match, return ``0``
                   without hitting the network. The ``checksum`` is the value
-                  loaded when this node was fetched — a later server-side
-                  change to the file will not be detected unless the caller
-                  re-fetches the node first.
+                  loaded when this node was fetched, or updated when it last
+                  uploaded a file — a later server-side change to the file
+                  will not be detected unless the caller re-fetches the node
+                  first.
 
         Returns:
             If ``dest`` is None: The file content as bytes.
@@ -2669,10 +2684,10 @@ class InfrahubNodeSync(InfrahubNodeBase):
         centralised in the SDK.
 
         The comparison is against the ``checksum`` attribute as loaded
-        when this node was retrieved from the server. If the server's
-        file has been replaced since the node was fetched, this method
-        will not see that change — re-fetch the node to refresh the
-        checksum before comparing.
+        when this node was retrieved from the server, or as updated when
+        this node last uploaded a file. If the server's file has been
+        replaced since then, this method will not see that change —
+        re-fetch the node to refresh the checksum before comparing.
 
         Args:
             source: Local content to hash and compare. Accepts the same
@@ -3230,7 +3245,7 @@ class InfrahubNodeSync(InfrahubNodeBase):
         self._client.execute_graphql(query=query, branch_name=self._branch, tracker=tracker)
 
     def _generate_mutation_query(self) -> dict[str, Any]:
-        query_result: dict[str, Any] = {"ok": None, "object": {"id": None}}
+        query_result: dict[str, Any] = {"ok": None, "object": self._generate_mutation_result_fields()}
 
         for attr_name in self._attributes:
             attr: Attribute = getattr(self, attr_name)
@@ -3255,6 +3270,7 @@ class InfrahubNodeSync(InfrahubNodeBase):
         object_response: dict[str, Any] = response[mutation_name]["object"]
         self.id = object_response["id"]
         self._existing = True
+        self._store_uploaded_checksum(object_response)
 
         for attr_name in self._attributes:
             attr = getattr(self, attr_name)
