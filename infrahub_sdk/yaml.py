@@ -93,6 +93,7 @@ class YamlFile(LocalFile):
     @classmethod
     def load_file_from_disk(cls, path: Path) -> list[Self]:
         yaml_files: list[Self] = []
+        document_count = 0
 
         try:
             file_content = read_file(path)
@@ -100,28 +101,24 @@ class YamlFile(LocalFile):
             return [cls(location=path, error_message=exc.message, valid=False)]
 
         try:
-            has_multiple_document = bool(file_content.count("---") > 1)
-
-            if has_multiple_document:
-                yaml_files.extend(
-                    cls.init(location=path, multiple_documents=has_multiple_document, content=content)
-                    for content in yaml.safe_load_all(file_content)
-                )
-
-            else:
-                yaml_files.append(
-                    cls.init(
-                        location=path, multiple_documents=has_multiple_document, content=yaml.safe_load(file_content)
-                    )
-                )
-
+            loader = yaml.SafeLoader(file_content)
+            while loader.check_data():
+                document_count += 1
+                yaml_files.append(cls.init(location=path, multiple_documents=False, content=loader.get_data()))
         except (yaml.YAMLError, ValueError):
             # PyYAML raises a plain ValueError for a value that it cannot convert, such as an impossible date.
-            yaml_files.append(cls._file_is_invalid(path, has_multiple_document))
+            if document_count == 1:
+                # Text after the only document makes the whole file invalid.
+                yaml_files.clear()
+            yaml_files.append(cls._file_is_invalid(path, has_multiple_document=False))
 
-        if has_multiple_document:
-            for idx, file in enumerate(yaml_files):
-                file.document_position = idx + 1
+        if not yaml_files:
+            yaml_files.append(cls._file_is_empty(path, has_multiple_document=False))
+
+        if len(yaml_files) > 1:
+            for position, yaml_file in enumerate(yaml_files, start=1):
+                yaml_file.multiple_documents = True
+                yaml_file.document_position = position
 
         return yaml_files
 

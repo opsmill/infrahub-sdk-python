@@ -551,10 +551,7 @@ def schema_format(
     )
     schema_files = SchemaFile.load_from_disk(paths=schemas)
 
-    # A genuine multi-document file yields several SchemaFile entries for the
-    # same location. The per-file ``multiple_documents`` flag is unreliable
-    # (it is set from a naive `---` substring count that also matches `---`
-    # inside comments), so group by location and count real documents instead.
+    # A multi-document file yields several SchemaFile entries for the same location.
     entries_by_location: dict[Path, list[SchemaFile]] = {}
     for schema_file in schema_files:
         entries_by_location.setdefault(schema_file.location, []).append(schema_file)
