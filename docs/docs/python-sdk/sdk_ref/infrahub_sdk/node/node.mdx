@@ -1313,7 +1313,8 @@ new values.
 **Raises:**
 
 - `ValueError`: If a key does not match any attribute or relationship of the
-schema. The node is left unmodified in that case.
+schema, or if the value of a cardinality-many relationship is not a list
+or holds a peer without an ID or HFID. The node is left unmodified in that case.
 - `FeatureNotSupportedError`: If a cardinality-many relationship takes its peers as
 fields instead of references. The node is left unmodified in that case.
 

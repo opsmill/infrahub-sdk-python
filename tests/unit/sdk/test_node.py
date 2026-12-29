@@ -2297,6 +2297,46 @@ async def test_update_from_dict_clear_relationships(
 
 
 @pytest.mark.parametrize("client_type", client_types)
+@pytest.mark.parametrize("cleared", [[], None])
+async def test_update_from_dict_clear_many_relationship_is_sent_in_partial_update(
+    client: InfrahubClient,
+    location_schema: NodeSchemaAPI,
+    location_data01: dict[str, Any],
+    cleared: list | None,
+    client_type: str,
+) -> None:
+    if client_type == "standard":
+        location = InfrahubNode(client=client, schema=location_schema, data=location_data01)
+    else:
+        location = InfrahubNodeSync(client=client, schema=location_schema, data=location_data01)
+
+    location.update_from_dict(data={"tags": cleared})
+
+    assert location._generate_input_data(exclude_unmodified=True)["data"] == {
+        "data": {"id": "llllllll-llll-llll-llll-llllllllllll", "tags": []},
+    }
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_remove_last_peer_is_sent_in_partial_update(
+    client: InfrahubClient,
+    location_schema: NodeSchemaAPI,
+    location_data01: dict[str, Any],
+    client_type: str,
+) -> None:
+    if client_type == "standard":
+        location = InfrahubNode(client=client, schema=location_schema, data=location_data01)
+    else:
+        location = InfrahubNodeSync(client=client, schema=location_schema, data=location_data01)
+
+    location.tags.remove("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")
+
+    assert location._generate_input_data(exclude_unmodified=True)["data"] == {
+        "data": {"id": "llllllll-llll-llll-llll-llllllllllll", "tags": []},
+    }
+
+
+@pytest.mark.parametrize("client_type", client_types)
 async def test_update_from_dict_unknown_field_raises(
     client: InfrahubClient,
     location_schema: NodeSchemaAPI,
@@ -2313,6 +2353,50 @@ async def test_update_from_dict_unknown_field_raises(
 
     # The node must be left untouched when validation fails
     assert location.name.value == "DFW"
+
+
+@pytest.mark.parametrize("client_type", client_types)
+@pytest.mark.parametrize(
+    "tags", ["gggggggg-gggg-gggg-gggg-gggggggggggg", {"id": "gggggggg-gggg-gggg-gggg-gggggggggggg"}]
+)
+async def test_update_from_dict_many_relationship_requires_list(
+    client: InfrahubClient,
+    location_schema: NodeSchemaAPI,
+    location_data01: dict[str, Any],
+    tags: str | dict[str, str],
+    client_type: str,
+) -> None:
+    if client_type == "standard":
+        location = InfrahubNode(client=client, schema=location_schema, data=location_data01)
+    else:
+        location = InfrahubNodeSync(client=client, schema=location_schema, data=location_data01)
+
+    with pytest.raises(ValueError, match="Relationship 'tags' expects a list of nodes"):
+        location.update_from_dict(data={"name": "JFK1", "tags": tags})
+
+    assert location.name.value == "DFW"
+    assert location.tags.peer_ids == ["bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"]
+
+
+@pytest.mark.parametrize("client_type", client_types)
+@pytest.mark.parametrize("peer", [None, {}, {"id": None}, []])
+async def test_update_from_dict_many_relationship_requires_identified_peers(
+    client: InfrahubClient,
+    location_schema: NodeSchemaAPI,
+    location_data01: dict[str, Any],
+    peer: dict[str, None] | list | None,
+    client_type: str,
+) -> None:
+    if client_type == "standard":
+        location = InfrahubNode(client=client, schema=location_schema, data=location_data01)
+    else:
+        location = InfrahubNodeSync(client=client, schema=location_schema, data=location_data01)
+
+    with pytest.raises(ValueError, match="Relationship 'tags' received a peer without an ID or HFID"):
+        location.update_from_dict(data={"name": "JFK1", "tags": ["gggggggg-gggg-gggg-gggg-gggggggggggg", peer]})
+
+    assert location.name.value == "DFW"
+    assert location.tags.peer_ids == ["bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"]
 
 
 @pytest.mark.parametrize("client_type", client_types)

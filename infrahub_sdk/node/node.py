@@ -419,7 +419,8 @@ class InfrahubNodeBase:
 
         Raises:
             ValueError: If a key does not match any attribute or relationship of the
-                schema. The node is left unmodified in that case.
+                schema, or if the value of a cardinality-many relationship is not a list
+                or holds a peer without an ID or HFID. The node is left unmodified in that case.
             FeatureNotSupportedError: If a cardinality-many relationship takes its peers as
                 fields instead of references. The node is left unmodified in that case.
 
@@ -438,6 +439,12 @@ class InfrahubNodeBase:
         ]
         for name in many_names:
             self._get_relationship_many(name)._raise_if_peers_are_inline_input()
+            if data[name] is not None and not isinstance(data[name], list):
+                raise ValueError(
+                    f"Relationship '{name}' expects a list of nodes (cardinality many), "
+                    f"but received a single {type(data[name]).__name__}. Wrap the value in a list."
+                )
+            self._raise_if_peers_are_not_identified(name=name, peers=data[name] or [])
 
         for name, value in data.items():
             if name in self._attributes:
@@ -459,6 +466,16 @@ class InfrahubNodeBase:
         new_attribute._bind(node=self, present=True)
         new_attribute.value_has_been_mutated = True
         self._attribute_data[name] = new_attribute
+
+    def _raise_if_peers_are_not_identified(self, name: str, peers: list[Any]) -> None:
+        # add() skips a peer without an ID or HFID, which would turn a list of invalid peers into a clear.
+        for peer in peers:
+            staged = copy(self._get_relationship_many(name))
+            staged.peers = []
+            staged.initialized = True
+            staged.add(peer)
+            if not staged.peers:
+                raise ValueError(f"Relationship '{name}' received a peer without an ID or HFID: {peer!r}")
 
     def _replace_relationship_peers(self, name: str, peers: Iterable[Any] | None) -> None:
         manager = self._get_relationship_many(name)
@@ -787,6 +804,9 @@ class InfrahubNodeBase:
 
         for item in original_data:
             if item in data:
+                if data[item] == [] and isinstance(getattr(self, item, None), RelationshipManagerBase):
+                    # Only a modified relationship is still in the data here, so the empty list is an explicit clear.
+                    continue
                 if data[item] == original_data[item]:
                     if (
                         attr := getattr(self, item, None)
