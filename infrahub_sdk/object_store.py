@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+from urllib.parse import quote, urlencode
 
 import httpx
 
@@ -40,7 +41,7 @@ class ObjectStore(ObjectStoreBase):
         self.client = client
 
     async def get(self, identifier: str, tracker: str | None = None) -> str:
-        url = f"{self.client.address}/api/storage/object/{identifier}"
+        url = f"{self.client.address}/api/storage/object/{quote(str(identifier), safe='')}"
         headers = self.client._request_headers(tracker=tracker)
 
         try:
@@ -100,18 +101,18 @@ class ObjectStore(ObjectStoreBase):
 
     async def get_file_by_storage_id(self, storage_id: str, tracker: str | None = None) -> str:
         """Retrieve file object content by storage_id."""
-        url = f"{self.client.address}/api/storage/files/by-storage-id/{storage_id}"
+        url = f"{self.client.address}/api/storage/files/by-storage-id/{quote(str(storage_id), safe='')}"
         return await self._get_file(url=url, identifier=storage_id, tracker=tracker)
 
     async def get_file_by_id(self, node_id: str, tracker: str | None = None) -> str:
         """Retrieve file object content by node UUID."""
-        url = f"{self.client.address}/api/storage/files/{node_id}"
+        url = f"{self.client.address}/api/storage/files/{quote(str(node_id), safe='')}"
         return await self._get_file(url=url, identifier=node_id, tracker=tracker)
 
     async def get_file_by_hfid(self, kind: str, hfid: list[str], tracker: str | None = None) -> str:
         """Retrieve file object content by Human-Friendly ID."""
-        params = "&".join(f"hfid={h}" for h in hfid)
-        url = f"{self.client.address}/api/storage/files/by-hfid/{kind}?{params}"
+        params = urlencode([("hfid", value) for value in hfid])
+        url = f"{self.client.address}/api/storage/files/by-hfid/{quote(kind, safe='')}?{params}"
         return await self._get_file(url=url, identifier=f"{kind}:{'/'.join(hfid)}", tracker=tracker)
 
 
@@ -120,7 +121,7 @@ class ObjectStoreSync(ObjectStoreBase):
         self.client = client
 
     def get(self, identifier: str, tracker: str | None = None) -> str:
-        url = f"{self.client.address}/api/storage/object/{identifier}"
+        url = f"{self.client.address}/api/storage/object/{quote(str(identifier), safe='')}"
         headers = self.client._request_headers(tracker=tracker)
 
         try:
@@ -180,16 +181,16 @@ class ObjectStoreSync(ObjectStoreBase):
 
     def get_file_by_storage_id(self, storage_id: str, tracker: str | None = None) -> str:
         """Retrieve file object content by storage_id."""
-        url = f"{self.client.address}/api/storage/files/by-storage-id/{storage_id}"
+        url = f"{self.client.address}/api/storage/files/by-storage-id/{quote(str(storage_id), safe='')}"
         return self._get_file(url=url, identifier=storage_id, tracker=tracker)
 
     def get_file_by_id(self, node_id: str, tracker: str | None = None) -> str:
         """Retrieve file object content by node UUID."""
-        url = f"{self.client.address}/api/storage/files/{node_id}"
+        url = f"{self.client.address}/api/storage/files/{quote(str(node_id), safe='')}"
         return self._get_file(url=url, identifier=node_id, tracker=tracker)
 
     def get_file_by_hfid(self, kind: str, hfid: list[str], tracker: str | None = None) -> str:
         """Retrieve file object content by Human-Friendly ID."""
-        params = "&".join(f"hfid={h}" for h in hfid)
-        url = f"{self.client.address}/api/storage/files/by-hfid/{kind}?{params}"
+        params = urlencode([("hfid", value) for value in hfid])
+        url = f"{self.client.address}/api/storage/files/by-hfid/{quote(kind, safe='')}?{params}"
         return self._get_file(url=url, identifier=f"{kind}:{'/'.join(hfid)}", tracker=tracker)
