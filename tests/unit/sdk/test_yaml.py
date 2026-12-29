@@ -98,3 +98,19 @@ def test_load_non_existing_folder() -> None:
     with pytest.raises(FileNotValidError) as exc:
         YamlFile.load_from_disk(paths=[get_fixtures_dir() / "does_not_exist"])
     assert "does not exist" in str(exc.value)
+
+
+def test_load_from_disk_reports_incorrect_encoding_and_reads_the_other_files(tmp_path: Path) -> None:
+    latin_1_file = tmp_path / "1_latin.yml"
+    latin_1_file.write_bytes("name: café".encode("latin-1"))
+    utf_8_file = tmp_path / "2_utf_8.yml"
+    utf_8_file.write_text("name: café", encoding="utf-8")
+
+    yaml_files = YamlFile.load_from_disk(paths=[tmp_path])
+
+    assert [(yaml_file.location, yaml_file.valid) for yaml_file in yaml_files] == [
+        (latin_1_file, False),
+        (utf_8_file, True),
+    ]
+    assert yaml_files[0].error_message == "Unable to read 1_latin.yml with utf-8 encoding"
+    assert yaml_files[1].content == {"name": "café"}
