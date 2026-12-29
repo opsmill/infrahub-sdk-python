@@ -13,7 +13,7 @@ from rich.console import Console
 
 from infrahub_sdk.ctl.client import initialize_client
 from infrahub_sdk.ctl.object.inline_peers import raise_if_set_names_inline_peers_by_reference
-from infrahub_sdk.ctl.object.utils import prepare_relationship_data
+from infrahub_sdk.ctl.object.utils import prepare_relationship_data, raise_if_create_sets_relationship_to_null
 from infrahub_sdk.ctl.parameters import CONFIG_PARAM
 from infrahub_sdk.ctl.parsers import parse_set_args, validate_set_fields
 from infrahub_sdk.ctl.utils import catch_exception
@@ -71,6 +71,7 @@ async def create_command(
         validate_set_fields(data, schema.attribute_names, schema.relationship_names)
         raise_if_set_names_inline_peers_by_reference(data, schema)
         data = prepare_relationship_data(data, schema)
+        raise_if_create_sets_relationship_to_null(data, schema)
 
         node = await client.create(kind=kind, data=data, branch=branch)
         await node.save(allow_upsert=True)
