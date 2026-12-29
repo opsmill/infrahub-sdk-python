@@ -82,3 +82,36 @@ def test_config_file_not_found_is_not_a_shell_completion_suggestion() -> None:
     )
 
     assert result.output.split() == ["--help"]
+
+
+@dataclass
+class UnreadableConfigFileCase:
+    name: str
+    content: bytes
+    message: str
+
+
+UNREADABLE_CONFIG_FILE_CASES = [
+    UnreadableConfigFileCase(
+        name="syntax-error",
+        content=b"server_address = http://localhost:8000\n",
+        message="Configuration file infrahubctl.toml is not valid TOML: Invalid value (at line 1, column 18)",
+    ),
+    UnreadableConfigFileCase(
+        name="not-utf-8",
+        content='api_token = "é"\n'.encode("latin-1"),
+        message="Configuration file infrahubctl.toml is not valid TOML: 'utf-8' codec can't decode byte 0xe9",
+    ),
+]
+
+
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in UNREADABLE_CONFIG_FILE_CASES])
+def test_config_file_is_not_valid_toml(case: UnreadableConfigFileCase, project_directory: Path) -> None:
+    (project_directory / config.DEFAULT_CONFIG_FILE).write_bytes(case.content)
+
+    result = runner.invoke(app, COMMAND)
+
+    assert result.exit_code == 1
+    assert case.message in remove_ansi_color(result.output)
+    # Any other exception would be printed with a traceback.
+    assert isinstance(result.exception, SystemExit)
