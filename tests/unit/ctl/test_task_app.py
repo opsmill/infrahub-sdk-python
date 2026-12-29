@@ -97,4 +97,5 @@ def test_task_list_invalid_state() -> None:
     result = runner.invoke(app=app, args=["list", "--state", "invalid"])
 
     assert result.exit_code != 0
-    assert "Unsupported state" in result.stdout
+    assert "Unsupported state" in result.output
+    assert "Traceback" not in result.output
