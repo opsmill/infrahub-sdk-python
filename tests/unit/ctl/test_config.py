@@ -68,3 +68,17 @@ def test_config_file_named_by_the_user_not_found(case: MissingConfigFileCase) ->
     assert result.exit_code == 1
     assert f"Unable to find the configuration file {case.config_file}" in remove_ansi_color(result.output)
     assert "Schema is valid" not in result.output
+
+
+def test_config_file_not_found_is_not_a_shell_completion_suggestion() -> None:
+    result = runner.invoke(
+        app,
+        env={
+            "_INFRAHUBCTL_COMPLETE": "complete_bash",
+            "COMP_WORDS": "infrahubctl validate schema --config-file prodction.toml --he",
+            "COMP_CWORD": "5",
+        },
+        prog_name="infrahubctl",
+    )
+
+    assert result.output.split() == ["--help"]
