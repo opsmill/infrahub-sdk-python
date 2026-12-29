@@ -67,10 +67,10 @@ class UploadResult:
     value).
 
     The comparison used by ``upload_if_changed`` reads the node's
-    ``checksum`` attribute, which was populated when the node was
-    fetched via ``client.get(...)``. A server-side change to the file
-    between the fetch and the call will not be detected unless the
-    caller re-fetches the node first.
+    ``checksum`` attribute, which is populated when the node is
+    fetched via ``client.get(...)`` and updated when the node uploads a
+    file. A server-side change to the file between that moment and the
+    call will not be detected unless the caller re-fetches the node first.
     """
 
     was_uploaded: bool
@@ -543,6 +543,18 @@ class InfrahubNodeBase:
         """Clear any pending file content."""
         self._file_content = None
         self._file_name = None
+
+    def _generate_mutation_result_fields(self) -> dict[str, Any]:
+        """Return the fields of the saved node to request, with its new checksum when a file is uploaded."""
+        fields: dict[str, Any] = {"id": None}
+        if self._file_object_support and self._file_content is not None:
+            fields["checksum"] = {"value": None}
+        return fields
+
+    def _store_uploaded_checksum(self, object_response: dict[str, Any]) -> None:
+        """Store the checksum that Infrahub returned for an uploaded file."""
+        if self._file_object_support and "checksum" in object_response and "checksum" in self._attribute_data:
+            self._attribute_data["checksum"]._load_value(object_response["checksum"]["value"])
 
     async def _get_file_for_upload(self) -> PreparedFile:
         """Get the file content as a file-like object for upload (async version)."""
@@ -1245,6 +1257,11 @@ class InfrahubNode(InfrahubNodeBase):
         This method is only available for nodes that inherit from CoreFileObject.
         The node must have been saved (have an id) before calling this method.
 
+        An existing file at ``dest`` is updated after the download is complete,
+        so the disk holds both files during the download. If the download fails,
+        ``dest`` is left as it was. This needs permission to create a file in the
+        directory of ``dest``; without it, the download writes to ``dest`` directly.
+
         Args:
             dest: Optional destination path. If provided, the file will be streamed
                   directly to this path (memory-efficient for large files) and the
@@ -1254,9 +1271,10 @@ class InfrahubNode(InfrahubNodeBase):
                   ``dest`` (which must be provided) and compare against the
                   node's ``checksum`` attribute. If they match, return ``0``
                   without hitting the network. The ``checksum`` is the value
-                  loaded when this node was fetched — a later server-side
-                  change to the file will not be detected unless the caller
-                  re-fetches the node first.
+                  loaded when this node was fetched, or updated when it last
+                  uploaded a file — a later server-side change to the file
+                  will not be detected unless the caller re-fetches the node
+                  first.
 
         Returns:
             If ``dest`` is None: The file content as bytes.
@@ -1309,10 +1327,10 @@ class InfrahubNode(InfrahubNodeBase):
         centralised in the SDK.
 
         The comparison is against the ``checksum`` attribute as loaded
-        when this node was retrieved from the server. If the server's
-        file has been replaced since the node was fetched, this method
-        will not see that change — re-fetch the node to refresh the
-        checksum before comparing.
+        when this node was retrieved from the server, or as updated when
+        this node last uploaded a file. If the server's file has been
+        replaced since then, this method will not see that change —
+        re-fetch the node to refresh the checksum before comparing.
 
         Args:
             source: Local content to hash and compare. Accepts the same
@@ -1357,6 +1375,9 @@ class InfrahubNode(InfrahubNodeBase):
         :meth:`save` round-trip if you need to rename without changing
         content.
 
+        A tracking client adds the node to its group whether or not the file
+        was uploaded, as it does after :meth:`save`.
+
         Args:
             source: Content to upload. ``bytes`` and ``BinaryIO`` sources
                 must supply ``name``; for a ``Path`` the filename is derived
@@ -1393,11 +1414,13 @@ class InfrahubNode(InfrahubNodeBase):
         local_digest = sha1_of_source(source)
 
         if have_server_state and local_digest == server_checksum.value:  # type: ignore[union-attr]
+            await self._add_to_group_context()
             return UploadResult(was_uploaded=False, checksum=server_checksum.value)  # type: ignore[union-attr]
 
         # Either no server state, or checksum mismatched — stage + save.
         if isinstance(source, Path):
             self.upload_from_path(path=source)
+            self._file_name = resolved_name
         else:
             self.upload_from_bytes(content=source, name=resolved_name)
 
@@ -1476,6 +1499,12 @@ class InfrahubNode(InfrahubNodeBase):
         else:
             await self.update(timeout=timeout, request_context=request_context, priority=priority)
 
+        await self._add_to_group_context(update_group_context=update_group_context)
+
+        self._client.store.set(node=self)
+
+    async def _add_to_group_context(self, update_group_context: bool | None = None) -> None:
+        """Record that this run used the node, when the client tracks the nodes it uses."""
         if update_group_context is None and self._client.mode == InfrahubClientMode.TRACKING:
             update_group_context = True
 
@@ -1490,8 +1519,6 @@ class InfrahubNode(InfrahubNodeBase):
                 )
         else:
             await self._client.group_context.add_related_nodes(ids=[self.id], update_group_context=update_group_context)
-
-        self._client.store.set(node=self)
 
     async def _process_hierarchical_fields(
         self,
@@ -1867,7 +1894,7 @@ class InfrahubNode(InfrahubNodeBase):
         await self._client.execute_graphql(query=query, branch_name=self._branch, tracker=tracker)
 
     def _generate_mutation_query(self) -> dict[str, Any]:
-        query_result: dict[str, Any] = {"ok": None, "object": {"id": None}}
+        query_result: dict[str, Any] = {"ok": None, "object": self._generate_mutation_result_fields()}
 
         for attr_name in self._attributes:
             attr: Attribute = getattr(self, attr_name)
@@ -1892,6 +1919,7 @@ class InfrahubNode(InfrahubNodeBase):
         object_response: dict[str, Any] = response[mutation_name]["object"]
         self.id = object_response["id"]
         self._existing = True
+        self._store_uploaded_checksum(object_response)
 
         for attr_name in self._attributes:
             attr = getattr(self, attr_name)
@@ -2597,6 +2625,11 @@ class InfrahubNodeSync(InfrahubNodeBase):
         This method is only available for nodes that inherit from CoreFileObject.
         The node must have been saved (have an id) before calling this method.
 
+        An existing file at ``dest`` is updated after the download is complete,
+        so the disk holds both files during the download. If the download fails,
+        ``dest`` is left as it was. This needs permission to create a file in the
+        directory of ``dest``; without it, the download writes to ``dest`` directly.
+
         Args:
             dest: Optional destination path. If provided, the file will be streamed
                   directly to this path (memory-efficient for large files) and the
@@ -2606,9 +2639,10 @@ class InfrahubNodeSync(InfrahubNodeBase):
                   ``dest`` (which must be provided) and compare against the
                   node's ``checksum`` attribute. If they match, return ``0``
                   without hitting the network. The ``checksum`` is the value
-                  loaded when this node was fetched — a later server-side
-                  change to the file will not be detected unless the caller
-                  re-fetches the node first.
+                  loaded when this node was fetched, or updated when it last
+                  uploaded a file — a later server-side change to the file
+                  will not be detected unless the caller re-fetches the node
+                  first.
 
         Returns:
             If ``dest`` is None: The file content as bytes.
@@ -2661,10 +2695,10 @@ class InfrahubNodeSync(InfrahubNodeBase):
         centralised in the SDK.
 
         The comparison is against the ``checksum`` attribute as loaded
-        when this node was retrieved from the server. If the server's
-        file has been replaced since the node was fetched, this method
-        will not see that change — re-fetch the node to refresh the
-        checksum before comparing.
+        when this node was retrieved from the server, or as updated when
+        this node last uploaded a file. If the server's file has been
+        replaced since then, this method will not see that change —
+        re-fetch the node to refresh the checksum before comparing.
 
         Args:
             source: Local content to hash and compare. Accepts the same
@@ -2709,6 +2743,9 @@ class InfrahubNodeSync(InfrahubNodeBase):
         :meth:`save` round-trip if you need to rename without changing
         content.
 
+        A tracking client adds the node to its group whether or not the file
+        was uploaded, as it does after :meth:`save`.
+
         Args:
             source: Content to upload. ``bytes`` and ``BinaryIO`` sources
                 must supply ``name``; for a ``Path`` the filename is derived
@@ -2745,11 +2782,13 @@ class InfrahubNodeSync(InfrahubNodeBase):
         local_digest = sha1_of_source(source)
 
         if have_server_state and local_digest == server_checksum.value:  # type: ignore[union-attr]
+            self._add_to_group_context()
             return UploadResult(was_uploaded=False, checksum=server_checksum.value)  # type: ignore[union-attr]
 
         # Either no server state, or checksum mismatched — stage + save.
         if isinstance(source, Path):
             self.upload_from_path(path=source)
+            self._file_name = resolved_name
         else:
             self.upload_from_bytes(content=source, name=resolved_name)
 
@@ -2826,6 +2865,12 @@ class InfrahubNodeSync(InfrahubNodeBase):
         else:
             self.update(timeout=timeout, request_context=request_context, priority=priority)
 
+        self._add_to_group_context(update_group_context=update_group_context)
+
+        self._client.store.set(node=self)
+
+    def _add_to_group_context(self, update_group_context: bool | None = None) -> None:
+        """Record that this run used the node, when the client tracks the nodes it uses."""
         if update_group_context is None and self._client.mode == InfrahubClientMode.TRACKING:
             update_group_context = True
 
@@ -2836,8 +2881,6 @@ class InfrahubNodeSync(InfrahubNodeBase):
                 self._client.group_context.add_related_nodes(ids=[self.id], update_group_context=update_group_context)
         else:
             self._client.group_context.add_related_nodes(ids=[self.id], update_group_context=update_group_context)
-
-        self._client.store.set(node=self)
 
     def _process_hierarchical_fields(
         self,
@@ -3214,7 +3257,7 @@ class InfrahubNodeSync(InfrahubNodeBase):
         self._client.execute_graphql(query=query, branch_name=self._branch, tracker=tracker)
 
     def _generate_mutation_query(self) -> dict[str, Any]:
-        query_result: dict[str, Any] = {"ok": None, "object": {"id": None}}
+        query_result: dict[str, Any] = {"ok": None, "object": self._generate_mutation_result_fields()}
 
         for attr_name in self._attributes:
             attr: Attribute = getattr(self, attr_name)
@@ -3239,6 +3282,7 @@ class InfrahubNodeSync(InfrahubNodeBase):
         object_response: dict[str, Any] = response[mutation_name]["object"]
         self.id = object_response["id"]
         self._existing = True
+        self._store_uploaded_checksum(object_response)
 
         for attr_name in self._attributes:
             attr = getattr(self, attr_name)

@@ -1,7 +1,14 @@
 from __future__ import annotations
 
+import asyncio
+import errno
 import hashlib
+import os
+import stat
 import tempfile
+import threading
+from collections.abc import AsyncIterator, Callable, Iterator
+from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -9,13 +16,15 @@ from typing import TYPE_CHECKING, Any
 import anyio
 import httpx
 import pytest
+from pytest_httpx import IteratorStream
 
-from infrahub_sdk.exceptions import AuthenticationError, NodeNotFoundError
+from infrahub_sdk.exceptions import AuthenticationError, NodeNotFoundError, ServerNotResponsiveError
 from infrahub_sdk.file_handler import FileHandler, FileHandlerBase, FileHandlerSync, PreparedFile, sha1_of_source
 
 if TYPE_CHECKING:
     from pytest_httpx import HTTPXMock
 
+    from infrahub_sdk import InfrahubClient
     from tests.unit.sdk.conftest import BothClients
 
 
@@ -322,6 +331,325 @@ async def test_file_handler_build_url_without_branch(client_type: str, clients: 
 
     url = handler._build_url(node_id="node-456", branch=None)
     assert url == "http://mock/api/storage/files/node-456"
+
+
+OLD_CONTENT = b"copy of yesterday"
+NEW_CONTENT = b"copy of today, which is longer than the copy of yesterday"
+FIRST_CHUNK = b"x" * 65536
+
+
+def _interrupted_body() -> IteratorStream:
+    def chunks() -> Iterator[bytes]:
+        yield FIRST_CHUNK
+        raise httpx.ReadError("connection reset by peer")
+
+    return IteratorStream(chunks())
+
+
+async def _download(clients: BothClients, client_type: str, dest: Path) -> int:
+    if client_type == "standard":
+        return await FileHandler(client=clients.standard).download(node_id=NODE_ID, branch="main", dest=dest)
+    return FileHandlerSync(client=clients.sync).download(node_id=NODE_ID, branch="main", dest=dest)
+
+
+def _entries(directory: Path) -> list[str]:
+    return sorted(entry.name for entry in directory.iterdir())
+
+
+def _existing_file(directory: Path) -> Path:
+    dest = directory / "contract.pdf"
+    dest.write_bytes(OLD_CONTENT)
+    return dest
+
+
+def _link_to_an_existing_file(directory: Path) -> Path:
+    target = directory / "files" / "contract.pdf"
+    target.parent.mkdir()
+    target.write_bytes(OLD_CONTENT)
+    dest = directory / "link.pdf"
+    dest.symlink_to(target)
+    return dest
+
+
+def _missing_file(directory: Path) -> Path:
+    return directory / "contract.pdf"
+
+
+def _link_to_a_missing_file(directory: Path) -> Path:
+    dest = directory / "link.pdf"
+    dest.symlink_to(directory / "contract.pdf")
+    return dest
+
+
+@dataclass
+class DestCase:
+    name: str
+    create: Callable[[Path], Path]
+    old_content: bytes | None
+    is_link: bool
+
+
+DEST_CASES = [
+    DestCase(name="existing-file", create=_existing_file, old_content=OLD_CONTENT, is_link=False),
+    DestCase(name="link-to-existing-file", create=_link_to_an_existing_file, old_content=OLD_CONTENT, is_link=True),
+    DestCase(name="missing-file", create=_missing_file, old_content=None, is_link=False),
+    DestCase(name="link-to-missing-file", create=_link_to_a_missing_file, old_content=None, is_link=True),
+]
+
+
+def _existing_file_of_another_group(directory: Path) -> Path:
+    groups = {1234} if os.geteuid() == 0 else set(os.getgroups())
+    if not (other_groups := groups - {os.getegid()}):
+        pytest.skip("the user belongs to one group only")
+    dest = _existing_file(directory)
+    os.chown(dest, -1, other_groups.pop())
+    return dest
+
+
+def _refuse_in_directory(monkeypatch: pytest.MonkeyPatch, function: str, directory: Path) -> None:
+    """Make ``os.<function>`` fail when it reads or writes an entry of ``directory``.
+
+    Mode bits cannot be used for this: the suite may run as root, which bypasses them.
+    """
+    real = getattr(os, function)
+
+    def refuse(*args: object, **kwargs: object) -> object:
+        if any(isinstance(arg, (str, os.PathLike)) and Path(arg).parent == directory for arg in args):
+            raise PermissionError(errno.EPERM, "Operation not permitted", str(directory))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(os, function, refuse)
+
+
+@dataclass
+class InPlaceCase:
+    name: str
+    create: Callable[[Path], Path]
+    refused: list[str]
+
+
+IN_PLACE_CASES = [
+    InPlaceCase(name="mount-point", create=_existing_file, refused=["replace"]),
+    InPlaceCase(name="read-only-directory", create=_existing_file, refused=["open", "replace"]),
+    InPlaceCase(name="another-owner", create=_existing_file_of_another_group, refused=["chown"]),
+]
+
+
+@pytest.mark.parametrize("client_type", client_types)
+class TestDownloadToDisk:
+    @pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in DEST_CASES])
+    async def test_a_failed_download_leaves_dest_as_it_was(
+        self, client_type: str, clients: BothClients, httpx_mock: HTTPXMock, tmp_path: Path, case: DestCase
+    ) -> None:
+        dest = case.create(tmp_path)
+        target = dest.resolve()
+        entries = _entries(tmp_path), _entries(target.parent)
+        httpx_mock.add_response(stream=_interrupted_body())
+
+        with pytest.raises(ServerNotResponsiveError, match="was lost while reading the response"):
+            await _download(clients, client_type, dest)
+
+        assert (target.read_bytes() if target.exists() else None) == case.old_content
+        assert dest.is_symlink() is case.is_link
+        assert (_entries(tmp_path), _entries(target.parent)) == entries
+
+    @pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in DEST_CASES])
+    async def test_a_complete_download_writes_the_file(
+        self, client_type: str, clients: BothClients, httpx_mock: HTTPXMock, tmp_path: Path, case: DestCase
+    ) -> None:
+        dest = case.create(tmp_path)
+        target = dest.resolve()
+        entries = {*_entries(target.parent), target.name}
+        httpx_mock.add_response(content=NEW_CONTENT)
+
+        assert await _download(clients, client_type, dest) == len(NEW_CONTENT)
+
+        assert target.read_bytes() == NEW_CONTENT
+        assert dest.is_symlink() is case.is_link
+        assert set(_entries(target.parent)) == entries
+
+    async def test_an_existing_file_keeps_its_permissions(
+        self, client_type: str, clients: BothClients, httpx_mock: HTTPXMock, tmp_path: Path
+    ) -> None:
+        dest = _existing_file(tmp_path)
+        dest.chmod(0o664)
+        httpx_mock.add_response(content=NEW_CONTENT)
+
+        await _download(clients, client_type, dest)
+
+        assert dest.read_bytes() == NEW_CONTENT
+        assert stat.S_IMODE(dest.stat().st_mode) == 0o664
+
+    async def test_a_new_file_gets_the_default_permissions(
+        self, client_type: str, clients: BothClients, httpx_mock: HTTPXMock, tmp_path: Path
+    ) -> None:
+        reference = tmp_path / "reference"
+        reference.touch()
+        dest = _missing_file(tmp_path)
+        httpx_mock.add_response(content=NEW_CONTENT)
+
+        await _download(clients, client_type, dest)
+
+        assert dest.stat().st_mode == reference.stat().st_mode
+
+    async def test_the_modification_time_is_the_time_of_the_download(
+        self, client_type: str, clients: BothClients, httpx_mock: HTTPXMock, tmp_path: Path
+    ) -> None:
+        dest = _existing_file(tmp_path)
+        os.utime(dest, (0, 0))
+        reference = tmp_path / "reference"
+        reference.touch()
+        httpx_mock.add_response(content=NEW_CONTENT)
+
+        await _download(clients, client_type, dest)
+
+        assert dest.stat().st_mtime >= reference.stat().st_mtime
+
+    async def test_an_existing_file_keeps_its_group(
+        self, client_type: str, clients: BothClients, httpx_mock: HTTPXMock, tmp_path: Path
+    ) -> None:
+        dest = _existing_file_of_another_group(tmp_path)
+        group = dest.stat().st_gid
+        httpx_mock.add_response(content=NEW_CONTENT)
+
+        await _download(clients, client_type, dest)
+
+        assert dest.read_bytes() == NEW_CONTENT
+        assert dest.stat().st_gid == group
+
+    async def test_every_name_of_an_existing_file_gets_the_new_content(
+        self, client_type: str, clients: BothClients, httpx_mock: HTTPXMock, tmp_path: Path
+    ) -> None:
+        dest = _existing_file(tmp_path)
+        other_name = tmp_path / "other-name.pdf"
+        other_name.hardlink_to(dest)
+        httpx_mock.add_response(content=NEW_CONTENT)
+
+        await _download(clients, client_type, dest)
+
+        assert dest.read_bytes() == NEW_CONTENT
+        assert other_name.read_bytes() == NEW_CONTENT
+        assert _entries(tmp_path) == [dest.name, other_name.name]
+
+    @pytest.mark.skipif(os.geteuid() == 0, reason="the root user can read every file")
+    async def test_a_file_without_read_permission_is_written(
+        self, client_type: str, clients: BothClients, httpx_mock: HTTPXMock, tmp_path: Path
+    ) -> None:
+        dest = _existing_file(tmp_path)
+        dest.chmod(0o200)
+        httpx_mock.add_response(content=NEW_CONTENT)
+
+        await _download(clients, client_type, dest)
+
+        assert stat.S_IMODE(dest.stat().st_mode) == 0o200
+        dest.chmod(0o600)
+        assert dest.read_bytes() == NEW_CONTENT
+
+    @pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in IN_PLACE_CASES])
+    async def test_a_file_that_cannot_be_replaced_is_written_in_place(
+        self,
+        client_type: str,
+        clients: BothClients,
+        httpx_mock: HTTPXMock,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        case: InPlaceCase,
+    ) -> None:
+        dest = case.create(tmp_path)
+        inode = dest.stat().st_ino
+        for function in case.refused:
+            _refuse_in_directory(monkeypatch, function, tmp_path)
+        httpx_mock.add_response(content=NEW_CONTENT)
+
+        assert await _download(clients, client_type, dest) == len(NEW_CONTENT)
+
+        assert dest.read_bytes() == NEW_CONTENT
+        assert dest.stat().st_ino == inode
+        assert _entries(tmp_path) == [dest.name]
+
+    @pytest.mark.parametrize("complete", [pytest.param(True, id="complete"), pytest.param(False, id="interrupted")])
+    async def test_a_named_pipe_is_written_and_not_replaced(
+        self, client_type: str, clients: BothClients, httpx_mock: HTTPXMock, tmp_path: Path, complete: bool
+    ) -> None:
+        dest = tmp_path / "pipe"
+        os.mkfifo(dest)
+        received: list[bytes] = []
+        reader = threading.Thread(target=lambda: received.append(dest.read_bytes()), daemon=True)
+        reader.start()
+
+        if complete:
+            httpx_mock.add_response(content=NEW_CONTENT)
+            assert await _download(clients, client_type, dest) == len(NEW_CONTENT)
+        else:
+            httpx_mock.add_response(stream=_interrupted_body())
+            with pytest.raises(ServerNotResponsiveError, match="was lost while reading the response"):
+                await _download(clients, client_type, dest)
+
+        reader.join(timeout=5)
+        assert received == [NEW_CONTENT if complete else FIRST_CHUNK]
+        assert dest.is_fifo()
+        assert _entries(tmp_path) == ["pipe"]
+
+
+class _EndlessBody(httpx.AsyncByteStream):
+    """A body that stops after its first bytes, so that the download can be cancelled in the middle."""
+
+    def __init__(self) -> None:
+        self.waiting = asyncio.Event()
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        yield FIRST_CHUNK
+        self.waiting.set()
+        await asyncio.Event().wait()
+
+
+async def _cancel_task(client: InfrahubClient, dest: Path, body: _EndlessBody) -> None:
+    task = asyncio.create_task(FileHandler(client=client).download(node_id=NODE_ID, branch="main", dest=dest))
+    await body.waiting.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+
+async def _cancel_scope(client: InfrahubClient, dest: Path, body: _EndlessBody) -> None:
+    async def cancel_when_waiting(scope: anyio.CancelScope) -> None:
+        await body.waiting.wait()
+        scope.cancel()
+
+    async with anyio.create_task_group() as group:
+        group.start_soon(cancel_when_waiting, group.cancel_scope)
+        await FileHandler(client=client).download(node_id=NODE_ID, branch="main", dest=dest)
+
+
+@dataclass
+class CancelCase:
+    name: str
+    cancel: Callable[[InfrahubClient, Path, _EndlessBody], Any]
+    create: Callable[[Path], Path]
+    old_content: bytes | None
+
+
+CANCEL_CASES = [
+    CancelCase(name="task-existing-file", cancel=_cancel_task, create=_existing_file, old_content=OLD_CONTENT),
+    CancelCase(name="task-missing-file", cancel=_cancel_task, create=_missing_file, old_content=None),
+    CancelCase(name="scope-existing-file", cancel=_cancel_scope, create=_existing_file, old_content=OLD_CONTENT),
+    CancelCase(name="scope-missing-file", cancel=_cancel_scope, create=_missing_file, old_content=None),
+]
+
+
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in CANCEL_CASES])
+async def test_a_cancelled_download_leaves_dest_as_it_was(
+    clients: BothClients, httpx_mock: HTTPXMock, tmp_path: Path, case: CancelCase
+) -> None:
+    dest = case.create(tmp_path)
+    entries = _entries(tmp_path)
+    body = _EndlessBody()
+    httpx_mock.add_response(stream=body)
+
+    await case.cancel(clients.standard, dest, body)
+
+    assert (dest.read_bytes() if dest.exists() else None) == case.old_content
+    assert _entries(tmp_path) == entries
 
 
 KNOWN_CONTENT = b"hello infrahub"

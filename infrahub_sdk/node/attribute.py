@@ -160,6 +160,11 @@ class Attribute:
         self.value_has_been_mutated = True
         self._has_data = True
 
+    def _load_value(self, value: Any) -> None:
+        """Store a value returned by Infrahub, which is not a change for the next save to send."""
+        self._value = value
+        self._has_data = True
+
     @property
     def is_loaded(self) -> bool:
         """Return whether this attribute holds a value from its node's data or from an assignment.

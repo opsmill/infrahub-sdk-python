@@ -1,13 +1,21 @@
+import email
 import hashlib
+import io
+import json
 import tempfile
+from collections.abc import Callable
+from dataclasses import dataclass
+from email.message import Message
 from pathlib import Path
 
 import anyio
+import httpx
 import pytest
 from pytest_httpx import HTTPXMock
 
-from infrahub_sdk.exceptions import FeatureNotSupportedError
-from infrahub_sdk.node import InfrahubNode, InfrahubNodeSync, UploadResult
+from infrahub_sdk.constants import InfrahubClientMode
+from infrahub_sdk.exceptions import FeatureNotSupportedError, GraphQLError
+from infrahub_sdk.node import Attribute, InfrahubNode, InfrahubNodeSync, UploadResult
 from infrahub_sdk.schema import NodeSchemaAPI
 from tests.unit.sdk.conftest import BothClients
 
@@ -408,6 +416,31 @@ class TestMatchesLocalChecksum:
                 node.matches_local_checksum(b"anything")
 
 
+@dataclass
+class TrackingCase:
+    name: str
+    mode: InfrahubClientMode
+    update_group_context: bool
+    expected_node_ids: list[str]
+
+
+TRACKING_CASES = [
+    TrackingCase(
+        name="tracking-session",
+        mode=InfrahubClientMode.TRACKING,
+        update_group_context=False,
+        expected_node_ids=["already-on-server"],
+    ),
+    TrackingCase(
+        name="client-that-updates-the-group-context",
+        mode=InfrahubClientMode.DEFAULT,
+        update_group_context=True,
+        expected_node_ids=["already-on-server"],
+    ),
+    TrackingCase(name="no-tracking", mode=InfrahubClientMode.DEFAULT, update_group_context=False, expected_node_ids=[]),
+]
+
+
 @pytest.mark.parametrize("client_type", client_types)
 class TestUploadIfChanged:
     async def test_skips_when_checksum_matches(
@@ -438,6 +471,35 @@ class TestUploadIfChanged:
         assert result.was_uploaded is False
         assert result.checksum == digest
         # No HTTP request should have been issued.
+        assert httpx_mock.get_requests() == []
+
+    @pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in TRACKING_CASES])
+    async def test_tracks_an_unchanged_node_like_a_saved_one(
+        self,
+        client_type: str,
+        clients: BothClients,
+        file_object_schema: NodeSchemaAPI,
+        httpx_mock: HTTPXMock,
+        case: TrackingCase,
+    ) -> None:
+        payload = b"unchanged content"
+        data = {
+            "id": "already-on-server",
+            "checksum": {"value": hashlib.sha1(payload, usedforsecurity=False).hexdigest()},
+        }
+        client = getattr(clients, client_type)
+        client.mode = case.mode
+        client.update_group_context = case.update_group_context
+
+        if client_type == "standard":
+            node = InfrahubNode(client=client, schema=file_object_schema, data=data)
+            result = await node.upload_if_changed(source=payload, name="f.bin")
+        else:
+            node_sync = InfrahubNodeSync(client=client, schema=file_object_schema, data=data)
+            result = node_sync.upload_if_changed(source=payload, name="f.bin")
+
+        assert result.was_uploaded is False
+        assert client.group_context.related_node_ids == case.expected_node_ids
         assert httpx_mock.get_requests() == []
 
     async def test_uploads_when_checksum_differs(
@@ -529,6 +591,30 @@ class TestUploadIfChanged:
             result = node.upload_if_changed(source=target)
 
         assert result.was_uploaded is True
+
+    async def test_uses_the_given_name_for_a_path(
+        self,
+        client_type: str,
+        clients: BothClients,
+        file_object_schema: NodeSchemaAPI,
+        mock_node_update_with_file: HTTPXMock,
+        tmp_path: Path,
+    ) -> None:
+        source = tmp_path / "temporary-file.txt"
+        source.write_bytes(b"content")
+        data = {"id": "existing-file-node-456", "checksum": {"value": "old-server-digest"}}
+
+        if client_type == "standard":
+            node = InfrahubNode(client=clients.standard, schema=file_object_schema, data=data)
+            result = await node.upload_if_changed(source=source, name="contract.txt")
+        else:
+            node_sync = InfrahubNodeSync(client=clients.sync, schema=file_object_schema, data=data)
+            result = node_sync.upload_if_changed(source=source, name="contract.txt")
+
+        assert result.was_uploaded is True
+        [request] = mock_node_update_with_file.get_requests()
+        assert b'filename="contract.txt"' in request.content
+        assert b"temporary-file.txt" not in request.content
 
     async def test_requires_name_for_bytes(
         self,
@@ -754,3 +840,225 @@ class TestDownloadSkipIfUnchanged:
                 await node.download_file(dest=dest, skip_if_unchanged=True)
             else:
                 node.download_file(dest=dest, skip_if_unchanged=True)
+
+
+STORED_FILE_NODE_ID = "file-node-789"
+STORED_CONTENT = b"version A"
+
+
+def _sha1(content: bytes) -> str:
+    return hashlib.sha1(content, usedforsecurity=False).hexdigest()
+
+
+class FakeFileStorage:
+    """Answers the mutations of a file node like Infrahub: it stores the file it receives and returns the requested fields."""
+
+    def __init__(self, httpx_mock: HTTPXMock) -> None:
+        self.stored = STORED_CONTENT
+        self.queries: list[str] = []
+        self.errors: list[dict[str, str]] = []
+        httpx_mock.add_callback(self._answer, method="POST", url="http://mock/graphql/main", is_reusable=True)
+
+    def _answer(self, request: httpx.Request) -> httpx.Response:
+        content_type = request.headers["content-type"]
+        if content_type.startswith("multipart/form-data"):
+            body = b"Content-Type: " + content_type.encode() + b"\r\n\r\n" + request.content
+            parts = {part.get_param("name", header="content-disposition"): part for part in self._parts(body)}
+            query = json.loads(self._payload(parts["operations"]))["query"]
+            uploaded = self._payload(parts["0"])
+        else:
+            query = json.loads(request.content)["query"]
+            uploaded = None
+        self.queries.append(query)
+
+        if self.errors:
+            return httpx.Response(status_code=200, json={"data": None, "errors": self.errors})
+        if uploaded is not None:
+            self.stored = uploaded
+
+        mutation = next(f"NetworkCircuitContract{action}" for action in ("Create", "Update") if f"{action}(" in query)
+        node: dict[str, object] = {"id": STORED_FILE_NODE_ID}
+        if "checksum" in query:
+            node["checksum"] = {"value": _sha1(self.stored)}
+        return httpx.Response(status_code=200, json={"data": {mutation: {"ok": True, "object": node}}})
+
+    @staticmethod
+    def _parts(body: bytes) -> list[Message]:
+        return [part for part in email.message_from_bytes(body).walk() if not part.is_multipart()]
+
+    @staticmethod
+    def _payload(part: Message) -> bytes:
+        payload = part.get_payload(decode=True)
+        assert isinstance(payload, bytes)
+        return payload
+
+
+@pytest.fixture
+def file_storage(httpx_mock: HTTPXMock) -> FakeFileStorage:
+    return FakeFileStorage(httpx_mock)
+
+
+def _stored_file_node(clients: BothClients, client_type: str, schema: NodeSchemaAPI) -> InfrahubNode | InfrahubNodeSync:
+    """A node read from Infrahub, whose file is ``STORED_CONTENT``."""
+    data = {
+        "id": STORED_FILE_NODE_ID,
+        "checksum": {"value": _sha1(STORED_CONTENT)},
+        "contract_start": {"value": "2024-01-01T00:00:00Z"},
+    }
+    if client_type == "standard":
+        return InfrahubNode(client=clients.standard, schema=schema, data=data)
+    return InfrahubNodeSync(client=clients.sync, schema=schema, data=data)
+
+
+def _checksum(node: InfrahubNode | InfrahubNodeSync) -> Attribute:
+    checksum = node.checksum
+    assert isinstance(checksum, Attribute)
+    return checksum
+
+
+async def _save(node: InfrahubNode | InfrahubNodeSync) -> None:
+    if isinstance(node, InfrahubNode):
+        await node.save()
+    else:
+        node.save()
+
+
+async def _upload_if_changed(node: InfrahubNode | InfrahubNodeSync, content: bytes) -> UploadResult:
+    if isinstance(node, InfrahubNode):
+        return await node.upload_if_changed(source=content, name=FILE_NAME)
+    return node.upload_if_changed(source=content, name=FILE_NAME)
+
+
+def _stage_bytes(node: InfrahubNode | InfrahubNodeSync, content: bytes, _directory: Path) -> None:
+    node.upload_from_bytes(content=content, name=FILE_NAME)
+
+
+def _stage_path(node: InfrahubNode | InfrahubNodeSync, content: bytes, directory: Path) -> None:
+    path = directory / FILE_NAME
+    path.write_bytes(content)
+    node.upload_from_path(path=path)
+
+
+def _stage_partly_read_stream(node: InfrahubNode | InfrahubNodeSync, content: bytes, _directory: Path) -> None:
+    stream = io.BytesIO(content)
+    stream.read(4)  # the upload starts at the beginning of the stream, whatever its position
+    node.upload_from_bytes(content=stream, name=FILE_NAME)
+
+
+@dataclass
+class StagedFileCase:
+    name: str
+    stage: Callable[[InfrahubNode | InfrahubNodeSync, bytes, Path], None]
+
+
+STAGED_FILE_CASES = [
+    StagedFileCase(name="bytes", stage=_stage_bytes),
+    StagedFileCase(name="path", stage=_stage_path),
+    StagedFileCase(name="partly-read-stream", stage=_stage_partly_read_stream),
+]
+
+
+@pytest.mark.parametrize("client_type", client_types)
+class TestChecksumAfterUpload:
+    async def test_an_earlier_version_is_uploaded_again(
+        self,
+        client_type: str,
+        clients: BothClients,
+        file_object_schema: NodeSchemaAPI,
+        file_storage: FakeFileStorage,
+    ) -> None:
+        node = _stored_file_node(clients, client_type, file_object_schema)
+
+        assert (await _upload_if_changed(node, b"version B")).was_uploaded is True
+        assert file_storage.stored == b"version B"
+
+        assert (await _upload_if_changed(node, STORED_CONTENT)).was_uploaded is True
+        assert file_storage.stored == STORED_CONTENT
+
+        assert (await _upload_if_changed(node, STORED_CONTENT)).was_uploaded is False
+
+    @pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in STAGED_FILE_CASES])
+    async def test_save_updates_the_checksum_of_an_existing_node(
+        self,
+        client_type: str,
+        clients: BothClients,
+        file_object_schema: NodeSchemaAPI,
+        file_storage: FakeFileStorage,
+        tmp_path: Path,
+        case: StagedFileCase,
+    ) -> None:
+        node = _stored_file_node(clients, client_type, file_object_schema)
+        case.stage(node, b"version B", tmp_path)
+
+        await _save(node)
+
+        assert file_storage.stored == b"version B"
+        assert _checksum(node).value == _sha1(b"version B")
+
+    async def test_save_sets_the_checksum_of_a_new_node(
+        self,
+        client_type: str,
+        clients: BothClients,
+        file_object_schema: NodeSchemaAPI,
+        file_storage: FakeFileStorage,
+    ) -> None:
+        node_class = InfrahubNode if client_type == "standard" else InfrahubNodeSync
+        node = node_class(client=getattr(clients, client_type), schema=file_object_schema)
+        node.upload_from_bytes(content=b"version B", name=FILE_NAME)
+
+        await _save(node)
+
+        assert file_storage.stored == b"version B"
+        assert _checksum(node).value == _sha1(b"version B")
+
+    async def test_the_checksum_is_not_a_change_to_save(
+        self,
+        client_type: str,
+        clients: BothClients,
+        file_object_schema: NodeSchemaAPI,
+        file_storage: FakeFileStorage,
+    ) -> None:
+        node = _stored_file_node(clients, client_type, file_object_schema)
+        node.upload_from_bytes(content=b"version B", name=FILE_NAME)
+        await _save(node)
+        node.contract_start.value = "2025-01-01T00:00:00Z"  # type: ignore[union-attr]
+
+        await _save(node)
+
+        assert _checksum(node).value == _sha1(b"version B")
+        assert _checksum(node).value_has_been_mutated is False
+        assert "contract_start" in file_storage.queries[-1]
+        assert "checksum" not in file_storage.queries[-1]
+
+    async def test_a_failed_save_keeps_the_checksum(
+        self,
+        client_type: str,
+        clients: BothClients,
+        file_object_schema: NodeSchemaAPI,
+        file_storage: FakeFileStorage,
+    ) -> None:
+        node = _stored_file_node(clients, client_type, file_object_schema)
+        node.upload_from_bytes(content=b"version B", name=FILE_NAME)
+        file_storage.errors = [{"message": "The branch is locked"}]
+
+        with pytest.raises(GraphQLError, match="The branch is locked"):
+            await _save(node)
+
+        assert file_storage.stored == STORED_CONTENT
+        assert _checksum(node).value == _sha1(STORED_CONTENT)
+
+    async def test_a_cleared_file_keeps_the_checksum(
+        self,
+        client_type: str,
+        clients: BothClients,
+        file_object_schema: NodeSchemaAPI,
+        file_storage: FakeFileStorage,
+    ) -> None:
+        node = _stored_file_node(clients, client_type, file_object_schema)
+        node.upload_from_bytes(content=b"version B", name=FILE_NAME)
+        node.clear_file()
+
+        await _save(node)
+
+        assert file_storage.stored == STORED_CONTENT
+        assert _checksum(node).value == _sha1(STORED_CONTENT)
