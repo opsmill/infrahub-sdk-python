@@ -9,7 +9,7 @@ import pytest
 from typer.testing import CliRunner
 
 from infrahub_sdk.ctl.cli_commands import app
-from tests.unit.ctl.object.conftest import DEVICE_ID, sent_mutations
+from tests.unit.ctl.object.conftest import sent_mutations
 
 if TYPE_CHECKING:
     from pytest_httpx import HTTPXMock
@@ -225,22 +225,16 @@ def test_create_malformed_set_arg(bad_arg: str) -> None:
     assert result.exit_code != 0
 
 
-def test_create_leaves_out_an_optional_relationship_that_is_null(mock_device_schema: HTTPXMock) -> None:
-    mock_device_schema.add_response(
-        method="POST",
-        url="http://mock/graphql/main",
-        json={"data": {"DemoDeviceUpsert": {"ok": True, "object": {"id": DEVICE_ID}}}},
-    )
-
+def test_create_refuses_null_for_an_optional_relationship(mock_device_schema: HTTPXMock) -> None:
+    """The upsert would keep the peer of a node that already exists, and still report that the node was saved."""
     result = runner.invoke(
         app,
         ["object", "create", "DemoDevice", "--set", "name=device1", "--set", "site=site1", "--set", "backup_site=null"],
     )
 
-    assert result.exit_code == 0, result.output
-    [mutation] = sent_mutations(mock_device_schema)
-    assert 'site: { hfid: [ "site1", ] }' in mutation
-    assert "backup_site" not in mutation
+    assert result.exit_code == 2
+    assert "'backup_site' cannot be null when a node is created" in result.stderr
+    assert not sent_mutations(mock_device_schema)
 
 
 def test_create_refuses_null_for_a_mandatory_relationship(mock_device_schema: HTTPXMock) -> None:
