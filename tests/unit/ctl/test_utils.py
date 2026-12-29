@@ -1,4 +1,5 @@
 import json
+import sys
 from dataclasses import dataclass
 from io import StringIO
 from pathlib import Path
@@ -18,6 +19,7 @@ from infrahub_sdk.ctl.utils import (
     parse_cli_vars,
     print_graphql_errors,
     print_graphql_query_errors,
+    print_unchanged,
 )
 from infrahub_sdk.exceptions import (
     AuthenticationError,
@@ -453,3 +455,14 @@ def test_parse_cli_vars(case: CliVarsCase) -> None:
 def test_parse_cli_vars_refuses_an_argument_that_is_not_key_value(variable: str) -> None:
     with pytest.raises(typer.BadParameter, match=f"Invalid format '{variable}'"):
         parse_cli_vars(["role=leaf", variable])
+
+
+@pytest.mark.parametrize("text", ["hostname atl1", "hostname atl1\n"])
+def test_print_unchanged_ends_the_last_line_on_a_terminal(
+    text: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+
+    print_unchanged(text)
+
+    assert capsys.readouterr().out == "hostname atl1\n"

@@ -46,6 +46,7 @@ from ..ctl.utils import (
     load_yamlfile_from_disk_and_exit,
     parse_cli_vars,
     print_graphql_query_errors,
+    print_unchanged,
 )
 from ..ctl.validate import app as validate_app
 from ..exceptions import (
@@ -307,7 +308,7 @@ async def render(
     if out:
         write_to_file(Path(out), result)
     else:
-        console.print(result)
+        print_unchanged(result)
 
 
 @app.command(name="transform")
@@ -366,7 +367,7 @@ def transform(
     if out:
         write_to_file(Path(out), json_string)
     else:
-        console.print(json_string)
+        print_unchanged(json_string)
 
 
 @app.command(name="protocols")
@@ -402,7 +403,7 @@ def protocols(
         write_to_file(output_file, code_generator.render(sync=sync))
         console.print(f"Python protocols exported in {output_file}")
     else:
-        console.print(code_generator.render(sync=sync))
+        print_unchanged(code_generator.render(sync=sync))
 
 
 @app.command(name="version")

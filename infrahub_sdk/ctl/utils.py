@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import inspect
 import logging
+import sys
 import traceback
 from collections.abc import Callable, Coroutine, Sequence
 from functools import wraps
@@ -239,6 +240,15 @@ def print_tracking_group_failures(console: Console, failures: dict[str, str]) ->
 
     console.print(table)
     console.print("[yellow]These nodes remain members of the tracking group and will be retried on the next run.")
+
+
+def print_unchanged(text: str) -> None:
+    """Write the result of a command to stdout without a change, so that it can be redirected to a file.
+
+    On a terminal only, a newline follows a text that does not end with one.
+    """
+    # `color=True` keeps the escape sequences that Typer otherwise removes when stdout is not a terminal.
+    typer.echo(text, nl=sys.stdout.isatty() and not text.endswith("\n"), color=True)
 
 
 def parse_cli_vars(variables: list[str] | None) -> dict[str, str]:
