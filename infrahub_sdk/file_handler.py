@@ -83,7 +83,8 @@ class _DownloadTarget:
     """The file that a download to ``dest`` writes.
 
     When ``dest`` is an existing file, the content goes to a temporary file, which replaces ``dest`` once it is complete.
-    Any other ``dest``, such as a new file or a named pipe, is written directly.
+    Any other ``dest``, such as a new file or a named pipe, is written directly, and so is an existing file in a directory
+    that refuses a new file.
     """
 
     def __init__(self, dest: Path) -> None:
@@ -93,40 +94,37 @@ class _DownloadTarget:
         self._temporary: IO[bytes] | None = None
         self._path = dest
         if dest.is_file():
-            with dest.open("r+b"):  # a read-only file must be refused, although it could be replaced
+            with dest.open("ab"):  # a read-only file must be refused, although it could be replaced
                 pass
-            self._create_temporary_file()
-
-    def _create_temporary_file(self) -> None:
-        prefix = ".infrahub-download-"
-        try:
-            descriptor, name = tempfile.mkstemp(prefix=prefix, dir=self._dest.resolve().parent)
-        except OSError:  # for example a directory without write permission
-            descriptor, name = tempfile.mkstemp(prefix=prefix)
-        self._temporary = os.fdopen(descriptor, "wb")
-        self._path = Path(name)
+            with suppress(OSError):  # for example a directory without write permission
+                descriptor, name = tempfile.mkstemp(prefix=".infrahub-download-", dir=dest.resolve().parent)
+                self._temporary = os.fdopen(descriptor, "wb")
+                self._path = Path(name)
 
     def open(self) -> IO[bytes]:
         return self._temporary or self._dest.open("wb")
 
     def commit(self) -> None:
         """Give ``dest`` the downloaded content. Called once the file is complete and closed."""
-        if self._temporary is None:
-            return
-        try:
-            self._replace_dest()
-        except OSError:  # for example a mount point, or a file whose owner cannot be kept
+        if self._temporary is not None and not self._replace_dest():
             shutil.copyfile(self._path, self._dest)
             self.discard()
 
-    def _replace_dest(self) -> None:
-        target = self._dest.resolve()
-        current, new = target.stat(), self._path.stat()
-        if (current.st_uid, current.st_gid) != (new.st_uid, new.st_gid):
-            os.chown(self._path, current.st_uid, current.st_gid)
-        shutil.copystat(target, self._path)
-        os.utime(self._path)
-        self._path.replace(target)
+    def _replace_dest(self) -> bool:
+        """Replace ``dest`` with the temporary file, unless this would change more than the content of ``dest``."""
+        try:
+            target = self._dest.resolve()
+            current, new = target.stat(), self._path.stat()
+            if current.st_nlink > 1:  # the other names of the file would keep the old content
+                return False
+            if (current.st_uid, current.st_gid) != (new.st_uid, new.st_gid):
+                os.chown(self._path, current.st_uid, current.st_gid)
+            shutil.copystat(target, self._path)
+            os.utime(self._path)
+            self._path.replace(target)
+        except OSError:  # for example a mount point, or a file whose owner cannot be kept
+            return False
+        return True
 
     def discard(self) -> None:
         """Remove what the download wrote. An error here must not hide the reason why the download failed."""
