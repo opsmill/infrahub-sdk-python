@@ -1949,6 +1949,8 @@ class InfrahubClient(BaseClient):
         raised as ``ServerNotResponsiveError``. Pass ``retry_state`` from an outer loop that restarts the whole
         transfer, such as the file handler's download to disk, so both share one retry budget.
 
+        An expired access token is renewed once, as ``handle_relogin`` does for the other requests.
+
         Yields:
             httpx.Response: The streaming HTTP response.
 
@@ -1959,8 +1961,6 @@ class InfrahubClient(BaseClient):
 
         """
         await self.login()
-
-        headers = self._merge_request_headers(headers)
 
         request_timeout = timeout or self.default_timeout
         async with httpx.AsyncClient(**self._build_proxy_config(), verify=self.config.tls_context) as client:
@@ -1975,7 +1975,10 @@ class InfrahubClient(BaseClient):
                 try:
                     response = await stack.enter_async_context(
                         client.stream(
-                            method="GET", url=url, headers=headers, timeout=self._build_timeout(request_timeout)
+                            method="GET",
+                            url=url,
+                            headers=self._merge_request_headers(headers),
+                            timeout=self._build_timeout(request_timeout),
                         )
                     )
                 except CONNECTION_LOST_EXCEPTIONS as exc:
@@ -1994,14 +1997,24 @@ class InfrahubClient(BaseClient):
             async def send_with_rate_limit() -> httpx.Response:
                 return await self._rate_limit_handler.asend(send=send, url=url)
 
+            async def close_stream() -> None:
+                if (stack := open_stream.pop("stack", None)) is not None:
+                    await stack.aclose()
+
             try:
-                response = await self._retry_handler.asend(send=send_with_rate_limit, url=url, state=retry_state)
                 try:
+                    response = await self._retry_handler.asend(send=send_with_rate_limit, url=url, state=retry_state)
+                    if response.status_code == 401 and _can_refresh_token(self):
+                        await response.aread()
+                        if _should_refresh_token(response=response):
+                            await close_stream()
+                            await self.login(refresh=True)
+                            response = await self._retry_handler.asend(
+                                send=send_with_rate_limit, url=url, state=retry_state
+                            )
                     yield response
                 finally:
-                    stack = open_stream.get("stack")
-                    if stack is not None:
-                        await stack.aclose()
+                    await close_stream()
             except CONNECTION_LOST_EXCEPTIONS as exc:
                 # Stream initiation maps its own failures inside send(); this is the body read breaking off.
                 raise ServerNotResponsiveError(
@@ -4333,6 +4346,8 @@ class InfrahubClientSync(BaseClient):
         raised as ``ServerNotResponsiveError``. Pass ``retry_state`` from an outer loop that restarts the whole
         transfer, such as the file handler's download to disk, so both share one retry budget.
 
+        An expired access token is renewed once, as ``handle_relogin`` does for the other requests.
+
         Yields:
             httpx.Response: The streaming HTTP response.
 
@@ -4343,8 +4358,6 @@ class InfrahubClientSync(BaseClient):
 
         """
         self.login()
-
-        headers = self._merge_request_headers(headers)
 
         request_timeout = timeout or self.default_timeout
         with httpx.Client(**self._build_proxy_config(), verify=self.config.tls_context) as client:
@@ -4359,7 +4372,10 @@ class InfrahubClientSync(BaseClient):
                 try:
                     response = stack.enter_context(
                         client.stream(
-                            method="GET", url=url, headers=headers, timeout=self._build_timeout(request_timeout)
+                            method="GET",
+                            url=url,
+                            headers=self._merge_request_headers(headers),
+                            timeout=self._build_timeout(request_timeout),
                         )
                     )
                 except CONNECTION_LOST_EXCEPTIONS as exc:
@@ -4378,14 +4394,22 @@ class InfrahubClientSync(BaseClient):
             def send_with_rate_limit() -> httpx.Response:
                 return self._rate_limit_handler.send(send=send, url=url)
 
+            def close_stream() -> None:
+                if (stack := open_stream.pop("stack", None)) is not None:
+                    stack.close()
+
             try:
-                response = self._retry_handler.send(send=send_with_rate_limit, url=url, state=retry_state)
                 try:
+                    response = self._retry_handler.send(send=send_with_rate_limit, url=url, state=retry_state)
+                    if response.status_code == 401 and _can_refresh_token(self):
+                        response.read()
+                        if _should_refresh_token(response=response):
+                            close_stream()
+                            self.login(refresh=True)
+                            response = self._retry_handler.send(send=send_with_rate_limit, url=url, state=retry_state)
                     yield response
                 finally:
-                    stack = open_stream.get("stack")
-                    if stack is not None:
-                        stack.close()
+                    close_stream()
             except CONNECTION_LOST_EXCEPTIONS as exc:
                 # Stream initiation maps its own failures inside send(); this is the body read breaking off.
                 raise ServerNotResponsiveError(
