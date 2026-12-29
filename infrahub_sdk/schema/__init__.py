@@ -385,7 +385,7 @@ class InfrahubSchema(InfrahubSchemaBase):
         self, schemas: list[dict], branch: str | None = None, wait_until_converged: bool = False
     ) -> SchemaLoadResponse:
         branch = branch or self.client.default_branch
-        url = f"{self.client.address}/api/schema/load?branch={branch}"
+        url = f"{self.client.address}/api/schema/load?{urlencode({'branch': branch})}"
         response = await self.client._post(
             url=url,
             timeout=max(120, self.client.default_timeout),
@@ -419,7 +419,7 @@ class InfrahubSchema(InfrahubSchemaBase):
 
     async def check(self, schemas: list[dict], branch: str | None = None) -> tuple[bool, dict | None]:
         branch = branch or self.client.default_branch
-        url = f"{self.client.address}/api/schema/check?branch={branch}"
+        url = f"{self.client.address}/api/schema/check?{urlencode({'branch': branch})}"
         response = await self.client._post(
             url=url,
             timeout=max(120, self.client.default_timeout),
@@ -616,7 +616,7 @@ class InfrahubSchema(InfrahubSchemaBase):
 
         """
         branch = branch or self.client.default_branch
-        url = f"{self.client.address}/schema.graphql?branch={branch}"
+        url = f"{self.client.address}/schema.graphql?{urlencode({'branch': branch})}"
 
         response = await self.client._get(url=url)
 
@@ -894,7 +894,7 @@ class InfrahubSchemaSync(InfrahubSchemaBase):
 
         """
         branch = branch or self.client.default_branch
-        url = f"{self.client.address}/schema.graphql?branch={branch}"
+        url = f"{self.client.address}/schema.graphql?{urlencode({'branch': branch})}"
 
         response = self.client._get(url=url)
 
@@ -919,7 +919,7 @@ class InfrahubSchemaSync(InfrahubSchemaBase):
         self, schemas: list[dict], branch: str | None = None, wait_until_converged: bool = False
     ) -> SchemaLoadResponse:
         branch = branch or self.client.default_branch
-        url = f"{self.client.address}/api/schema/load?branch={branch}"
+        url = f"{self.client.address}/api/schema/load?{urlencode({'branch': branch})}"
         response = self.client._post(
             url=url,
             timeout=max(120, self.client.default_timeout),
@@ -953,7 +953,7 @@ class InfrahubSchemaSync(InfrahubSchemaBase):
 
     def check(self, schemas: list[dict], branch: str | None = None) -> tuple[bool, dict | None]:
         branch = branch or self.client.default_branch
-        url = f"{self.client.address}/api/schema/check?branch={branch}"
+        url = f"{self.client.address}/api/schema/check?{urlencode({'branch': branch})}"
         response = self.client._post(
             url=url,
             timeout=max(120, self.client.default_timeout),

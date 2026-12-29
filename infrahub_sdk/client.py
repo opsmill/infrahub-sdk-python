@@ -2124,7 +2124,7 @@ class InfrahubClient(BaseClient):
         timeout: int | None = None,
         tracker: str | None = None,
     ) -> dict:
-        url = f"{self.address}/api/query/{name}"
+        url = f"{self.address}/api/query/{quote(name, safe='')}"
         url_params = copy.deepcopy(params or {})
         url_params["branch"] = branch_name or self.default_branch
 
@@ -3894,7 +3894,7 @@ class InfrahubClientSync(BaseClient):
         timeout: int | None = None,
         tracker: str | None = None,
     ) -> dict:
-        url = f"{self.address}/api/query/{name}"
+        url = f"{self.address}/api/query/{quote(name, safe='')}"
         url_params = copy.deepcopy(params or {})
         url_params["branch"] = branch_name or self.default_branch
 
