@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+import typer
+
 from infrahub_sdk.exceptions import NodeNotFoundError
 from infrahub_sdk.schema import NodeSchemaAPI
 from infrahub_sdk.utils import is_valid_uuid
@@ -89,6 +91,7 @@ def prepare_relationship_data(data: dict[str, Any], schema: MainSchemaTypesAPI) 
     - Non-UUID strings → converted to HFID list (SDK wraps as ``{"hfid": [...]}``)
     - Lists → passed through (for cardinality-many HFID arrays)
     - Dicts → passed through
+    - ``None`` → passed through for an optional cardinality-one relationship
 
     Attribute values are left unchanged.
 
@@ -99,6 +102,9 @@ def prepare_relationship_data(data: dict[str, Any], schema: MainSchemaTypesAPI) 
     Returns:
         A new dict with relationship values in SDK-compatible format.
 
+    Raises:
+        typer.BadParameter: If a mandatory or a cardinality-many relationship is ``None``.
+
     """
     rel_names = schema.relationship_names
     result: dict[str, Any] = {}
@@ -106,21 +112,51 @@ def prepare_relationship_data(data: dict[str, Any], schema: MainSchemaTypesAPI) 
         if key not in rel_names:
             result[key] = value
             continue
+        if value is None:
+            _raise_if_null_is_not_supported(key, schema)
         result[key] = _to_relationship_value(value)
     return result
+
+
+def _raise_if_null_is_not_supported(name: str, schema: MainSchemaTypesAPI) -> None:
+    """Refuse a null that the node would leave out of the mutation without an error."""
+    rel_schema = schema.get_relationship(name)
+    if rel_schema.cardinality_is_many:
+        raise typer.BadParameter(f"'{name}' cannot be null, because it is a relationship of cardinality many.")
+    if not rel_schema.optional:
+        raise typer.BadParameter(f"'{name}' cannot be null, because it is a mandatory relationship.")
+
+
+def raise_if_create_sets_relationship_to_null(data: dict[str, Any], schema: MainSchemaTypesAPI) -> None:
+    """Refuse a null relationship, because the upsert leaves it out and keeps the peer of an existing node.
+
+    Args:
+        data: Data returned by :func:`prepare_relationship_data`.
+        schema: Schema for the kind being created.
+
+    Raises:
+        typer.BadParameter: If a relationship is ``None``.
+
+    """
+    for name in schema.relationship_names:
+        if name in data and data[name] is None:
+            raise typer.BadParameter(
+                f"'{name}' cannot be null when a node is created. Leave it out, or run infrahubctl object update "
+                f"to remove the peer of an existing node."
+            )
 
 
 def _to_relationship_value(value: Any) -> Any:
     """Convert a user-provided value to SDK-compatible relationship format.
 
     Args:
-        value: The raw value from the CLI (string, list, or dict).
+        value: The raw value from the CLI (string, list, dict or None).
 
     Returns:
         A value suitable for passing to the SDK's node constructor.
 
     """
-    if isinstance(value, (dict, list)):
+    if value is None or isinstance(value, (dict, list)):
         return value
     str_value = str(value)
     if is_valid_uuid(str_value):

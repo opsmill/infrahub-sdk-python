@@ -111,7 +111,7 @@ class TestInfrahubctlTransform:
 
         with change_directory(tags_transform_dir):
             output = runner.invoke(app, ["transform", "tags_transform", "tag=red"])
-            assert strip_color(output.stdout) == read_fixture(
+            assert output.stdout == read_fixture(
                 "case_success_output.txt", "integration/test_infrahubctl/transform_cmd"
-            )
+            ).removesuffix("\n")
             assert output.exit_code == 0

@@ -96,5 +96,6 @@ def test_task_list_with_state_filter(httpx_mock: HTTPXMock) -> None:
 def test_task_list_invalid_state() -> None:
     result = runner.invoke(app=app, args=["list", "--state", "invalid"])
 
-    assert result.exit_code != 0
-    assert "Unsupported state" in result.stdout
+    assert result.exit_code == 2
+    assert "Unsupported state 'invalid'. Available states: scheduled, pending" in result.stderr
+    assert "Traceback" not in result.output

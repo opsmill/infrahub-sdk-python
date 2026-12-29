@@ -1,4 +1,6 @@
 import json
+import sys
+from dataclasses import dataclass
 from io import StringIO
 from pathlib import Path
 from typing import Any
@@ -14,8 +16,10 @@ from infrahub_sdk.ctl.utils import (
     catch_exception,
     display_object_validate_format_error,
     handle_exception,
+    parse_cli_vars,
     print_graphql_errors,
     print_graphql_query_errors,
+    print_unchanged,
 )
 from infrahub_sdk.exceptions import (
     AuthenticationError,
@@ -81,6 +85,57 @@ def test_catch_exception_async_passes_through_typer_exit() -> None:
     assert "human-readable failure message" in stdout
     assert "Traceback" not in stdout
     assert "Error: 1" not in stdout
+
+
+@dataclass
+class ControlFlowCase:
+    name: str
+    exc: Exception
+    exit_code: int
+    stderr: str
+
+
+CONTROL_FLOW_CASES = [
+    ControlFlowCase(name="abort", exc=typer.Abort(), exit_code=1, stderr="Aborted"),
+    ControlFlowCase(
+        name="bad-parameter",
+        exc=typer.BadParameter("wrong [value]"),
+        exit_code=2,
+        stderr="Invalid value: wrong [value]",
+    ),
+]
+
+
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in CONTROL_FLOW_CASES])
+def test_catch_exception_leaves_an_exception_of_the_command_line_to_typer(case: ControlFlowCase) -> None:
+    app = AsyncTyper()
+
+    @app.command()
+    @catch_exception(console=Console())
+    def fail() -> None:
+        raise case.exc
+
+    result = runner.invoke(app, [])
+
+    assert result.exit_code == case.exit_code
+    assert case.stderr in result.stderr
+    assert not result.stdout
+
+
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in CONTROL_FLOW_CASES])
+def test_catch_exception_async_leaves_an_exception_of_the_command_line_to_typer(case: ControlFlowCase) -> None:
+    app = AsyncTyper()
+
+    @app.command()
+    @catch_exception(console=Console())
+    async def fail() -> None:
+        raise case.exc
+
+    result = runner.invoke(app, [])
+
+    assert result.exit_code == case.exit_code
+    assert case.stderr in result.stderr
+    assert not result.stdout
 
 
 def test_print_graphql_errors_renders_the_server_errors() -> None:
@@ -342,12 +397,7 @@ def test_catch_exception_sync_passes_through_typer_exit() -> None:
     assert "Error: 1" not in stdout
 
 
-def test_catch_exception_renders_typer_abort_as_an_unhandled_error() -> None:
-    """Why a command that has already printed its failure must exit rather than abort.
-
-    `Abort` is an ordinary exception, and this handler has no branch for it, so it reaches the tail
-    that dumps a traceback - after the command has already rendered the real message.
-    """
+def test_catch_exception_adds_no_traceback_when_a_command_aborts_after_its_message() -> None:
     console = Console()
     app = typer.Typer()
 
@@ -362,7 +412,7 @@ def test_catch_exception_renders_typer_abort_as_an_unhandled_error() -> None:
 
     assert result.exit_code == 1
     assert "human-readable failure message" in stdout
-    assert "Traceback" in stdout, "the tail branch dumps one, which is what `typer.Exit` avoids"
+    assert "Traceback" not in stdout
 
 
 def test_display_object_validate_format_error_keeps_brackets() -> None:
@@ -378,3 +428,41 @@ def test_display_object_validate_format_error_keeps_brackets() -> None:
         " File 'menus/[main].yml' is not valid!\n"
         " spec | Input should be a valid dictionary, received '[/devices]' (dict_type)\n"
     )
+
+
+@dataclass
+class CliVarsCase:
+    name: str
+    variables: list[str] | None
+    expected: dict[str, str]
+
+
+CLI_VARS_CASES = [
+    CliVarsCase(name="none", variables=None, expected={}),
+    CliVarsCase(name="two-variables", variables=["site=atl1", "role=leaf"], expected={"site": "atl1", "role": "leaf"}),
+    CliVarsCase(name="equals-sign-in-value", variables=["description=mtu=9000"], expected={"description": "mtu=9000"}),
+    CliVarsCase(name="value-ends-with-equals-sign", variables=["key=YWJj=="], expected={"key": "YWJj=="}),
+    CliVarsCase(name="empty-value", variables=["site="], expected={"site": ""}),
+]
+
+
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in CLI_VARS_CASES])
+def test_parse_cli_vars(case: CliVarsCase) -> None:
+    assert parse_cli_vars(case.variables) == case.expected
+
+
+@pytest.mark.parametrize("variable", ["atl1", "=atl1", ""])
+def test_parse_cli_vars_refuses_an_argument_that_is_not_key_value(variable: str) -> None:
+    with pytest.raises(typer.BadParameter, match=f"Invalid format '{variable}'"):
+        parse_cli_vars(["role=leaf", variable])
+
+
+@pytest.mark.parametrize("text", ["hostname atl1", "hostname atl1\n"])
+def test_print_unchanged_ends_the_last_line_on_a_terminal(
+    text: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+
+    print_unchanged(text)
+
+    assert capsys.readouterr().out == "hostname atl1\n"

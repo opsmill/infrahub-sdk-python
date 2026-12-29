@@ -177,6 +177,8 @@ def _relationship_changed(
     rel_schema = schema.get_relationship(key)
     if rel_schema.cardinality == RelationshipCardinality.ONE:
         rel = getattr(node, key, None)
+        if new_value is None and rel is not None and rel.is_loaded:
+            return rel.initialized
         if rel is None or not getattr(rel, "initialized", False):
             return True
         if getattr(rel, "id", None) is not None and isinstance(new_value, str):

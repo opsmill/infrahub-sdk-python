@@ -16,6 +16,7 @@ import ujson
 from rich.console import Console
 from rich.layout import Layout
 from rich.logging import RichHandler
+from rich.markup import escape
 from rich.panel import Panel
 from rich.pretty import Pretty
 from rich.table import Table
@@ -45,6 +46,7 @@ from ..ctl.utils import (
     load_yamlfile_from_disk_and_exit,
     parse_cli_vars,
     print_graphql_query_errors,
+    print_unchanged,
 )
 from ..ctl.validate import app as validate_app
 from ..exceptions import (
@@ -180,10 +182,12 @@ async def run(
     try:
         module = importlib.import_module(module_name)
     except ModuleNotFoundError as exc:
-        raise typer.Abort(f"Unable to Load the Python script at {script}") from exc
+        console.print(f"[red]Unable to Load the Python script at {escape(str(script))}: {escape(str(exc))}")
+        raise typer.Exit(1) from exc
 
     if not hasattr(module, method):
-        raise typer.Abort(f"Unable to Load the method {method} in the Python script at {script}")
+        console.print(f"[red]Unable to Load the method {escape(method)} in the Python script at {escape(str(script))}")
+        raise typer.Exit(1)
 
     client = initialize_client(
         branch=branch,
@@ -304,7 +308,7 @@ async def render(
     if out:
         write_to_file(Path(out), result)
     else:
-        console.print(result)
+        print_unchanged(result)
 
 
 @app.command(name="transform")
@@ -363,7 +367,7 @@ def transform(
     if out:
         write_to_file(Path(out), json_string)
     else:
-        console.print(json_string)
+        print_unchanged(json_string)
 
 
 @app.command(name="protocols")
@@ -399,7 +403,7 @@ def protocols(
         write_to_file(output_file, code_generator.render(sync=sync))
         console.print(f"Python protocols exported in {output_file}")
     else:
-        console.print(code_generator.render(sync=sync))
+        print_unchanged(code_generator.render(sync=sync))
 
 
 @app.command(name="version")

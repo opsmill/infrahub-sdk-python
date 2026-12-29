@@ -59,6 +59,7 @@ app.command(name="dump")(dump)
 - Include `CONFIG_PARAM` in all commands
 - Use `initialize_client()` for client creation
 - Use Rich for output (tables, panels, console.print)
+- Print a result that a user can redirect to a file, such as a rendered template or JSON, with `print_unchanged()`. Rich removes text in square brackets and wraps long lines
 
 🚫 **Never**
 

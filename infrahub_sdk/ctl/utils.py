@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import inspect
 import logging
+import sys
 import traceback
 from collections.abc import Callable, Coroutine, Sequence
 from functools import wraps
@@ -68,7 +69,8 @@ def handle_exception(exc: Exception, console: Console, exit_code: int) -> NoRetu
     Every message reaching the console is escaped: a server's own words routinely contain
     brackets (a branch name, an identifier) and rich would read those as a style tag and delete them.
     """
-    if isinstance(exc, typer.Exit):
+    # Typer renders these itself: a stopped command, a refused prompt, a wrong option or argument.
+    if isinstance(exc, (typer.Exit, typer.Abort, typer.BadParameter)):
         raise exc
     if isinstance(exc, ApiError) and code_names_the_failure(exc.code):
         if exc.errors:
@@ -240,11 +242,29 @@ def print_tracking_group_failures(console: Console, failures: dict[str, str]) ->
     console.print("[yellow]These nodes remain members of the tracking group and will be retried on the next run.")
 
 
-def parse_cli_vars(variables: list[str] | None) -> dict[str, str]:
-    if not variables:
-        return {}
+def print_unchanged(text: str) -> None:
+    """Write the result of a command to stdout without a change, so that it can be redirected to a file.
 
-    return {var.split("=")[0]: var.split("=")[1] for var in variables if "=" in var}
+    On a terminal only, a newline follows a text that does not end with one.
+    """
+    # `color=True` keeps the escape sequences that Typer otherwise removes when stdout is not a terminal.
+    typer.echo(text, nl=sys.stdout.isatty() and not text.endswith("\n"), color=True)
+
+
+def parse_cli_vars(variables: list[str] | None) -> dict[str, str]:
+    """Parse key=value arguments. The value is everything after the first ``=`` and stays a string.
+
+    Raises:
+        typer.BadParameter: If an argument is not in key=value format.
+
+    """
+    result: dict[str, str] = {}
+    for variable in variables or []:
+        key, separator, value = variable.partition("=")
+        if not separator or not key.strip():
+            raise typer.BadParameter(f"Invalid format '{variable}'. Expected key=value.")
+        result[key] = value
+    return result
 
 
 def find_graphql_query(name: str, directory: str | Path = ".") -> str:

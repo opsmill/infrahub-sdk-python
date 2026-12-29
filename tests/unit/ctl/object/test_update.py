@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from typer.testing import CliRunner
 
 from infrahub_sdk.ctl.cli_commands import app
+from tests.unit.ctl.object.conftest import DEVICE_ID, sent_mutations
+
+if TYPE_CHECKING:
+    from pytest_httpx import HTTPXMock
 
 runner = CliRunner()
 
@@ -297,3 +303,58 @@ def test_update_malformed_set_arg(bad_arg: str) -> None:
         result = runner.invoke(app, ["object", "update", "InfraDevice", "abc-123", "--set", bad_arg])
 
     assert result.exit_code != 0
+
+
+def test_update_removes_the_peer_of_an_optional_relationship_with_null(mock_device: HTTPXMock) -> None:
+    mock_device.add_response(
+        method="POST",
+        url="http://mock/graphql/main",
+        json={"data": {"DemoDeviceUpdate": {"ok": True, "object": {"id": DEVICE_ID}}}},
+    )
+
+    result = runner.invoke(app, ["object", "update", "DemoDevice", "device1", "--set", "backup_site=null"])
+
+    assert result.exit_code == 0, result.output
+    assert "Updated DemoDevice 'device1' successfully" in result.stdout
+    [mutation] = sent_mutations(mock_device)
+    assert f'DemoDeviceUpdate( data: {{ backup_site: null id: "{DEVICE_ID}" }} )' in mutation
+
+
+def test_update_reports_no_change_for_null_when_the_relationship_has_no_peer(mock_device: HTTPXMock) -> None:
+    result = runner.invoke(app, ["object", "update", "DemoDevice", "device1", "--set", "spare_site=null"])
+
+    assert result.exit_code == 0, result.output
+    assert "No changes" in result.stdout
+    assert not sent_mutations(mock_device)
+
+
+@dataclass
+class RefusedNullCase:
+    name: str
+    relationship: str
+    message: str
+
+
+REFUSED_NULL_CASES = [
+    RefusedNullCase(
+        name="mandatory",
+        relationship="site",
+        message="'site' cannot be null, because it is a mandatory relationship",
+    ),
+    RefusedNullCase(
+        name="cardinality-many",
+        relationship="tags",
+        message="'tags' cannot be null, because it is a relationship of cardinality many",
+    ),
+]
+
+
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in REFUSED_NULL_CASES])
+def test_update_refuses_null_for_a_relationship_that_it_cannot_empty(
+    case: RefusedNullCase, mock_device: HTTPXMock
+) -> None:
+    result = runner.invoke(app, ["object", "update", "DemoDevice", "device1", "--set", f"{case.relationship}=null"])
+
+    assert result.exit_code == 2
+    assert case.message in result.stderr
+    assert not sent_mutations(mock_device)

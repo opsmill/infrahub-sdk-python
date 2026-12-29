@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 
 from infrahub_sdk.ctl.client import initialize_client
 from infrahub_sdk.ctl.object.utils import resolve_node
@@ -37,8 +38,9 @@ async def delete_command(
     client = initialize_client(branch=branch)
     node = await resolve_node(client, kind, identifier, branch=branch)
 
-    if not yes:
-        typer.confirm(f"Delete {kind} '{node.display_label}'?", abort=True)
+    if not yes and not typer.confirm(f"Delete {kind} '{node.display_label}'?"):
+        console.print(f"[yellow]{kind} '{escape(identifier)}' was not deleted.")
+        raise typer.Exit(code=1)
 
     await node.delete()
     if node.display_label:

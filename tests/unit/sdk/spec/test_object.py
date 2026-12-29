@@ -360,6 +360,43 @@ async def test_get_relationship_info_tags(
     assert rel_info.format == format
 
 
+@dataclass
+class InvalidManyStructureCase:
+    name: str
+    data: dict | list
+    message: str
+
+
+INVALID_MANY_STRUCTURE_CASES = [
+    InvalidManyStructureCase(
+        name="dict_without_data",
+        data={"kind": "BuiltinTag"},
+        message="Invalid structure for a relationship of cardinality many, "
+        "either provide a dict with data as a list or a list of objects",
+    ),
+    InvalidManyStructureCase(
+        name="list_of_mixed_items",
+        data=["blue", {"name": "red"}],
+        message="Invalid structure for a relationship of cardinality many, "
+        "either provide a list of dict with data or a list of hfids",
+    ),
+]
+
+
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in INVALID_MANY_STRUCTURE_CASES])
+async def test_validate_format_names_the_allowed_structures_of_a_many_relationship(
+    client_with_schema_01: InfrahubClient, case: InvalidManyStructureCase
+) -> None:
+    file_data = InfrahubObjectFileData(
+        kind="BuiltinLocation", data=[{"name": "Mexico", "type": "Country", "tags": case.data}]
+    )
+
+    errors = await file_data.validate_format(client=client_with_schema_01)
+
+    assert errors[0].message == case.message
+    assert errors[0].position == [1, "tags"]
+
+
 async def test_get_relationship_info_generic_peer_without_hfid(client_with_generic_peer_schema: InfrahubClient) -> None:
     schema = await client_with_generic_peer_schema.schema.get(kind="TestingSubInterface")
 
