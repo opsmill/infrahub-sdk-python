@@ -517,6 +517,34 @@ class TestDownloadToDisk:
         assert dest.read_bytes() == NEW_CONTENT
         assert dest.stat().st_gid == group
 
+    async def test_every_name_of_an_existing_file_gets_the_new_content(
+        self, client_type: str, clients: BothClients, httpx_mock: HTTPXMock, tmp_path: Path
+    ) -> None:
+        dest = _existing_file(tmp_path)
+        other_name = tmp_path / "other-name.pdf"
+        other_name.hardlink_to(dest)
+        httpx_mock.add_response(content=NEW_CONTENT)
+
+        await _download(clients, client_type, dest)
+
+        assert dest.read_bytes() == NEW_CONTENT
+        assert other_name.read_bytes() == NEW_CONTENT
+        assert _entries(tmp_path) == [dest.name, other_name.name]
+
+    @pytest.mark.skipif(os.geteuid() == 0, reason="the root user can read every file")
+    async def test_a_file_without_read_permission_is_written(
+        self, client_type: str, clients: BothClients, httpx_mock: HTTPXMock, tmp_path: Path
+    ) -> None:
+        dest = _existing_file(tmp_path)
+        dest.chmod(0o200)
+        httpx_mock.add_response(content=NEW_CONTENT)
+
+        await _download(clients, client_type, dest)
+
+        assert stat.S_IMODE(dest.stat().st_mode) == 0o200
+        dest.chmod(0o600)
+        assert dest.read_bytes() == NEW_CONTENT
+
     @pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in IN_PLACE_CASES])
     async def test_a_file_that_cannot_be_replaced_is_written_in_place(
         self,
