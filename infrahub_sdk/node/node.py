@@ -1604,8 +1604,8 @@ class InfrahubNode(InfrahubNodeBase):
 
         if isinstance(self._schema, GenericSchemaAPI) and fragment:
             for child in self._schema.used_by:
-                child_schema = await self._client.schema.get(kind=child)
-                child_node = InfrahubNode(client=self._client, schema=child_schema)
+                child_schema = await self._client.schema.get(kind=child, branch=self._branch)
+                child_node = InfrahubNode(client=self._client, schema=child_schema, branch=self._branch)
 
                 # Add the attribute and the relationship already part of the parent to the exclude list for the children
                 exclude_parent = self._attributes + self._relationships
@@ -2950,8 +2950,8 @@ class InfrahubNodeSync(InfrahubNodeBase):
 
         if isinstance(self._schema, GenericSchemaAPI) and fragment:
             for child in self._schema.used_by:
-                child_schema = self._client.schema.get(kind=child)
-                child_node = InfrahubNodeSync(client=self._client, schema=child_schema)
+                child_schema = self._client.schema.get(kind=child, branch=self._branch)
+                child_node = InfrahubNodeSync(client=self._client, schema=child_schema, branch=self._branch)
 
                 exclude_parent = self._attributes + self._relationships
                 _, _, only_in_list2 = compare_lists(list1=include or [], list2=exclude_parent)
