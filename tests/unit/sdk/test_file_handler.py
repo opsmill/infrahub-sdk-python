@@ -407,16 +407,16 @@ def _existing_file_of_another_group(directory: Path) -> Path:
 
 
 def _refuse_in_directory(monkeypatch: pytest.MonkeyPatch, function: str, directory: Path) -> None:
-    """Make ``os.<function>`` fail for the entries of ``directory``.
+    """Make ``os.<function>`` fail when it reads or writes an entry of ``directory``.
 
     Mode bits cannot be used for this: the suite may run as root, which bypasses them.
     """
     real = getattr(os, function)
 
-    def refuse(path: str | os.PathLike[str], *args: object, **kwargs: object) -> object:
-        if Path(path).parent == directory:
-            raise PermissionError(errno.EPERM, "Operation not permitted", str(path))
-        return real(path, *args, **kwargs)
+    def refuse(*args: object, **kwargs: object) -> object:
+        if any(isinstance(arg, (str, os.PathLike)) and Path(arg).parent == directory for arg in args):
+            raise PermissionError(errno.EPERM, "Operation not permitted", str(directory))
+        return real(*args, **kwargs)
 
     monkeypatch.setattr(os, function, refuse)
 
