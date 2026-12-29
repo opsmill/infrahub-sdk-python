@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from typer.testing import CliRunner
 
 from infrahub_sdk.ctl.cli_commands import app
+
+if TYPE_CHECKING:
+    from pytest_httpx import HTTPXMock
 
 runner = CliRunner()
 
@@ -137,3 +141,22 @@ def test_delete_output_contains_id_and_label() -> None:
     assert result.exit_code == 0, result.stdout
     assert "unique-id-xyz" in result.stdout
     assert "specific-router" in result.stdout
+
+
+def test_delete_says_that_the_node_was_kept_when_the_answer_is_no(mock_device: HTTPXMock) -> None:
+    result = runner.invoke(app, ["object", "delete", "DemoDevice", "device1"], input="n\n")
+
+    assert result.exit_code == 1
+    assert "DemoDevice 'device1' was not deleted" in result.output
+    assert "Traceback" not in result.output
+    assert not [request for request in mock_device.get_requests() if b"DemoDeviceDelete" in request.content]
+
+
+def test_delete_stops_without_a_traceback_when_the_prompt_gets_no_answer(mock_device: HTTPXMock) -> None:
+    """End of input at the prompt raises the same exception as Ctrl-C."""
+    result = runner.invoke(app, ["object", "delete", "DemoDevice", "device1"], input="")
+
+    assert result.exit_code == 1
+    assert "Aborted" in result.stderr
+    assert "Traceback" not in result.output
+    assert not [request for request in mock_device.get_requests() if b"DemoDeviceDelete" in request.content]

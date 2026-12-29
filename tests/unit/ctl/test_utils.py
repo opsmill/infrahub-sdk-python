@@ -1,4 +1,5 @@
 import json
+from dataclasses import dataclass
 from io import StringIO
 from pathlib import Path
 from typing import Any
@@ -81,6 +82,57 @@ def test_catch_exception_async_passes_through_typer_exit() -> None:
     assert "human-readable failure message" in stdout
     assert "Traceback" not in stdout
     assert "Error: 1" not in stdout
+
+
+@dataclass
+class ControlFlowCase:
+    name: str
+    exc: Exception
+    exit_code: int
+    stderr: str
+
+
+CONTROL_FLOW_CASES = [
+    ControlFlowCase(name="abort", exc=typer.Abort(), exit_code=1, stderr="Aborted"),
+    ControlFlowCase(
+        name="bad-parameter",
+        exc=typer.BadParameter("wrong [value]"),
+        exit_code=2,
+        stderr="Invalid value: wrong [value]",
+    ),
+]
+
+
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in CONTROL_FLOW_CASES])
+def test_catch_exception_leaves_an_exception_of_the_command_line_to_typer(case: ControlFlowCase) -> None:
+    app = AsyncTyper()
+
+    @app.command()
+    @catch_exception(console=Console())
+    def fail() -> None:
+        raise case.exc
+
+    result = runner.invoke(app, [])
+
+    assert result.exit_code == case.exit_code
+    assert case.stderr in result.stderr
+    assert not result.stdout
+
+
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in CONTROL_FLOW_CASES])
+def test_catch_exception_async_leaves_an_exception_of_the_command_line_to_typer(case: ControlFlowCase) -> None:
+    app = AsyncTyper()
+
+    @app.command()
+    @catch_exception(console=Console())
+    async def fail() -> None:
+        raise case.exc
+
+    result = runner.invoke(app, [])
+
+    assert result.exit_code == case.exit_code
+    assert case.stderr in result.stderr
+    assert not result.stdout
 
 
 def test_print_graphql_errors_renders_the_server_errors() -> None:
