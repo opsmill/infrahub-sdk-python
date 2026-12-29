@@ -1057,7 +1057,7 @@ def _refuse_path_operation(monkeypatch: pytest.MonkeyPatch, name: str, path: Pat
 
     def refuse(self: Path, *args: object, **kwargs: object) -> object:
         mode = str(args[0] if args else kwargs.get("mode", "r"))
-        if self == path and (name != "open" or "w" in mode):
+        if self == path and (name != "open" or set(mode) & {"w", "+"}):
             raise PermissionError(errno.EACCES, "Permission denied", str(path))
         return real(self, *args, **kwargs)
 
