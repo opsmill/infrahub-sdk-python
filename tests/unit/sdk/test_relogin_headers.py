@@ -8,8 +8,11 @@ import pytest
 from infrahub_sdk import Config, InfrahubClient, InfrahubClientSync
 from infrahub_sdk.constants import Priority
 from infrahub_sdk.exceptions import AuthenticationError
+from infrahub_sdk.file_handler import FileHandler, FileHandlerSync
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from pytest_httpx import HTTPXMock
 
 client_types = ["standard", "sync"]
@@ -220,3 +223,73 @@ def test_merge_request_headers_layers_delta_over_live_base(client_type: str) -> 
 
     # An explicit per-request auth override is respected (the caller owns relogin in that case).
     assert client._merge_request_headers({"Authorization": "Bearer CALLER"})["Authorization"] == "Bearer CALLER"
+
+
+DOWNLOAD_URL = "http://mock/api/storage/files/file-1?branch=main"
+EXPIRED_TOKEN_BODY = {"errors": [{"message": "Expired Signature", "extensions": {"code": 401}}]}
+
+
+async def _download_to(client: InfrahubClient | InfrahubClientSync, dest: Path) -> int:
+    if isinstance(client, InfrahubClient):
+        return await FileHandler(client=client).download(node_id="file-1", branch="main", dest=dest)
+    return FileHandlerSync(client=client).download(node_id="file-1", branch="main", dest=dest)
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_download_to_disk_renews_an_expired_token(
+    client_type: str, httpx_mock: HTTPXMock, tmp_path: Path
+) -> None:
+    httpx_mock.add_response(method="GET", url=DOWNLOAD_URL, status_code=401, json=EXPIRED_TOKEN_BODY)
+    httpx_mock.add_response(method="POST", url="http://mock/api/auth/refresh", json={"access_token": "NEW"})
+    httpx_mock.add_response(method="GET", url=DOWNLOAD_URL, content=b"file content")
+    dest = tmp_path / "contract.pdf"
+
+    assert await _download_to(_build_password_client(client_type), dest) == len(b"file content")
+
+    assert dest.read_bytes() == b"file content"
+    downloads = httpx_mock.get_requests(url=DOWNLOAD_URL)
+    assert [request.headers["Authorization"] for request in downloads] == ["Bearer OLD", "Bearer NEW"]
+
+
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in REFRESH_CASES])
+@pytest.mark.parametrize("client_type", client_types)
+async def test_download_to_disk_renews_the_token_at_most_once(
+    client_type: str, case: RefreshCase, httpx_mock: HTTPXMock, tmp_path: Path
+) -> None:
+    httpx_mock.add_response(method="GET", url=DOWNLOAD_URL, status_code=401, json=case.body, is_reusable=True)
+    if case.expected_attempts > 1:
+        httpx_mock.add_response(method="POST", url="http://mock/api/auth/refresh", json={"access_token": "NEW"})
+    dest = tmp_path / "contract.pdf"
+
+    with pytest.raises(AuthenticationError, match=case.expected_message):
+        await _download_to(_build_password_client(client_type), dest)
+
+    assert len(httpx_mock.get_requests(url=DOWNLOAD_URL)) == case.expected_attempts
+    assert not dest.exists()
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_download_to_disk_does_not_renew_an_api_token(
+    client_type: str, httpx_mock: HTTPXMock, tmp_path: Path
+) -> None:
+    httpx_mock.add_response(method="GET", url=DOWNLOAD_URL, status_code=401, json=EXPIRED_TOKEN_BODY)
+    config = Config(address="http://mock", api_token="static-token")
+    client = InfrahubClient(config=config) if client_type == "standard" else InfrahubClientSync(config=config)
+
+    with pytest.raises(AuthenticationError, match="Expired Signature"):
+        await _download_to(client, tmp_path / "contract.pdf")
+
+    assert [str(request.url) for request in httpx_mock.get_requests()] == [DOWNLOAD_URL]
+
+
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in UNREADABLE_BODY_CASES])
+@pytest.mark.parametrize("client_type", client_types)
+async def test_download_to_disk_reports_a_401_with_a_body_it_cannot_read(
+    client_type: str, case: UnreadableBodyCase, httpx_mock: HTTPXMock, tmp_path: Path
+) -> None:
+    httpx_mock.add_response(method="GET", url=DOWNLOAD_URL, status_code=401, text=case.text)
+
+    with pytest.raises(AuthenticationError, match="HTTP 401"):
+        await _download_to(_build_password_client(client_type), tmp_path / "contract.pdf")
+
+    assert len(httpx_mock.get_requests()) == 1
