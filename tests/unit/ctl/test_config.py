@@ -1,0 +1,70 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from infrahub_sdk.ctl import config
+from infrahub_sdk.ctl.cli_commands import app
+from tests.helpers.cli import remove_ansi_color
+
+runner = CliRunner()
+
+# This command needs no Infrahub server.
+COMMAND = ["validate", "schema", "schema.yml"]
+
+
+@pytest.fixture(autouse=True)
+def project_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Run in an empty project, with settings that have not been loaded yet."""
+    monkeypatch.setattr(config.SETTINGS, "_settings", None)
+    monkeypatch.delenv(config.ENVVAR_CONFIG_FILE, raising=False)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "schema.yml").write_text('version: "1.0"\n', encoding="utf-8")
+    return tmp_path
+
+
+def test_config_file_option(project_directory: Path) -> None:
+    (project_directory / "production.toml").write_text('server_address = "http://production:8000"\n', encoding="utf-8")
+
+    result = runner.invoke(app, [*COMMAND, "--config-file", "production.toml"])
+
+    assert result.exit_code == 0
+    assert config.SETTINGS.active.server_address == "http://production:8000"
+
+
+def test_config_file_default_is_optional() -> None:
+    result = runner.invoke(app, COMMAND)
+
+    assert result.exit_code == 0
+    assert config.SETTINGS.active.server_address == "http://localhost:8000"
+
+
+@dataclass
+class MissingConfigFileCase:
+    name: str
+    config_file: str
+    args: list[str] = field(default_factory=list)
+    env: dict[str, str] = field(default_factory=dict)
+
+
+MISSING_CONFIG_FILE_CASES = [
+    MissingConfigFileCase(name="option", config_file="prodction.toml", args=["--config-file", "prodction.toml"]),
+    MissingConfigFileCase(
+        name="option-with-the-default-name", config_file="infrahubctl.toml", args=["--config-file", "infrahubctl.toml"]
+    ),
+    MissingConfigFileCase(
+        name="environment-variable", config_file="prodction.toml", env={"INFRAHUBCTL_CONFIG": "prodction.toml"}
+    ),
+]
+
+
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in MISSING_CONFIG_FILE_CASES])
+def test_config_file_named_by_the_user_not_found(case: MissingConfigFileCase) -> None:
+    result = runner.invoke(app, [*COMMAND, *case.args], env=case.env)
+
+    assert result.exit_code == 1
+    assert f"Unable to find the configuration file {case.config_file}" in remove_ansi_color(result.output)
+    assert "Schema is valid" not in result.output
