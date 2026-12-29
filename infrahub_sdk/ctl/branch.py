@@ -187,7 +187,7 @@ async def list_branch(_: str = CONFIG_PARAM) -> None:
             branch.origin_branch,
             f"{branch.branched_from} ({calculate_time_diff(branch.branched_from)})",
             "[green]True" if branch.sync_with_git else "[#FF7F50]False",
-            "[green]True" if default_branch.has_schema_changes else "[#FF7F50]False",
+            "[green]True" if branch.has_schema_changes else "[#FF7F50]False",
             "[green]True" if branch.is_default else "[#FF7F50]False",
             branch.status,
         )
