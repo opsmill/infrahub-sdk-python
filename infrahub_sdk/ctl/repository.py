@@ -87,8 +87,13 @@ def load_repository_config_file(repo_config_file: Path) -> dict:
 
     try:
         data = yaml.safe_load(yaml_data)
-    except yaml.YAMLError as exc:
+    except (yaml.YAMLError, ValueError) as exc:
         raise FileNotValidError(name=str(repo_config_file)) from exc
+
+    if data is None:
+        return {}
+    if not isinstance(data, dict):
+        raise FileNotValidError(name=str(repo_config_file))
 
     return data
 

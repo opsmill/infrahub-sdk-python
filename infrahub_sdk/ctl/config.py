@@ -8,11 +8,15 @@ from pathlib import Path
 import typer
 from pydantic import Field, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from rich.console import Console
+from rich.markup import escape
 
 DEFAULT_CONFIG_FILE = "infrahubctl.toml"
 ENVVAR_CONFIG_FILE = "INFRAHUBCTL_CONFIG"
 INFRAHUB_REPO_CONFIG_FILE = ".infrahub.yml"
 INFRAHUB_REPO_CONFIG_FILE_ALT = ".infrahub.yaml"
+
+console = Console()
 
 
 class Settings(BaseSettings):
@@ -74,6 +78,7 @@ class ConfiguredSettings:
 
         This is done to handle a ValidationErorr which is raised when settings are specified but invalid.
         In such cases, a message is printed to the screen indicating the settings which don't pass validation.
+        A file that is not valid TOML is reported in the same way.
 
         Args:
             config_file (str | Path, optional): Path to the configuration file. Defaults to "infrahubctl.toml".
@@ -87,6 +92,9 @@ class ConfiguredSettings:
             for error in exc.errors():
                 loc_str = [str(item) for item in error["loc"]]
                 print(f"  {'/'.join(loc_str)} | {error['msg']} ({error['type']})")
+            raise typer.Abort from None
+        except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
+            console.print(f"[red]Configuration file {escape(str(config_file))} is not valid TOML: {escape(str(exc))}")
             raise typer.Abort from None
 
 

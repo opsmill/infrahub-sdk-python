@@ -470,15 +470,16 @@ def _format_one_schema_file(
         The :class:`FormatOutcome` for this file.
 
     """
+    for entry in entries:
+        if not entry.valid or entry.content is None:
+            console.print(f"[red] {location}: {entry.error_message or 'invalid file'}")
+            return FormatOutcome.ERROR
+
     if len(entries) > 1:
         console.print(f"[yellow] Skipped {location}: multi-document files are not supported by format")
         return FormatOutcome.SKIPPED
 
     schema_file = entries[0]
-    if not schema_file.valid or schema_file.content is None:
-        console.print(f"[red] {location}: {schema_file.error_message or 'invalid file'}")
-        return FormatOutcome.ERROR
-
     if not is_schema_document(schema_file.content):
         return FormatOutcome.SKIPPED
 
@@ -551,10 +552,7 @@ def schema_format(
     )
     schema_files = SchemaFile.load_from_disk(paths=schemas)
 
-    # A genuine multi-document file yields several SchemaFile entries for the
-    # same location. The per-file ``multiple_documents`` flag is unreliable
-    # (it is set from a naive `---` substring count that also matches `---`
-    # inside comments), so group by location and count real documents instead.
+    # A multi-document file yields several SchemaFile entries for the same location.
     entries_by_location: dict[Path, list[SchemaFile]] = {}
     for schema_file in schema_files:
         entries_by_location.setdefault(schema_file.location, []).append(schema_file)

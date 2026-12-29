@@ -136,6 +136,15 @@ def test_format_skips_multi_document_file(tmp_path: Path) -> None:
     assert multi.read_text(encoding="utf-8").count("---") == 2
 
 
+def test_format_reports_invalid_document_of_a_multi_document_file(tmp_path: Path) -> None:
+    multi = _write(tmp_path / "multi.yml", 'version: "1.0"\n---\nnodes: [unclosed\n')
+
+    result = runner.invoke(app, env=WIDE, args=["format", "--check", str(multi)])
+
+    assert result.exit_code == 1
+    assert "Invalid YAML/JSON file" in remove_ansi_color(result.stdout)
+
+
 def test_format_reports_invalid_file(tmp_path: Path) -> None:
     bad = _write(tmp_path / "bad.yml", 'version: "1.0"\nnodes: [unclosed\n')
 

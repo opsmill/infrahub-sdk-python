@@ -1,6 +1,10 @@
+from pathlib import Path
+
 import pytest
 
+from infrahub_sdk.pytest_plugin.exceptions import FileNotValidError
 from infrahub_sdk.pytest_plugin.loader import MARKER_MAPPING
+from infrahub_sdk.pytest_plugin.utils import load_repository_config
 
 
 def test_help_message(pytester: pytest.Pytester) -> None:
@@ -28,6 +32,23 @@ def test_emptyconfig(pytester: pytest.Pytester) -> None:
 
     result = pytester.runpytest()
     result.assert_outcomes()
+
+
+def test_empty_repository_config(pytester: pytest.Pytester) -> None:
+    """An empty repository config file is read as a configuration without entries."""
+    (pytester.path / ".infrahub.yml").write_text("# queries:\n", encoding="utf-8")
+
+    result = pytester.runpytest()
+
+    assert result.ret == pytest.ExitCode.NO_TESTS_COLLECTED
+
+
+def test_repository_config_is_not_a_mapping(tmp_path: Path) -> None:
+    config_file = tmp_path / ".infrahub.yml"
+    config_file.write_text("- queries\n", encoding="utf-8")
+
+    with pytest.raises(FileNotValidError, match=r"\.infrahub\.yml"):
+        load_repository_config(config_file)
 
 
 def test_resource_markers_are_registered(pytester: pytest.Pytester) -> None:
