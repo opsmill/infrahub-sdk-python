@@ -1958,6 +1958,7 @@ class InfrahubClient(BaseClient):
             ServerNotReachableError: If we are not able to connect to the server.
             ServerNotResponsiveError: If the server didn't respond before the timeout expired, or the
                 connection was lost while the caller was reading the body.
+            AuthenticationError: If the access token has expired and cannot be renewed.
 
         """
         await self.login()
@@ -2001,18 +2002,23 @@ class InfrahubClient(BaseClient):
                 if (stack := open_stream.pop("stack", None)) is not None:
                     await stack.aclose()
 
+            async def send_with_relogin() -> httpx.Response:
+                response = await self._retry_handler.asend(send=send_with_rate_limit, url=url, state=retry_state)
+                if response.status_code != 401 or not _can_refresh_token(self):
+                    return response
+                await response.aread()
+                if not _should_refresh_token(response=response):
+                    return response
+                await close_stream()
+                try:
+                    await self.login(refresh=True)
+                except httpx.HTTPStatusError as exc:
+                    raise authentication_error_from_response(response=exc.response) from exc
+                return await self._retry_handler.asend(send=send_with_rate_limit, url=url, state=retry_state)
+
             try:
                 try:
-                    response = await self._retry_handler.asend(send=send_with_rate_limit, url=url, state=retry_state)
-                    if response.status_code == 401 and _can_refresh_token(self):
-                        await response.aread()
-                        if _should_refresh_token(response=response):
-                            await close_stream()
-                            await self.login(refresh=True)
-                            response = await self._retry_handler.asend(
-                                send=send_with_rate_limit, url=url, state=retry_state
-                            )
-                    yield response
+                    yield await send_with_relogin()
                 finally:
                     await close_stream()
             except CONNECTION_LOST_EXCEPTIONS as exc:
@@ -4355,6 +4361,7 @@ class InfrahubClientSync(BaseClient):
             ServerNotReachableError: If we are not able to connect to the server.
             ServerNotResponsiveError: If the server didn't respond before the timeout expired, or the
                 connection was lost while the caller was reading the body.
+            AuthenticationError: If the access token has expired and cannot be renewed.
 
         """
         self.login()
@@ -4398,16 +4405,23 @@ class InfrahubClientSync(BaseClient):
                 if (stack := open_stream.pop("stack", None)) is not None:
                     stack.close()
 
+            def send_with_relogin() -> httpx.Response:
+                response = self._retry_handler.send(send=send_with_rate_limit, url=url, state=retry_state)
+                if response.status_code != 401 or not _can_refresh_token(self):
+                    return response
+                response.read()
+                if not _should_refresh_token(response=response):
+                    return response
+                close_stream()
+                try:
+                    self.login(refresh=True)
+                except httpx.HTTPStatusError as exc:
+                    raise authentication_error_from_response(response=exc.response) from exc
+                return self._retry_handler.send(send=send_with_rate_limit, url=url, state=retry_state)
+
             try:
                 try:
-                    response = self._retry_handler.send(send=send_with_rate_limit, url=url, state=retry_state)
-                    if response.status_code == 401 and _can_refresh_token(self):
-                        response.read()
-                        if _should_refresh_token(response=response):
-                            close_stream()
-                            self.login(refresh=True)
-                            response = self._retry_handler.send(send=send_with_rate_limit, url=url, state=retry_state)
-                    yield response
+                    yield send_with_relogin()
                 finally:
                     close_stream()
             except CONNECTION_LOST_EXCEPTIONS as exc:
