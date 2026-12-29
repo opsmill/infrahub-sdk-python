@@ -592,6 +592,30 @@ class TestUploadIfChanged:
 
         assert result.was_uploaded is True
 
+    async def test_uses_the_given_name_for_a_path(
+        self,
+        client_type: str,
+        clients: BothClients,
+        file_object_schema: NodeSchemaAPI,
+        mock_node_update_with_file: HTTPXMock,
+        tmp_path: Path,
+    ) -> None:
+        source = tmp_path / "temporary-file.txt"
+        source.write_bytes(b"content")
+        data = {"id": "existing-file-node-456", "checksum": {"value": "old-server-digest"}}
+
+        if client_type == "standard":
+            node = InfrahubNode(client=clients.standard, schema=file_object_schema, data=data)
+            result = await node.upload_if_changed(source=source, name="contract.txt")
+        else:
+            node_sync = InfrahubNodeSync(client=clients.sync, schema=file_object_schema, data=data)
+            result = node_sync.upload_if_changed(source=source, name="contract.txt")
+
+        assert result.was_uploaded is True
+        [request] = mock_node_update_with_file.get_requests()
+        assert b'filename="contract.txt"' in request.content
+        assert b"temporary-file.txt" not in request.content
+
     async def test_requires_name_for_bytes(
         self,
         client_type: str,
