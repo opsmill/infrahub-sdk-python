@@ -30,6 +30,7 @@ class TestFileObjectAsync(TestInfrahubDockerClient, SchemaFileObject):
         )
         contract_bytes.upload_from_bytes(content=PDF_MAGIC_BYTES, name="contract.pdf")
         await contract_bytes.save()
+        assert contract_bytes.checksum.value == hashlib.sha1(PDF_MAGIC_BYTES, usedforsecurity=False).hexdigest()
 
         fetched = await client.get(kind=TESTING_FILE_CONTRACT, id=contract_bytes.id)
         assert fetched.contract_ref.value == "CONTRACT-CREATE-BYTES-001"
@@ -70,6 +71,7 @@ class TestFileObjectAsync(TestInfrahubDockerClient, SchemaFileObject):
         contract_to_update.description.value = "Updated contract"
         contract_to_update.upload_from_bytes(content=PNG_MAGIC_BYTES, name="updated.png")
         await contract_to_update.save()
+        assert contract_to_update.checksum.value == hashlib.sha1(PNG_MAGIC_BYTES, usedforsecurity=False).hexdigest()
 
         updated = await client.get(kind=TESTING_FILE_CONTRACT, id=contract.id, populate_store=False)
         assert updated.description.value == "Updated contract"
@@ -149,6 +151,7 @@ class TestFileObjectSync(TestInfrahubDockerClient, SchemaFileObject):
         )
         contract_bytes.upload_from_bytes(content=PDF_MAGIC_BYTES, name="contract_sync.pdf")
         contract_bytes.save()
+        assert contract_bytes.checksum.value == hashlib.sha1(PDF_MAGIC_BYTES, usedforsecurity=False).hexdigest()
 
         fetched = client_sync.get(kind=TESTING_FILE_CONTRACT, id=contract_bytes.id)
         assert fetched.contract_ref.value == "CONTRACT-CREATE-BYTES-SYNC-001"
@@ -189,6 +192,7 @@ class TestFileObjectSync(TestInfrahubDockerClient, SchemaFileObject):
         contract_to_update.description.value = "Updated contract sync"
         contract_to_update.upload_from_bytes(content=PNG_MAGIC_BYTES, name="updated_sync.png")
         contract_to_update.save()
+        assert contract_to_update.checksum.value == hashlib.sha1(PNG_MAGIC_BYTES, usedforsecurity=False).hexdigest()
 
         updated = client_sync.get(kind=TESTING_FILE_CONTRACT, id=contract.id, populate_store=False)
         assert updated.description.value == "Updated contract sync"

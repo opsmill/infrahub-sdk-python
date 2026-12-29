@@ -1101,6 +1101,25 @@ async def test_file_checks_compare_with_a_fetched_checksum(
     assert await resolve(case.call(contract, dest)) == case.fetched_value
 
 
+@pytest.mark.parametrize("client_type", client_types)
+async def test_the_checksum_of_an_uploaded_file_can_be_read_when_it_was_not_fetched(
+    only_clients: BothClients, httpx_mock: HTTPXMock, client_type: str
+) -> None:
+    edge = only_data.node_data(CONTRACT_ID, CONTRACT, file_name={"value": "contract.pdf"})
+    contract = await query_one(only_clients, client_type, httpx_mock, kind=CONTRACT, only=["file_name"], edge=edge)
+    stored = {"id": CONTRACT_ID, "checksum": {"value": CONTRACT_CHECKSUM}}
+    httpx_mock.add_response(
+        method="POST",
+        json={"data": {f"{CONTRACT}Update": {"ok": True, "object": stored}}},
+        match_headers={"X-Infrahub-Tracker": tracker_of(f"{CONTRACT}Update")},
+    )
+    contract.upload_from_bytes(content=CONTRACT_CONTENT, name="contract.pdf")
+
+    await resolve(contract.save())
+
+    assert await resolve(contract.matches_local_checksum(source=CONTRACT_CONTENT)) is True
+
+
 MUTATION_RESULT_QUERY: dict[str, Any] = {"ok": None, "object": {"id": None}}
 
 
