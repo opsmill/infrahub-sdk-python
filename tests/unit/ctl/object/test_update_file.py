@@ -2,13 +2,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
-from pytest_httpx import HTTPXMock
 from typer.testing import CliRunner
 
 from infrahub_sdk.ctl.cli_commands import app
 from tests.helpers.cli import remove_ansi_color
+
+if TYPE_CHECKING:
+    from pytest_httpx import HTTPXMock
 
 runner = CliRunner()
 
