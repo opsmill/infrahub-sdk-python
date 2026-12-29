@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import hashlib
+import os
+import shutil
+import tempfile
 from contextlib import suppress
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
-from typing import TYPE_CHECKING, BinaryIO, cast, overload
+from typing import IO, TYPE_CHECKING, BinaryIO, cast, overload
 
 import anyio
 import httpx
@@ -74,6 +77,65 @@ class PreparedFile:
     file_object: BinaryIO | None
     filename: str | None
     should_close: bool
+
+
+class _DownloadTarget:
+    """The file that a download to ``dest`` writes.
+
+    When ``dest`` is an existing file, the content goes to a temporary file, which replaces ``dest`` once it is complete.
+    Any other ``dest``, such as a new file or a named pipe, is written directly.
+    """
+
+    def __init__(self, dest: Path) -> None:
+        # Not for a worker thread: a cancelled task would leave the temporary file behind.
+        self._dest = dest
+        self._is_new = not dest.exists()
+        self._temporary: IO[bytes] | None = None
+        self._path = dest
+        if dest.is_file():
+            with dest.open("r+b"):  # a read-only file must be refused, although it could be replaced
+                pass
+            self._create_temporary_file()
+
+    def _create_temporary_file(self) -> None:
+        prefix = ".infrahub-download-"
+        try:
+            descriptor, name = tempfile.mkstemp(prefix=prefix, dir=self._dest.resolve().parent)
+        except OSError:  # for example a directory without write permission
+            descriptor, name = tempfile.mkstemp(prefix=prefix)
+        self._temporary = os.fdopen(descriptor, "wb")
+        self._path = Path(name)
+
+    def open(self) -> IO[bytes]:
+        return self._temporary or self._dest.open("wb")
+
+    def commit(self) -> None:
+        """Give ``dest`` the downloaded content. Called once the file is complete and closed."""
+        if self._temporary is None:
+            return
+        try:
+            self._replace_dest()
+        except OSError:  # for example a mount point, or a file whose owner cannot be kept
+            shutil.copyfile(self._path, self._dest)
+            self.discard()
+
+    def _replace_dest(self) -> None:
+        target = self._dest.resolve()
+        current, new = target.stat(), self._path.stat()
+        if (current.st_uid, current.st_gid) != (new.st_uid, new.st_gid):
+            os.chown(self._path, current.st_uid, current.st_gid)
+        shutil.copystat(target, self._path)
+        os.utime(self._path)
+        self._path.replace(target)
+
+    def discard(self) -> None:
+        """Remove what the download wrote. An error here must not hide the reason why the download failed."""
+        if self._temporary is not None:
+            with suppress(OSError):
+                self._temporary.close()
+        if self._temporary is not None or self._is_new:
+            with suppress(OSError):
+                self._path.resolve().unlink(missing_ok=True)
 
 
 class FileHandlerBase:
@@ -278,7 +340,7 @@ class FileHandler(FileHandlerBase):
 
         A transfer interrupted by a transient failure (the connection dropped or timed out mid-body) is
         restarted from the beginning when the client retries on failure, on the same time budget as the
-        stream initiation; ``dest`` is removed after a failed attempt so it never holds a partial body.
+        stream initiation; a failed attempt leaves ``dest`` as it was, so it never holds a partial body.
 
         Args:
             url: The URL to download from.
@@ -308,7 +370,7 @@ class FileHandler(FileHandlerBase):
                 raise
 
     async def _download_to_file(self, url: str, dest: Path, retry_state: RetryState) -> int:
-        """One attempt at streaming ``url`` into ``dest``; the file is removed again if the transfer fails."""
+        """One attempt at streaming ``url`` into ``dest``, which stays as it was if the transfer fails."""
         async with self._client._get_streaming(url=url, retry_state=retry_state) as resp:
             try:
                 resp.raise_for_status()
@@ -318,15 +380,15 @@ class FileHandler(FileHandlerBase):
                 self.handle_error_response(exc=exc)
 
             bytes_written = 0
-            f = await anyio.Path(dest).open("wb")  # a dest that cannot be opened is left as it was
+            target = _DownloadTarget(dest)
             try:
-                async with f:
+                async with anyio.wrap_file(await anyio.to_thread.run_sync(target.open)) as f:
                     async for chunk in resp.aiter_bytes(chunk_size=65536):
                         await f.write(chunk)
                         bytes_written += len(chunk)
+                await anyio.to_thread.run_sync(target.commit)
             except BaseException:
-                with suppress(OSError):  # the transfer error is the one to raise, not a failed cleanup
-                    await anyio.Path(dest).unlink(missing_ok=True)
+                target.discard()
                 raise
             return bytes_written
 
@@ -410,7 +472,7 @@ class FileHandlerSync(FileHandlerBase):
 
         A transfer interrupted by a transient failure (the connection dropped or timed out mid-body) is
         restarted from the beginning when the client retries on failure, on the same time budget as the
-        stream initiation; ``dest`` is removed after a failed attempt so it never holds a partial body.
+        stream initiation; a failed attempt leaves ``dest`` as it was, so it never holds a partial body.
 
         Args:
             url: The URL to download from.
@@ -440,7 +502,7 @@ class FileHandlerSync(FileHandlerBase):
                 raise
 
     def _download_to_file(self, url: str, dest: Path, retry_state: RetryState) -> int:
-        """One attempt at streaming ``url`` into ``dest``; the file is removed again if the transfer fails."""
+        """One attempt at streaming ``url`` into ``dest``, which stays as it was if the transfer fails."""
         with self._client._get_streaming(url=url, retry_state=retry_state) as resp:
             try:
                 resp.raise_for_status()
@@ -450,14 +512,14 @@ class FileHandlerSync(FileHandlerBase):
                 self.handle_error_response(exc=exc)
 
             bytes_written = 0
-            f = dest.open("wb")  # a dest that cannot be opened is left as it was
+            target = _DownloadTarget(dest)
             try:
-                with f:
+                with target.open() as f:
                     for chunk in resp.iter_bytes(chunk_size=65536):
                         f.write(chunk)
                         bytes_written += len(chunk)
+                target.commit()
             except BaseException:
-                with suppress(OSError):  # the transfer error is the one to raise, not a failed cleanup
-                    dest.unlink(missing_ok=True)
+                target.discard()
                 raise
             return bytes_written

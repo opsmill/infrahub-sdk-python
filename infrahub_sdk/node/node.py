@@ -1257,6 +1257,10 @@ class InfrahubNode(InfrahubNodeBase):
         This method is only available for nodes that inherit from CoreFileObject.
         The node must have been saved (have an id) before calling this method.
 
+        An existing file at ``dest`` is replaced after the download is complete,
+        so the disk holds both files during the download. If the download fails,
+        ``dest`` is left as it was.
+
         Args:
             dest: Optional destination path. If provided, the file will be streamed
                   directly to this path (memory-efficient for large files) and the
@@ -2619,6 +2623,10 @@ class InfrahubNodeSync(InfrahubNodeBase):
 
         This method is only available for nodes that inherit from CoreFileObject.
         The node must have been saved (have an id) before calling this method.
+
+        An existing file at ``dest`` is replaced after the download is complete,
+        so the disk holds both files during the download. If the download fails,
+        ``dest`` is left as it was.
 
         Args:
             dest: Optional destination path. If provided, the file will be streamed
