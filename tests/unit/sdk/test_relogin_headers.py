@@ -293,3 +293,20 @@ async def test_download_to_disk_reports_a_401_with_a_body_it_cannot_read(
         await _download_to(_build_password_client(client_type), tmp_path / "contract.pdf")
 
     assert len(httpx_mock.get_requests()) == 1
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_download_to_disk_reports_a_login_that_is_refused(
+    client_type: str, httpx_mock: HTTPXMock, tmp_path: Path
+) -> None:
+    httpx_mock.add_response(method="GET", url=DOWNLOAD_URL, status_code=401, json=EXPIRED_TOKEN_BODY)
+    httpx_mock.add_response(method="POST", url="http://mock/api/auth/refresh", status_code=401, json=EXPIRED_TOKEN_BODY)
+    httpx_mock.add_response(
+        method="POST",
+        url="http://mock/api/auth/login",
+        status_code=401,
+        json={"errors": [{"message": "Incorrect password", "extensions": {"code": 401}}]},
+    )
+
+    with pytest.raises(AuthenticationError, match="Incorrect password"):
+        await _download_to(_build_password_client(client_type), tmp_path / "contract.pdf")
