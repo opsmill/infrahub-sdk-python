@@ -88,7 +88,10 @@ class YamlFile(LocalFile):
 
         try:
             file_content = read_file(path)
+        except FileNotValidError as exc:
+            return [cls(location=path, error_message=exc.message, valid=False)]
 
+        try:
             has_multiple_document = bool(file_content.count("---") > 1)
 
             if has_multiple_document:
@@ -104,10 +107,6 @@ class YamlFile(LocalFile):
                     )
                 )
 
-        except FileNotValidError as exc:
-            yaml_files.append(
-                cls(location=path, multiple_documents=has_multiple_document, error_message=exc.message, valid=False)
-            )
         except (yaml.YAMLError, ParserError):
             yaml_files.append(cls._file_is_invalid(path, has_multiple_document))
 
