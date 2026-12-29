@@ -1,5 +1,6 @@
 import inspect
 from collections.abc import Generator
+from dataclasses import dataclass
 from io import StringIO
 from unittest import mock
 from unittest.mock import MagicMock
@@ -568,3 +569,70 @@ async def test_schema_load_surfaces_api_error_on_422(client: InfrahubClient, htt
     assert response.errors
     assert response.errors["errors"][0]["message"] == api_error_message
     assert not response.schema_updated
+
+
+@dataclass
+class BranchNameCase:
+    name: str
+    branch_name: str
+
+
+BRANCH_NAME_CASES = [
+    BranchNameCase(name="hash", branch_name="fix#123"),
+    BranchNameCase(name="ampersand", branch_name="fix&123"),
+    BranchNameCase(name="plus", branch_name="fix+123"),
+    BranchNameCase(name="percent", branch_name="fix%41"),
+    BranchNameCase(name="slash", branch_name="fix/123"),
+    BranchNameCase(name="plain", branch_name="main"),
+]
+
+
+@pytest.mark.parametrize("client_type", client_types)
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in BRANCH_NAME_CASES])
+async def test_schema_load_targets_the_named_branch(
+    clients: BothClients, client_type: str, case: BranchNameCase, httpx_mock: HTTPXMock
+) -> None:
+    httpx_mock.add_response(method="POST", json={"hash": "new", "previous_hash": "old"})
+
+    if client_type == "standard":
+        await clients.standard.schema.load(schemas=[{"version": "1.0"}], branch=case.branch_name)
+    else:
+        clients.sync.schema.load(schemas=[{"version": "1.0"}], branch=case.branch_name)
+
+    (request,) = httpx_mock.get_requests()
+    assert request.url.path == "/api/schema/load"
+    assert request.url.params.multi_items() == [("branch", case.branch_name)]
+
+
+@pytest.mark.parametrize("client_type", client_types)
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in BRANCH_NAME_CASES])
+async def test_schema_check_targets_the_named_branch(
+    clients: BothClients, client_type: str, case: BranchNameCase, httpx_mock: HTTPXMock
+) -> None:
+    httpx_mock.add_response(method="POST", status_code=202, json={"diff": {}})
+
+    if client_type == "standard":
+        await clients.standard.schema.check(schemas=[{"version": "1.0"}], branch=case.branch_name)
+    else:
+        clients.sync.schema.check(schemas=[{"version": "1.0"}], branch=case.branch_name)
+
+    (request,) = httpx_mock.get_requests()
+    assert request.url.path == "/api/schema/check"
+    assert request.url.params.multi_items() == [("branch", case.branch_name)]
+
+
+@pytest.mark.parametrize("client_type", client_types)
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in BRANCH_NAME_CASES])
+async def test_get_graphql_schema_reads_the_named_branch(
+    clients: BothClients, client_type: str, case: BranchNameCase, httpx_mock: HTTPXMock
+) -> None:
+    httpx_mock.add_response(method="GET", text="type Query")
+
+    if client_type == "standard":
+        await clients.standard.schema.get_graphql_schema(branch=case.branch_name)
+    else:
+        clients.sync.schema.get_graphql_schema(branch=case.branch_name)
+
+    (request,) = httpx_mock.get_requests()
+    assert request.url.path == "/schema.graphql"
+    assert request.url.params.multi_items() == [("branch", case.branch_name)]

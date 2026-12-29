@@ -998,6 +998,23 @@ async def test_graphql_url_encodes_branch_name(clients: BothClients, client_type
     assert client._graphql_url(branch_name=case.branch_name) == case.expected_url
 
 
+@pytest.mark.parametrize("client_type", client_types)
+@pytest.mark.parametrize("query_name", ["devices #1", "devices?", "devices%41", "devices"])
+async def test_query_gql_query_runs_the_named_query(
+    clients: BothClients, client_type: str, query_name: str, httpx_mock: HTTPXMock
+) -> None:
+    httpx_mock.add_response(method="POST", json={"data": {}})
+
+    if client_type == "standard":
+        await clients.standard.query_gql_query(name=query_name, branch_name="fix#123")
+    else:
+        clients.sync.query_gql_query(name=query_name, branch_name="fix#123")
+
+    (request,) = httpx_mock.get_requests()
+    assert request.url.path == f"/api/query/{query_name}"
+    assert request.url.params.multi_items() == [("branch", "fix#123"), ("update_group", "false")]
+
+
 @dataclass
 class CatalogueParityCase:
     name: str
