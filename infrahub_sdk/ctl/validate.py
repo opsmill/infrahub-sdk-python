@@ -37,15 +37,25 @@ async def validate_schema(schema: Path, _: str = CONFIG_PARAM) -> None:
         console.print(f"[red]Unable to find {schema}")
         raise typer.Exit(1)
 
-    result = validate_schema_offline(schema=schema_data[0].payload)
+    has_error = False
+    for schema_file in schema_data:
+        result = validate_schema_offline(schema=schema_file.payload)
 
-    for warning in result.warnings:
-        console.print(f"[yellow]{escape(warning.message)}")
+        for warning in result.warnings:
+            console.print(f"[yellow]{escape(warning.message)}")
 
-    if not result.valid:
-        console.print(f"[red]Schema not valid, found {len(result.errors)} error(s)")
+        if result.valid:
+            continue
+
+        has_error = True
+        document = str(schema_file.location)
+        if schema_file.multiple_documents:
+            document += f" [{schema_file.document_position}]"
+        console.print(f"[red]Schema not valid, found {len(result.errors)} error(s) in {escape(document)}")
         for error in result.errors:
             console.print(f"  {escape(error.message)}")
+
+    if has_error:
         raise typer.Exit(1)
 
     console.print("[green]Schema is valid !!")
