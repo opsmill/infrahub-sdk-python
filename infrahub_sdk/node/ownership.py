@@ -8,8 +8,10 @@ OWNERS_KEY = "owners"
 SOURCES_KEY = "sources"
 OWNERSHIP_KEY = "ownership"
 METADATA_NODE_INPUT_KEYS = ("id", "hfid", "kind")
-# The keys of a relationship given as a dict with its peers, its owners and its sources.
-RELATIONSHIP_OBJECT_KEYS = frozenset({"peer", "peers", OWNERS_KEY, SOURCES_KEY})
+# Only a profile or an object template takes the two last ones, which it gives to its nodes.
+NODE_METADATA_INPUT_KEYS = frozenset({OWNERS_KEY, SOURCES_KEY, "target_owners", "target_sources"})
+# The keys that only the response of the server has for a relationship.
+RELATIONSHIP_RESPONSE_KEYS = frozenset({"node", "edges", OWNERSHIP_KEY})
 
 
 class MetadataNode:
@@ -46,6 +48,11 @@ class MetadataNode:
         return {"id": None, "hfid": None, "kind": None, "display_label": None, "is_deleted": None}
 
 
+def read_metadata_nodes(data: list[dict[str, Any]] | None) -> tuple[MetadataNode, ...]:
+    """Read owners or sources from a response. A tuple, because a save would not send a change made in place."""
+    return tuple(MetadataNode(node) for node in data or [])
+
+
 class Ownership:
     """The owners that apply to a node, to an attribute or to a relationship, and where they come from.
 
@@ -54,7 +61,7 @@ class Ownership:
         origin (str | None): Where the owners that apply come from, such as ``SELF``, ``OBJECT``, ``PARENT``,
             ``PROFILE`` or ``TEMPLATE``. ``None`` when no owner applies.
         origin_node (MetadataNode | None): The node that holds the owners that apply.
-        owners (list[MetadataNode]): The owners that apply, own or inherited.
+        owners (tuple[MetadataNode, ...]): The owners that apply, own or inherited.
 
     """
 
@@ -69,7 +76,7 @@ class Ownership:
         self.origin: str | None = data.get("origin")
         origin_node = data.get("origin_node")
         self.origin_node: MetadataNode | None = MetadataNode(origin_node) if origin_node else None
-        self.owners: list[MetadataNode] = [MetadataNode(owner) for owner in data.get("owners") or []]
+        self.owners = read_metadata_nodes(data.get("owners"))
 
     def __repr__(self) -> str:
         return f"Ownership(state={self.state!r}, origin={self.origin!r}, owners={self.owners!r})"
@@ -128,8 +135,15 @@ def metadata_nodes_input(value: Any, name: str) -> list[dict[str, Any]] | None:
     return [metadata_node_input(item) for item in value]
 
 
+def mark_as_response(data: Any) -> Any:
+    """Add an empty ``ownership`` to ``sources`` that a query read alone, so that they are not taken as an assignment."""
+    if isinstance(data, dict) and SOURCES_KEY in data and OWNERSHIP_KEY not in data:
+        return {**data, OWNERSHIP_KEY: None}
+    return data
+
+
 def is_owners_input(data: Any) -> TypeGuard[dict[str, Any]]:
-    """Return whether the data gives only owners or sources to send, for a node or for a relationship."""
+    """Return whether the data of a relationship gives only owners or sources, and no peer."""
     return isinstance(data, dict) and bool(data) and set(data) <= {OWNERS_KEY, SOURCES_KEY}
 
 
@@ -137,111 +151,73 @@ def is_node_metadata_input(data: Any) -> TypeGuard[dict[str, Any]]:
     """Return whether the ``node_metadata`` of a node gives owners or sources to send.
 
     Raises:
-        ValueError: If the data gives ``owners`` next to a key other than ``sources``.
+        ValueError: If the data gives ``owners`` next to a key that is not an input.
 
     """
-    if isinstance(data, dict) and OWNERS_KEY in data and (unknown := sorted(set(data) - {OWNERS_KEY, SOURCES_KEY})):
+    if not isinstance(data, dict) or not data:
+        return False
+    unknown = sorted(set(data) - NODE_METADATA_INPUT_KEYS)
+    if unknown and OWNERS_KEY in data:
         raise ValueError(
-            f"node_metadata takes only 'owners' and 'sources', not {', '.join(repr(key) for key in unknown)}"
+            f"node_metadata takes only {', '.join(sorted(NODE_METADATA_INPUT_KEYS))}, not {', '.join(unknown)}"
         )
-    return is_owners_input(data)
-
-
-def split_relationship_object(data: Any, peer_key: str) -> tuple[Any, dict[str, Any]]:
-    """Separate the peers of a relationship from the owners and the sources given next to them.
-
-    Args:
-        data (Any): The data given for the relationship.
-        peer_key (str): ``peer`` for a relationship of cardinality one, ``peers`` for cardinality many.
-
-    Returns:
-        The peer or the peers, and the owners and the sources that were given. Data that is not a dict with
-        only ``peer`` or ``peers``, ``owners`` and ``sources`` is returned as it is.
-
-    Raises:
-        ValueError: If the data gives ``peers`` to a relationship of cardinality one, or ``peer`` to a
-            relationship of cardinality many.
-
-    """
-    if not isinstance(data, dict) or not data or not set(data) <= RELATIONSHIP_OBJECT_KEYS:
-        return data, {}
-    if wrong_key := ({"peer", "peers"} - {peer_key}) & set(data):
-        raise ValueError(f"Use '{peer_key}' instead of '{wrong_key.pop()}' to give this relationship its {peer_key}")
-    given = {key: data[key] for key in (OWNERS_KEY, SOURCES_KEY) if key in data}
-    return data.get(peer_key), given
+    return not unknown
 
 
 class OwnersAndSources:
-    """Owners and sources of an attribute or a relationship.
-
-    Reading them needs a query with ``include_owners=True``. A value assigned to ``owners`` or ``sources`` is sent
-    by the next save of the node. Without an assignment, a save sends neither, so the server keeps what it has.
+    """The owners and the sources of one attribute or one relationship.
 
     Attributes:
         ownership (Ownership | None): The owners that apply and where they come from, when they were fetched.
+        owners (tuple[MetadataNode, ...] | None): The owners assigned, else the owners that apply when they were
+            fetched.
+        sources (tuple[MetadataNode, ...] | None): The sources assigned, else the sources that were fetched.
+        pending (dict[str, list[dict[str, Any]] | None]): The assigned owners and sources, which the next save sends.
+            A value read from the server is not in it, so a save does not make inherited owners own owners.
 
     """
 
-    ownership: Ownership | None = None
-    _sources: list[MetadataNode] | None = None
-    _owners_input: tuple[Any] | None = None
-    _sources_input: tuple[Any] | None = None
-    _owners_assigned: tuple[Any] | None = None
-    _sources_assigned: tuple[Any] | None = None
+    def __init__(self, on_peer_of_many: bool = False) -> None:
+        """Start with nothing fetched and nothing assigned.
 
-    @property
-    def owners(self) -> Any:
-        """Return the owners assigned to this field, else the owners that apply when they were fetched.
-
-        Assign a list of nodes, IDs or ``{"hfid": ..., "kind": ...}`` dictionaries to give the field its own owners,
-        an empty list to give it no owner, or ``None`` to let it inherit its owners.
-
-        Returns:
-            Any: The assigned value, else a list of :class:`MetadataNode`, else ``None`` when the owners were
-            not fetched.
+        Args:
+            on_peer_of_many (bool): Whether this is for one peer of a relationship of cardinality many, which has no
+                owners and no sources of its own.
 
         """
-        if self._owners_assigned is not None:
-            return self._owners_assigned[0]
-        return self.ownership.owners if self.ownership else None
+        self.ownership: Ownership | None = None
+        self.owners: tuple[MetadataNode, ...] | None = None
+        self.sources: tuple[MetadataNode, ...] | None = None
+        self.pending: dict[str, list[dict[str, Any]] | None] = {}
+        self._on_peer_of_many = on_peer_of_many
 
-    @owners.setter
-    def owners(self, value: Any) -> None:
-        self._owners_input = (metadata_nodes_input(value, name=OWNERS_KEY),)
-        self._owners_assigned = (value,)
+    def assign(self, name: str, value: Any) -> None:
+        """Set the owners or the sources that the next save sends.
 
-    @property
-    def sources(self) -> Any:
-        """Return the sources assigned to this field, else its sources when they were fetched.
-
-        Assign a list of nodes, IDs or ``{"hfid": ..., "kind": ...}`` dictionaries to give the field its sources, or an
-        empty list to give it no source.
-
-        Returns:
-            Any: The assigned value, else a list of :class:`MetadataNode`, else ``None`` when the sources were
-            not fetched.
+        Raises:
+            ValueError: If the value is on a peer of a relationship of cardinality many, or gives ``None`` as sources.
 
         """
-        if self._sources_assigned is not None:
-            return self._sources_assigned[0]
-        return self._sources
-
-    @sources.setter
-    def sources(self, value: Any) -> None:
-        if value is None:
+        if self._on_peer_of_many:
+            raise ValueError(f"A peer has no {name}: give the {name} to the relationship, next to its peers")
+        if name == SOURCES_KEY and value is None:
             raise ValueError("sources must be a list: use an empty list to give no source")
-        self._sources_input = (metadata_nodes_input(value, name=SOURCES_KEY),)
-        self._sources_assigned = (value,)
+        nodes = metadata_nodes_input(value, name=name)
+        self.pending[name] = nodes
+        setattr(self, name, None if nodes is None else read_metadata_nodes(nodes))
 
-    def _load_owners_response(self, data: dict[str, Any]) -> bool:
-        """Read the owners and the sources from the data of a response. Return whether the data held them.
+    def load(self, data: dict[str, Any]) -> None:
+        """Read the owners and the sources of a response, or take those that a user gave.
 
         Raises:
             ValueError: If the data holds both ``ownership``, which a response gives, and ``owners``, which sets them.
 
         """
         if OWNERSHIP_KEY not in data:
-            return False
+            for name in (OWNERS_KEY, SOURCES_KEY):
+                if name in data:
+                    self.assign(name, data[name])
+            return
         if OWNERS_KEY in data:
             raise ValueError(
                 "Give 'owners' to set the owners: 'ownership' is what the server returns, it cannot be set"
@@ -249,31 +225,61 @@ class OwnersAndSources:
         # The server can return no ownership next to the sources, which are still what it stores, not a new value.
         ownership = data[OWNERSHIP_KEY]
         self.ownership = Ownership(ownership) if isinstance(ownership, dict) else None
-        self._sources = [MetadataNode(source) for source in data.get(SOURCES_KEY) or []]
-        return True
+        self.owners = self.ownership.owners if self.ownership else None
+        self.sources = read_metadata_nodes(data.get(SOURCES_KEY))
 
-    def _load_owners_input(self, data: dict[str, Any]) -> None:
-        """Take the owners and the sources that a user gave next to a value, a peer or peers."""
-        if OWNERS_KEY in data:
-            self.owners = data[OWNERS_KEY]
-        if SOURCES_KEY in data:
-            self.sources = data[SOURCES_KEY]
+    def load_relationship(self, data: Any, peer_key: str) -> Any:
+        """Load the owners and the sources from the data of a relationship, and return the rest: its peers.
 
-    def _pending_owners_input(self) -> dict[str, Any]:
-        """Return the owners and the sources that the next mutation sends."""
-        pending: dict[str, Any] = {}
-        if self._owners_input is not None:
-            pending[OWNERS_KEY] = self._owners_input[0]
-        if self._sources_input is not None:
-            pending[SOURCES_KEY] = self._sources_input[0]
-        return pending
+        Args:
+            data (Any): The data of the relationship.
+            peer_key (str): ``peer`` for a relationship of cardinality one, ``peers`` for cardinality many.
 
-    def _copy_pending_owners_from(self, other: OwnersAndSources) -> None:
-        """Keep the owners and the sources to send when a relationship gets another peer."""
-        for name in ("_owners_input", "_sources_input", "_owners_assigned", "_sources_assigned"):
-            if getattr(self, name) is None:
-                setattr(self, name, getattr(other, name))
+        Returns:
+            Any: The peer or the peers.
 
-    def _mark_owners_sent(self) -> None:
-        self._owners_input = None
-        self._sources_input = None
+        Raises:
+            ValueError: If the data gives ``peers`` to a relationship of cardinality one, ``peer`` to a relationship
+                of cardinality many, or another key next to the peers.
+
+        """
+        if not isinstance(data, dict) or not data:
+            return data
+        if RELATIONSHIP_RESPONSE_KEYS & data.keys():
+            if OWNERSHIP_KEY in data:
+                self.load(data)
+            return data
+
+        self.load(data)
+        peers = {key: value for key, value in data.items() if key not in {OWNERS_KEY, SOURCES_KEY}}
+        if wrong_key := ({"peer", "peers"} - {peer_key}) & peers.keys():
+            raise ValueError(
+                f"Use '{peer_key}' instead of '{wrong_key.pop()}' to give this relationship its {peer_key}"
+            )
+        if peer_key not in peers:
+            return peers or None
+        if other_keys := sorted(peers.keys() - {peer_key}):
+            raise ValueError(f"Only owners and sources go next to '{peer_key}', not {', '.join(other_keys)}")
+        return peers[peer_key]
+
+    def keep(self, previous: OwnersAndSources) -> None:
+        """Keep the owners and the sources of a relationship that gets another peer, except those given with it."""
+        self.ownership = previous.ownership
+        for name in (OWNERS_KEY, SOURCES_KEY):
+            if name not in self.pending:
+                setattr(self, name, getattr(previous, name))
+        self.pending = {**previous.pending, **self.pending}
+
+
+class MetadataNodesField:
+    """The ``owners`` or the ``sources`` of an attribute or a relationship, which holds an ``OwnersAndSources``."""
+
+    def __set_name__(self, owner: type, name: str) -> None:
+        self._name = name
+
+    def __get__(self, instance: Any, owner: type | None = None) -> Any:
+        """Return the assigned value, else what was fetched, else ``None``."""
+        return self if instance is None else getattr(instance._owners_and_sources, self._name)
+
+    def __set__(self, instance: Any, value: Any) -> None:
+        instance._owners_and_sources.assign(self._name, value)

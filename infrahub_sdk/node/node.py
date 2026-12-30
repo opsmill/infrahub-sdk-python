@@ -51,8 +51,10 @@ from .mutation_result import (
 from .ownership import (
     OWNERS_KEY,
     SOURCES_KEY,
+    OwnersAndSources,
     is_node_metadata_input,
     is_owners_input,
+    mark_as_response,
     metadata_nodes_input,
     owners_query_data,
 )
@@ -436,10 +438,15 @@ class InfrahubNodeBase:
 
     def _mark_owners_sent(self) -> None:
         self._node_metadata_input = None
-        for name in self._attributes:
-            self._attribute_data[name]._mark_owners_sent()
-        for name in self._relationships:
-            getattr(self, name)._mark_owners_sent()
+        for name in (*self._attributes, *self._relationships):
+            self._owners_and_sources_of(name).pending = {}
+
+    def _owners_and_sources_of(self, name: str) -> OwnersAndSources:
+        return getattr(self, name)._owners_and_sources
+
+    def _relationship_owners_input(self) -> dict[str, dict[str, Any]]:
+        """The owners and the sources to send for each relationship that has some, by name."""
+        return {name: pending for name in self._relationships if (pending := self._owners_and_sources_of(name).pending)}
 
     def _init_attributes(self, data: dict | None = None) -> None:
         for attr_schema in self._schema.attributes:
@@ -735,34 +742,21 @@ class InfrahubNodeBase:
         }
 
     def _add_owners_input(self, data: dict[str, Any]) -> None:
-        node_metadata = dict(self._node_metadata_input or {})
+        """Add the owners and the sources of the node and of its attributes. Those of a relationship need its object."""
         for name in self._attributes:
-            if pending := self._attribute_data[name]._pending_owners_input():
+            if pending := self._owners_and_sources_of(name).pending:
                 data.setdefault(name, {}).update(pending)
-        for name in self._relationships:
-            pending = getattr(self, name)._pending_owners_input()
-            # A server that takes each relationship as a list of peers reads the relationship owners here.
-            if OWNERS_KEY in pending:
-                node_metadata.setdefault("field_owners", []).append({"field": name, OWNERS_KEY: pending[OWNERS_KEY]})
-            if SOURCES_KEY in pending:
-                node_metadata.setdefault("field_sources", []).append({"field": name, SOURCES_KEY: pending[SOURCES_KEY]})
-        if node_metadata:
-            data["node_metadata"] = node_metadata
+        if self._node_metadata_input:
+            data["node_metadata"] = dict(self._node_metadata_input)
 
     def _sends_relationship_input(self, data: dict[str, Any]) -> bool:
-        node_metadata = data.get("node_metadata", {})
-        return (
-            "field_owners" in node_metadata
-            or "field_sources" in node_metadata
-            or any(name in data for name in self._relationships)
-        )
+        return any(name in data for name in self._relationships) or bool(self._relationship_owners_input())
 
-    def _refuse_relationship_sources(self, data: dict[str, Any]) -> None:
-        # A server that takes each relationship as a list of peers has no input for the sources of a relationship.
-        if entries := data.get("node_metadata", {}).get("field_sources"):
-            names = ", ".join(repr(entry["field"]) for entry in entries)
+    def _refuse_relationship_owners(self) -> None:
+        # A server that takes each relationship as a list of peers has no input for its owners and its sources.
+        if names := ", ".join(repr(name) for name in self._relationship_owners_input()):
             raise FeatureNotSupportedError(
-                f"This Infrahub server takes no sources on a relationship, so the sources of {names} of "
+                f"This Infrahub server takes no owners and no sources on a relationship, so those of {names} of "
                 f"{self._schema.kind} cannot be set."
             )
 
@@ -773,13 +767,8 @@ class InfrahubNodeBase:
                 rel_schema = self._schema.get_relationship(name=name)
                 key = "peers" if rel_schema.cardinality == RelationshipCardinality.MANY else "peer"
                 data[name] = {key: data[name]}
-
-        node_metadata = data.get("node_metadata", {})
-        for metadata_key, key in (("field_owners", OWNERS_KEY), ("field_sources", SOURCES_KEY)):
-            for entry in node_metadata.pop(metadata_key, []):
-                data.setdefault(entry["field"], {})[key] = entry[key]
-        if "node_metadata" in data and not node_metadata:
-            data.pop("node_metadata")
+        for name, pending in self._relationship_owners_input().items():
+            data.setdefault(name, {}).update(pending)
 
     @staticmethod
     def _keeps_unmodified_key(data_item: dict, item_key: str) -> bool:
@@ -882,14 +871,11 @@ class InfrahubNodeBase:
             data_to_clean = data["node"]
 
         for key, value in data_to_clean.items():
-            if "__alias__" in key:
-                clean_key = key.split("__")[-1]
-                clean[clean_key] = value
-            else:
-                clean[key] = value
+            clean_key = key.split("__")[-1] if "__alias__" in key else key
+            clean[clean_key] = mark_as_response(value)
 
         if under_node:
-            complete = {k: v for k, v in data.items() if k != "node"}
+            complete = {k: mark_as_response(v) for k, v in data.items() if k != "node"}
             complete["node"] = clean
             return complete
         return clean
@@ -1301,16 +1287,17 @@ class InfrahubNode(InfrahubNodeBase):
                     message=f"Unable to find relationship schema for '{name}' on {self._schema.kind}",
                 )
             rel_schema = rel_schemas[0]
+            current = self._relationship_cardinality_one_data[name]
             if is_owners_input(value):
                 # Owners or sources given without `peer` leave the peer in place.
-                self._relationship_cardinality_one_data[name]._load_owners_input(value)
+                current._owners_and_sources.load(value)
                 return
             new_rel = RelatedNode(
                 name=rel_schema.name, branch=self._branch, client=self._client, schema=rel_schema, data=value
             )
             new_rel._peer_has_been_mutated = True
             new_rel._bind(node=self, present=True)
-            new_rel._copy_pending_owners_from(self._relationship_cardinality_one_data[name])
+            new_rel._owners_and_sources.keep(current._owners_and_sources)
             self._relationship_cardinality_one_data[name] = new_rel
             return
 
@@ -2220,7 +2207,7 @@ class InfrahubNode(InfrahubNodeBase):
         if self._client._relationship_input_object:
             self._use_relationship_input_objects(data=data)
         else:
-            self._refuse_relationship_sources(data=data)
+            self._refuse_relationship_owners()
         return input_data
 
     @overload
@@ -2931,16 +2918,17 @@ class InfrahubNodeSync(InfrahubNodeBase):
                     message=f"Unable to find relationship schema for '{name}' on {self._schema.kind}",
                 )
             rel_schema = rel_schemas[0]
+            current = self._relationship_cardinality_one_data[name]
             if is_owners_input(value):
                 # Owners or sources given without `peer` leave the peer in place.
-                self._relationship_cardinality_one_data[name]._load_owners_input(value)
+                current._owners_and_sources.load(value)
                 return
             new_rel = RelatedNodeSync(
                 name=rel_schema.name, branch=self._branch, client=self._client, schema=rel_schema, data=value
             )
             new_rel._peer_has_been_mutated = True
             new_rel._bind(node=self, present=True)
-            new_rel._copy_pending_owners_from(self._relationship_cardinality_one_data[name])
+            new_rel._owners_and_sources.keep(current._owners_and_sources)
             self._relationship_cardinality_one_data[name] = new_rel
             return
 
@@ -3846,7 +3834,7 @@ class InfrahubNodeSync(InfrahubNodeBase):
         if self._client._relationship_input_object:
             self._use_relationship_input_objects(data=data)
         else:
-            self._refuse_relationship_sources(data=data)
+            self._refuse_relationship_owners()
         return input_data
 
     @overload

@@ -18,7 +18,7 @@ from .constants import (
 )
 from .inline_peers import INLINE_INPUT_PEERS_FEATURE_NOT_SUPPORTED_MESSAGE, peers_are_inline_input
 from .metadata import NodeMetadata, RelationshipMetadata
-from .ownership import OwnersAndSources, owners_query_data, split_relationship_object
+from .ownership import MetadataNodesField, OwnersAndSources, Ownership, owners_query_data
 from .related_node import PeerT, PeerTSync, RelatedNode, RelatedNodeSync
 
 if TYPE_CHECKING:
@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from .node import InfrahubNode, InfrahubNodeBase, InfrahubNodeSync
 
 
-class RelationshipManagerBase(OwnersAndSources, Generic[PeerT]):
+class RelationshipManagerBase(Generic[PeerT]):
     """Base class for :class:`RelationshipManager` and :class:`RelationshipManagerSync`.
 
     A ``RelationshipManagerBase`` exposes a cardinality-many relationship as a list of
@@ -77,6 +77,15 @@ class RelationshipManagerBase(OwnersAndSources, Generic[PeerT]):
 
         self._peers: list[RelatedNode[PeerT] | RelatedNodeSync[PeerT]] = []
         self._peers_assigned = False
+        self._owners_and_sources = OwnersAndSources()
+
+    owners = MetadataNodesField()
+    sources = MetadataNodesField()
+
+    @property
+    def ownership(self) -> Ownership | None:
+        """Return the owners that apply and where they come from, when the query asked for them."""
+        return self._owners_and_sources.ownership
 
     @property
     def peers(self) -> list[RelatedNode[PeerT] | RelatedNodeSync[PeerT]]:
@@ -319,17 +328,13 @@ class RelationshipManager(RelationshipManagerBase[PeerT]):
 
         super().__init__(name=name, schema=schema, branch=branch)
 
-        data, owners_input = split_relationship_object(data, peer_key="peers")
-        self._load_owners_input(owners_input)
+        data = self._owners_and_sources.load_relationship(data, peer_key="peers")
 
         self.initialized = data is not None
         self._has_update = False
 
         if data is None:
             return
-
-        if isinstance(data, dict):
-            self._load_owners_response(data)
 
         if isinstance(data, list):
             for item in data:
@@ -550,17 +555,13 @@ class RelationshipManagerSync(RelationshipManagerBase[PeerTSync]):
 
         super().__init__(name=name, schema=schema, branch=branch)
 
-        data, owners_input = split_relationship_object(data, peer_key="peers")
-        self._load_owners_input(owners_input)
+        data = self._owners_and_sources.load_relationship(data, peer_key="peers")
 
         self.initialized = data is not None
         self._has_update = False
 
         if data is None:
             return
-
-        if isinstance(data, dict):
-            self._load_owners_response(data)
 
         if isinstance(data, list):
             for item in data:

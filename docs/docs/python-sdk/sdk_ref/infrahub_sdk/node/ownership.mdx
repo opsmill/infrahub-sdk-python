@@ -9,6 +9,14 @@ Owners and sources of a node, of an attribute and of a relationship.
 
 ## Functions
 
+### `read_metadata_nodes`
+
+```python
+read_metadata_nodes(data: list[dict[str, Any]] | None) -> tuple[MetadataNode, ...]
+```
+
+Read owners or sources from a response. A tuple, because a save would not send a change made in place.
+
 ### `owners_query_data`
 
 ```python
@@ -41,13 +49,21 @@ Convert a list of owners or sources to the form of the mutation input. ``None`` 
 
 - `TypeError`: If ``value`` is neither ``None`` nor a list or a tuple.
 
+### `mark_as_response`
+
+```python
+mark_as_response(data: Any) -> Any
+```
+
+Add an empty ``ownership`` to ``sources`` that a query read alone, so that they are not taken as an assignment.
+
 ### `is_owners_input`
 
 ```python
 is_owners_input(data: Any) -> TypeGuard[dict[str, Any]]
 ```
 
-Return whether the data gives only owners or sources to send, for a node or for a relationship.
+Return whether the data of a relationship gives only owners or sources, and no peer.
 
 ### `is_node_metadata_input`
 
@@ -59,30 +75,7 @@ Return whether the ``node_metadata`` of a node gives owners or sources to send.
 
 **Raises:**
 
-- `ValueError`: If the data gives ``owners`` next to a key other than ``sources``.
-
-### `split_relationship_object`
-
-```python
-split_relationship_object(data: Any, peer_key: str) -> tuple[Any, dict[str, Any]]
-```
-
-Separate the peers of a relationship from the owners and the sources given next to them.
-
-**Args:**
-
-- `data`: The data given for the relationship.
-- `peer_key`: ``peer`` for a relationship of cardinality one, ``peers`` for cardinality many.
-
-**Returns:**
-
-- The peer or the peers, and the owners and the sources that were given. Data that is not a dict with
-- only ``peer`` or ``peers``, ``owners`` and ``sources`` is returned as it is.
-
-**Raises:**
-
-- `ValueError`: If the data gives ``peers`` to a relationship of cardinality one, or ``peer`` to a
-relationship of cardinality many.
+- `ValueError`: If the data gives ``owners`` next to a key that is not an input.
 
 ## Classes
 
@@ -112,57 +105,73 @@ The owners that apply to a node, to an attribute or to a relationship, and where
 
 ### `OwnersAndSources`
 
-Owners and sources of an attribute or a relationship.
-
-Reading them needs a query with ``include_owners=True``. A value assigned to ``owners`` or ``sources`` is sent
-by the next save of the node. Without an assignment, a save sends neither, so the server keeps what it has.
+The owners and the sources of one attribute or one relationship.
 
 **Attributes:**
 
 - `ownership`: The owners that apply and where they come from, when they were fetched.
+- `owners`: The owners assigned, else the owners that apply when they were
+fetched.
+- `sources`: The sources assigned, else the sources that were fetched.
+- `pending`: The assigned owners and sources, which the next save sends.
+A value read from the server is not in it, so a save does not make inherited owners own owners.
 
 **Methods:**
 
-#### `owners`
+#### `assign`
 
 ```python
-owners(self) -> Any
+assign(self, name: str, value: Any) -> None
 ```
 
-Return the owners assigned to this field, else the owners that apply when they were fetched.
+Set the owners or the sources that the next save sends.
 
-Assign a list of nodes, IDs or ``{"hfid": ..., "kind": ...}`` dictionaries to give the field its own owners,
-an empty list to give it no owner, or ``None`` to let it inherit its owners.
+**Raises:**
+
+- `ValueError`: If the value is on a peer of a relationship of cardinality many, or gives ``None`` as sources.
+
+#### `load`
+
+```python
+load(self, data: dict[str, Any]) -> None
+```
+
+Read the owners and the sources of a response, or take those that a user gave.
+
+**Raises:**
+
+- `ValueError`: If the data holds both ``ownership``, which a response gives, and ``owners``, which sets them.
+
+#### `load_relationship`
+
+```python
+load_relationship(self, data: Any, peer_key: str) -> Any
+```
+
+Load the owners and the sources from the data of a relationship, and return the rest: its peers.
+
+**Args:**
+
+- `data`: The data of the relationship.
+- `peer_key`: ``peer`` for a relationship of cardinality one, ``peers`` for cardinality many.
 
 **Returns:**
 
-- The assigned value, else a list of :class:`MetadataNode`, else ``None`` when the owners were
-- not fetched.
+- The peer or the peers.
 
-#### `owners`
+**Raises:**
 
-```python
-owners(self, value: Any) -> None
-```
+- `ValueError`: If the data gives ``peers`` to a relationship of cardinality one, ``peer`` to a relationship
+of cardinality many, or another key next to the peers.
 
-#### `sources`
+#### `keep`
 
 ```python
-sources(self) -> Any
+keep(self, previous: OwnersAndSources) -> None
 ```
 
-Return the sources assigned to this field, else its sources when they were fetched.
+Keep the owners and the sources of a relationship that gets another peer, except those given with it.
 
-Assign a list of nodes, IDs or ``{"hfid": ..., "kind": ...}`` dictionaries to give the field its sources, or an
-empty list to give it no source.
+### `MetadataNodesField`
 
-**Returns:**
-
-- The assigned value, else a list of :class:`MetadataNode`, else ``None`` when the sources were
-- not fetched.
-
-#### `sources`
-
-```python
-sources(self, value: Any) -> None
-```
+The ``owners`` or the ``sources`` of an attribute or a relationship, which holds an ``OwnersAndSources``.

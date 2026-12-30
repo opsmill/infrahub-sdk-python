@@ -13,7 +13,7 @@ from .constants import (
     PROPERTIES_OBJECT,
     SAFE_VALUE,
 )
-from .ownership import OwnersAndSources, owners_query_data
+from .ownership import MetadataNodesField, OwnersAndSources, Ownership, owners_query_data
 from .property import NodeProperty
 
 if TYPE_CHECKING:
@@ -50,7 +50,7 @@ class _GraphQLPayloadAttribute(NamedTuple):
             self.payload[prop_name] = prop
 
 
-class Attribute(OwnersAndSources):
+class Attribute:
     """Represents an attribute of a Node, including its schema, value, and properties.
 
     An ``Attribute`` wraps a single attribute on an :class:`InfrahubNode`. It tracks the
@@ -146,8 +146,16 @@ class Attribute(OwnersAndSources):
             if prop_data := data.get(prop_name):
                 setattr(self, prop_name, NodeProperty(data=prop_data))
 
-        if not self._load_owners_response(data):
-            self._load_owners_input(data)
+        self._owners_and_sources = OwnersAndSources()
+        self._owners_and_sources.load(data)
+
+    owners = MetadataNodesField()
+    sources = MetadataNodesField()
+
+    @property
+    def ownership(self) -> Ownership | None:
+        """Return the owners that apply and where they come from, when the query asked for them."""
+        return self._owners_and_sources.ownership
 
     @property
     def value(self) -> Any:

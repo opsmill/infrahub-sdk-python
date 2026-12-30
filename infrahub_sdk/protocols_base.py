@@ -63,22 +63,14 @@ class Attribute(Protocol):
     is_from_profile: bool | None
     updated_at: str | None
     is_protected: bool | None
-    ownership: Ownership | None
+    owners: Any
+    sources: Any
 
     @property
     def is_loaded(self) -> bool: ...
 
     @property
-    def owners(self) -> Any: ...
-
-    @owners.setter
-    def owners(self, value: Any) -> None: ...
-
-    @property
-    def sources(self) -> Any: ...
-
-    @sources.setter
-    def sources(self, value: Any) -> None: ...
+    def ownership(self) -> Ownership | None: ...
 
 
 class String(Attribute):

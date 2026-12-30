@@ -66,7 +66,6 @@ RELATIONSHIP_INPUT_CASES = [
         expected_list_input={
             **LOCATION,
             "description": {"owners": [OWNER]},
-            "node_metadata": {"field_owners": [{"field": "tags", "owners": [OWNER]}]},
         },
         expected_object_input={**LOCATION, "description": {"owners": [OWNER]}, "tags": {"owners": [OWNER]}},
     ),
@@ -75,10 +74,7 @@ RELATIONSHIP_INPUT_CASES = [
         data=LOCATION,
         field_owners={"tags": None},
         node_metadata={"owners": [OWNER]},
-        expected_list_input={
-            **LOCATION,
-            "node_metadata": {"owners": [OWNER], "field_owners": [{"field": "tags", "owners": None}]},
-        },
+        expected_list_input={**LOCATION, "node_metadata": {"owners": [OWNER]}},
         expected_object_input={**LOCATION, "node_metadata": {"owners": [OWNER]}, "tags": {"owners": None}},
     ),
     RelationshipInputCase(

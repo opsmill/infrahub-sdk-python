@@ -7,6 +7,7 @@ from typing_extensions import TypeVar
 
 from ..exceptions import Error
 from ..protocols_base import CoreNodeBase
+from ..schema import RelationshipCardinality
 from .constants import (
     PROFILE_KIND_PREFIX,
     PROPERTIES_FLAG,
@@ -14,7 +15,7 @@ from .constants import (
 )
 from .inline_peers import PEER_REFERENCE_KEYS, peers_are_inline_input
 from .metadata import NodeMetadata, RelationshipMetadata
-from .ownership import OwnersAndSources, owners_query_data, split_relationship_object
+from .ownership import MetadataNodesField, OwnersAndSources, Ownership, owners_query_data
 
 if TYPE_CHECKING:
     from ..client import InfrahubClient, InfrahubClientSync
@@ -65,7 +66,7 @@ def _peer_input(data: Any) -> Any:
     }
 
 
-class RelatedNodeBase(OwnersAndSources):
+class RelatedNodeBase:
     """Base class for representing a related node in a relationship.
 
     A ``RelatedNodeBase`` is the peer end of a cardinality-one relationship. It carries
@@ -128,7 +129,8 @@ class RelatedNodeBase(OwnersAndSources):
         # so we don't silently null-clear unfetched relationships on save.
         self._peer_has_been_mutated: bool = False
 
-        data = _peer_input(self._take_owners_input(data))
+        self._owners_and_sources = OwnersAndSources(on_peer_of_many=schema.cardinality == RelationshipCardinality.MANY)
+        data = _peer_input(self._owners_and_sources.load_relationship(data, peer_key="peer"))
         self._inline_input = _inline_input(schema=schema, data=data)
 
         if _is_peer_node(data):
@@ -173,16 +175,17 @@ class RelatedNodeBase(OwnersAndSources):
 
             self._load_edge_metadata(data)
 
-    def _take_owners_input(self, data: Any) -> Any:
-        """Take the owners and the sources given next to the peer, and return the peer."""
-        peer, owners_input = split_relationship_object(data, peer_key="peer")
-        self._load_owners_input(owners_input)
-        return peer
-
     def _load_edge_metadata(self, data: dict[str, Any]) -> None:
         if data.get("relationship_metadata"):
             self._relationship_metadata = RelationshipMetadata(data["relationship_metadata"])
-        self._load_owners_response(data)
+
+    owners = MetadataNodesField()
+    sources = MetadataNodesField()
+
+    @property
+    def ownership(self) -> Ownership | None:
+        """Return the owners that apply and where they come from, when the query asked for them."""
+        return self._owners_and_sources.ownership
 
     @property
     def id(self) -> str | None:
