@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from ..client import InfrahubClient, InfrahubClientSync
     from ..schema import MainSchemaTypesAPI, RelationshipSchemaAPI
     from .node import InfrahubNode, InfrahubNodeBase, InfrahubNodeSync
+    from .related_node import RelatedNodeBase
 
 
 class RelationshipManagerBase(Generic[PeerT]):
@@ -120,6 +121,17 @@ class RelationshipManagerBase(Generic[PeerT]):
     def _raise_if_not_loaded(self) -> None:
         if not self.is_loaded and self.node is not None and self.node._only_marker is not None:
             raise self.node._only_marker.not_loaded_error(kind=self.node.get_kind(), field=self.name)
+
+    def _remove_peer(self, target: RelatedNodeBase) -> None:
+        # peer_ids and peer_hfids omit missing identifiers, so their positions can differ from those in peers.
+        idx = None
+        if target_id := target.id:
+            idx = next((i for i, peer in enumerate(self.peers) if peer.id == target_id), None)
+        if idx is None and (target_hfid := target.hfid):
+            idx = next((i for i, peer in enumerate(self.peers) if peer.hfid == target_hfid), None)
+        if idx is not None:
+            self._peers.pop(idx)
+            self._has_update = True
 
     @property
     def peer_ids(self) -> list[str]:
@@ -475,21 +487,7 @@ class RelationshipManager(RelationshipManagerBase[PeerT]):
             raise UninitializedError("Must call fetch() on RelationshipManager before editing members")
         node_to_remove = RelatedNode(schema=self.schema, client=self.client, branch=self.branch, data=data)
 
-        if node_to_remove.id and node_to_remove.id in self.peer_ids:
-            idx = self.peer_ids.index(node_to_remove.id)
-            if self._peers[idx].id != node_to_remove.id:
-                raise IndexError(f"Unexpected situation, the node with the index {idx} should be {node_to_remove.id}")
-
-            self._peers.pop(idx)
-            self._has_update = True
-
-        elif node_to_remove.hfid and node_to_remove.hfid in self.peer_hfids:
-            idx = self.peer_hfids.index(node_to_remove.hfid)
-            if self._peers[idx].hfid != node_to_remove.hfid:
-                raise IndexError(f"Unexpected situation, the node with the index {idx} should be {node_to_remove.hfid}")
-
-            self._peers.pop(idx)
-            self._has_update = True
+        self._remove_peer(node_to_remove)
 
 
 class RelationshipManagerSync(RelationshipManagerBase[PeerTSync]):
@@ -706,17 +704,4 @@ class RelationshipManagerSync(RelationshipManagerBase[PeerTSync]):
             raise UninitializedError("Must call fetch() on RelationshipManager before editing members")
         node_to_remove = RelatedNodeSync(schema=self.schema, client=self.client, branch=self.branch, data=data)
 
-        if node_to_remove.id and node_to_remove.id in self.peer_ids:
-            idx = self.peer_ids.index(node_to_remove.id)
-            if self._peers[idx].id != node_to_remove.id:
-                raise IndexError(f"Unexpected situation, the node with the index {idx} should be {node_to_remove.id}")
-            self._peers.pop(idx)
-            self._has_update = True
-
-        elif node_to_remove.hfid and node_to_remove.hfid in self.peer_hfids:
-            idx = self.peer_hfids.index(node_to_remove.hfid)
-            if self._peers[idx].hfid != node_to_remove.hfid:
-                raise IndexError(f"Unexpected situation, the node with the index {idx} should be {node_to_remove.hfid}")
-
-            self._peers.pop(idx)
-            self._has_update = True
+        self._remove_peer(node_to_remove)
