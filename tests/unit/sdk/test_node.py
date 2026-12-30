@@ -421,6 +421,41 @@ async def test_relationship_manager_remove_related_node(
     assert node.tags.has_update is True
 
 
+@pytest.mark.parametrize("client_type", client_types)
+@pytest.mark.parametrize(
+    ("first", "second", "target"),
+    [
+        ({"hfid": ["blue"]}, {"id": "red"}, "red"),
+        ({"id": "blue"}, {"hfid": ["red"]}, {"hfid": ["red"]}),
+        ({"hfid": ["blue"]}, {"id": "red"}, {"id": "red", "hfid": ["blue"]}),
+        ({"id": "blue"}, {"hfid": ["red"]}, {"id": "missing", "hfid": ["red"]}),
+    ],
+)
+async def test_relationship_manager_remove_mixed_identifiers(
+    clients: BothClients,
+    location_schema: NodeSchemaAPI,
+    client_type: str,
+    first: dict[str, Any],
+    second: dict[str, Any],
+    target: str | dict[str, Any],
+) -> None:
+    node = _build_location(
+        clients,
+        client_type,
+        location_schema,
+        {"name": {"value": "JFK1"}, "type": {"value": "SITE"}, "tags": [first, second]},
+    )
+    retained, other = node.tags.peers
+    node.tags.remove({"hfid": ["absent"]})
+    assert node.tags.peers == [retained, other]
+    assert node.tags.has_update is False
+
+    node.tags.remove(target)
+
+    assert node.tags.peers == [retained]
+    assert node.tags.has_update is True
+
+
 @pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in RELATED_NODE_INPUT_CASES])
 @pytest.mark.parametrize("client_type", client_types)
 async def test_cardinality_one_assign_related_node(
