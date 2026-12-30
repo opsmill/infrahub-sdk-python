@@ -1,0 +1,1 @@
+`InfrahubSchema.load` and `InfrahubSchemaSync.load` now raise the SDK's `JsonDecodeError`, which holds the URL and the body of the response, instead of `json.JSONDecodeError`, when a 200, 400, 401, 403 or 422 response has a body that is not JSON, such as an HTML page from a proxy.

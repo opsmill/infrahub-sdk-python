@@ -242,4 +242,5 @@ FEATURE_REQUIREMENTS: list[FeatureRequirement] = [
     FeatureRequirement(feature="infrahubctl branch report", min_sdk="1.19.0", min_infrahub="1.7"),
     FeatureRequirement(feature="FileObject support", min_sdk="1.19.0", min_infrahub="1.8"),
     FeatureRequirement(feature="NumberPool support", min_sdk="1.13.0", min_infrahub="1.3"),
+    FeatureRequirement(feature="Schema staging", min_sdk="1.26.0", min_infrahub="1.13"),
 ]

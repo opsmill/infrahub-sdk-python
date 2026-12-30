@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -122,3 +123,69 @@ async def test_git_branch_is_read_from_the_root_directory(monkeypatch: pytest.Mo
     check = IFCheck(client=client, root_directory="/some/repository")
 
     assert check.branch_name == "git:/some/repository"
+
+
+@dataclass
+class CollectDataRequestCase:
+    name: str
+    check_instance: str | None
+    expected_params: list[tuple[str, str]]
+
+
+COLLECT_DATA_REQUEST_CASES = [
+    CollectDataRequestCase(
+        name="check_instance_set_registers_subscriber",
+        check_instance="check-instance-id",
+        expected_params=[("branch", "main"), ("update_group", "true"), ("subscribers", "check-instance-id")],
+    ),
+    CollectDataRequestCase(
+        name="check_instance_unset_keeps_request_unchanged",
+        check_instance=None,
+        expected_params=[("branch", "main"), ("update_group", "false")],
+    ),
+]
+
+
+@pytest.mark.parametrize("case", [pytest.param(case, id=case.name) for case in COLLECT_DATA_REQUEST_CASES])
+async def test_collect_data_query_parameters(httpx_mock: HTTPXMock, case: CollectDataRequestCase) -> None:
+    class IFCheck(InfrahubCheck):
+        query = "my_query"
+
+        def validate(self, data: dict) -> None: ...
+
+    httpx_mock.add_response(method="POST", json={"data": {"mock": []}})
+    client = InfrahubClient(config=Config(address="http://mock"))
+
+    check = IFCheck(client=client, branch="main")
+    check.check_instance = case.check_instance
+    await check.collect_data()
+
+    request = httpx_mock.get_requests()[0]
+    assert request.url.path == "/api/query/my_query"
+    assert request.url.params.multi_items() == case.expected_params
+
+
+async def test_collect_data_registers_subscriber_for_check_with_fixed_init(httpx_mock: HTTPXMock) -> None:
+    """A check whose `__init__` takes its own fixed parameters still accepts the check instance as an attribute."""
+
+    class IFCheckFixedInit(InfrahubCheck):
+        query = "my_query"
+
+        def __init__(self, client: InfrahubClient) -> None:
+            super().__init__(branch="main", client=client)
+
+        def validate(self, data: dict) -> None: ...
+
+    httpx_mock.add_response(method="POST", json={"data": {"mock": []}})
+    client = InfrahubClient(config=Config(address="http://mock"))
+
+    check = IFCheckFixedInit(client=client)
+    check.check_instance = "check-instance-id"
+    await check.collect_data()
+
+    request = httpx_mock.get_requests()[0]
+    assert request.url.params.multi_items() == [
+        ("branch", "main"),
+        ("update_group", "true"),
+        ("subscribers", "check-instance-id"),
+    ]
