@@ -191,6 +191,35 @@ class TestNodeOwners(TestInfrahubDockerClient, SchemaCarPerson):
         assert _ids(stored.tags.peers) == sorted([fleet.red.id, fleet.blue.id])
         assert _owners(stored)["tags"] == ("OWNERS", [fleet.emea.id], [fleet.admin.id])
 
+    async def test_new_peer_keeps_the_relationship_owners(
+        self, client: InfrahubClient, fleet: Fleet, car: InfrahubNode
+    ) -> None:
+        other_maker = await client.create(kind=TESTING_MANUFACTURER, name="Audi")
+        await other_maker.save()
+        node = await _read(client, car)
+        node.manufacturer.owners = [fleet.apac]
+        node.manufacturer = other_maker
+        await node.save()
+
+        stored = await _read(client, car)
+        assert stored.manufacturer.id == other_maker.id
+        assert _owners(stored)["manufacturer"] == ("OWNERS", [fleet.apac.id], [])
+
+    async def test_profile_gives_owners_to_its_nodes(self, client: InfrahubClient, fleet: Fleet) -> None:
+        profile = await client.create(
+            kind=f"Profile{TESTING_MANUFACTURER}",
+            profile_name="emea",
+            node_metadata={"target_owners": [fleet.emea]},
+        )
+        await profile.save()
+        maker = await client.create(kind=TESTING_MANUFACTURER, name="Fiat", profiles=[profile])
+        await maker.save()
+
+        stored = await client.get(kind=TESTING_MANUFACTURER, id=maker.id, include_owners=True)
+
+        ownership = stored.get_node_metadata().ownership
+        assert (ownership.state, ownership.origin, _ids(ownership.owners)) == ("INHERIT", "PROFILE", [fleet.emea.id])
+
     async def test_upsert_with_owners(self, client: InfrahubClient, fleet: Fleet, car: InfrahubNode) -> None:
         node = await client.create(
             kind=TESTING_CAR,
@@ -229,7 +258,7 @@ class TestNodeOwners(TestInfrahubDockerClient, SchemaCarPerson):
             name="C1",
             color="black",
             description={"value": "Sync car", "owners": [emea], "sources": [admin]},
-            owner={"peer": fleet.jane.id, "owners": [emea]},
+            owner={"id": fleet.jane.id, "is_protected": True, "owners": [emea]},
             manufacturer=fleet.maker.id,
             tags={"peers": [fleet.red.id], "owners": []},
             node_metadata={"owners": [emea], "sources": [admin]},
