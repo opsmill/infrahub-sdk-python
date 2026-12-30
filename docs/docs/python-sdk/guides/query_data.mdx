@@ -954,7 +954,7 @@ The node, each attribute and each relationship give the same three values:
 - `owners`: The owners that apply, own or inherited. It is the same list as `ownership.owners`. For the node, read `get_node_metadata().ownership.owners`.
 - `sources`: The sources.
 
-After you assign `owners` or `sources`, the attribute or the relationship returns the assigned value until you query the node again.
+After you assign `owners` or `sources`, the attribute or the relationship returns the assigned owners or sources until you query the node again. `ownership` does not change until then.
 
 The `Ownership` object contains:
 
@@ -963,7 +963,7 @@ The `Ownership` object contains:
 - `origin_node`: The node that holds the owners that apply
 - `owners`: The owners that apply
 
-Each owner and each source is a `MetadataNode` object with `id`, `hfid`, `kind`, `display_label` and `is_deleted`.
+`owners` and `sources` are tuples of `MetadataNode` objects. Each one has `id`, `hfid`, `kind`, `display_label` and `is_deleted`. An owner or a source that you assigned has only the `id`, or the `hfid` and the `kind`.
 
 A relationship of cardinality many is in the query only when `include` names it. The hierarchy fields `ancestors` and `descendants` have no owners and no sources, so the query does not ask for them.
 

@@ -334,7 +334,7 @@ Give the owners and the sources in the data of the node:
 
 - For the node, under `node_metadata`
 - For an attribute, next to `value`
-- For a relationship of cardinality one, next to `peer`
+- For a relationship of cardinality one, next to `peer`, or next to the `id` or the `hfid` of the peer
 - For a relationship of cardinality many, next to `peers`
 
 <Tabs groupId="async-sync">
@@ -384,7 +384,7 @@ The same data works with `save(allow_upsert=True)`.
 
 On an attribute, `owners` and `sources` need `value` next to them. Without `value`, the SDK reads the dict as the value of the attribute.
 
-Under `node_metadata`, the SDK takes only `owners` and `sources`. It raises a `ValueError` for `owners` next to another key.
+On a profile or an object template, `node_metadata` also takes `target_owners` and `target_sources`: the owners and the sources that the profile or the object template gives to its nodes.
 
 ### Setting owners and sources on an existing node
 
@@ -423,9 +423,23 @@ Assign `owners` or `sources` on an attribute or on a relationship, and call `set
    </TabItem>
 </Tabs>
 
-You can assign the owners or the sources of a relationship without fetching its peers. The save then sends the owners or the sources and leaves the peers unchanged.
+You can assign the owners or the sources of a relationship without fetching its peers. The save then sends the owners or the sources and leaves the peers unchanged. In the same way, a new peer leaves the owners and the sources of the relationship unchanged.
 
-The owners of a relationship of cardinality many are on the relationship (`device.tags.owners`), not on one of its peers.
+The owners of a relationship of cardinality many are on the relationship (`device.tags.owners`), not on one of its peers. The SDK raises a `ValueError` when you give owners or sources to a peer.
+
+To add an owner, assign the complete list. First query the node with `include_owners=True` to read the current owners:
+
+```python
+device = await client.get(kind="TestDevice", name__value="atl1-edge1", include=["tags"], include_owners=True)
+device.tags.owners = [*device.tags.owners, emea]
+await device.save()
+```
+
+:::warning
+
+`owners` also returns inherited owners. If you assign them, they become own owners, and the relationship no longer inherits its owners. Before you assign them, read `device.tags.ownership.state`: its value is `INHERIT` for inherited owners.
+
+:::
 
 :::warning
 
