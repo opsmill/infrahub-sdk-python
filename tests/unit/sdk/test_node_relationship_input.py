@@ -94,7 +94,7 @@ async def test_relationship_input_shapes(
 ) -> None:
     node = _build_location(clients, client_type, location_schema, deepcopy(case.data))
     for field_name, owners in case.field_owners.items():
-        getattr(node, field_name).owners = deepcopy(owners)
+        getattr(node, field_name).set_owners(deepcopy(owners))
     node._node_metadata_input = deepcopy(case.node_metadata)
 
     data = node._generate_input_data()["data"]["data"]

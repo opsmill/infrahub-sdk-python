@@ -432,7 +432,7 @@ On a profile or an object template, `node_metadata` also takes the owners and th
 
 ### Setting owners and sources on an existing node
 
-Assign `owners` or `sources` on an attribute or on a relationship, and call `set_owners` or `set_sources` for the node itself. The next `save` sends only what you assigned.
+Call `set_owners` or `set_sources` on the node, on an attribute or on a relationship. The next `save` sends only what you set.
 
 <Tabs groupId="async-sync">
    <TabItem value="Async" default>
@@ -440,10 +440,10 @@ Assign `owners` or `sources` on an attribute or on a relationship, and call `set
    ```python
    device = await client.get(kind="TestDevice", name__value="atl1-edge1")
 
-   device.description.owners = [emea]   # Own owners
-   device.asn.owners = []               # No owner
-   device.tags.owners = None            # Inherit
-   device.tags.sources = [pipeline]
+   device.description.set_owners([emea])   # Own owners
+   device.asn.set_owners([])               # No owner
+   device.tags.set_owners(None)            # Inherit
+   device.tags.set_sources([pipeline])
    device.set_owners([emea])
    device.set_sources([])
    await device.save()
@@ -455,10 +455,10 @@ Assign `owners` or `sources` on an attribute or on a relationship, and call `set
    ```python
    device = client.get(kind="TestDevice", name__value="atl1-edge1")
 
-   device.description.owners = [emea]   # Own owners
-   device.asn.owners = []               # No owner
-   device.tags.owners = None            # Inherit
-   device.tags.sources = [pipeline]
+   device.description.set_owners([emea])   # Own owners
+   device.asn.set_owners([])               # No owner
+   device.tags.set_owners(None)            # Inherit
+   device.tags.set_sources([pipeline])
    device.set_owners([emea])
    device.set_sources([])
    device.save()
@@ -467,23 +467,24 @@ Assign `owners` or `sources` on an attribute or on a relationship, and call `set
    </TabItem>
 </Tabs>
 
-You can assign the owners or the sources of a relationship without fetching its peers. The save then sends the owners or the sources and leaves the peers unchanged. In the same way, a new peer leaves the owners and the sources of the relationship unchanged.
+You can set the owners or the sources of a relationship without fetching its peers. The save then sends the owners or the sources and leaves the peers unchanged. In the same way, a new peer leaves the owners and the sources of the relationship unchanged.
 
-The owners of a relationship of cardinality many are on the relationship (`device.tags.owners`), not on one of its peers. The SDK raises a `ValueError` when you give owners or sources to a peer.
+The owners of a relationship of cardinality many are on the relationship (`device.tags`), not on one of its peers. The SDK raises a `ValueError` when you give owners or sources to a peer.
 
-To add an owner, assign the complete list. First query the node with `include_owners=True` to read the current owners:
+To add an owner, give the complete list. First query the node with `include_owners=True` to read the current owners:
 
 ```python
 device = await client.get(kind="TestDevice", name__value="atl1-edge1", include=["tags"], include_owners=True)
-device.tags.owners = [*device.tags.owners, emea]
+device.tags.set_owners([*device.tags.ownership.owners, emea])
 await device.save()
 ```
 
-:::warning
+`ownership.owners` also returns inherited owners. The SDK does not make them own owners unless you ask for it:
 
-`owners` also returns inherited owners. If you assign them, they become own owners, and the relationship no longer inherits its owners. Before you assign them, read `device.tags.ownership.state`: its value is `INHERIT` for inherited owners.
+- If you give back `ownership.owners` unchanged, the relationship keeps its owner state. When it inherits its owners, it still inherits them.
+- If you put an inherited owner in a list, as in the example, the SDK raises a `ValueError`. To make it an own owner, give its ID: `[*(owner.id for owner in device.tags.ownership.owners), emea]`.
 
-:::
+The same rules apply to the node and to its attributes.
 
 :::warning
 

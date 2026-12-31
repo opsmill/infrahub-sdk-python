@@ -259,7 +259,7 @@ def set_owners_input(
     node_metadata: dict[str, Any] = {key: normalize_metadata_nodes(nodes) for key, nodes in (value or {}).items()}
     if not gives_owners_to_nodes(schema):
         for name, owners in field_owners.items():
-            getattr(node, name).owners = owners
+            getattr(node, name).set_owners(owners)
     else:
         # On a profile or an object template, the owners and the sources of a field go to that field of its nodes.
         if field_owners:

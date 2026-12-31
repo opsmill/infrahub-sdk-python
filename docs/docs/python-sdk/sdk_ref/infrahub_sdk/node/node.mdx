@@ -1608,12 +1608,14 @@ query the node with ``include_owners=True`` and read ``get_node_metadata().owner
 **Args:**
 
 - `owners`: A list of nodes, IDs or ``{"hfid"\: ..., "kind"\: ...}`` dictionaries gives
-the node its own owners. An empty list gives it no owner. ``None`` lets it inherit its owners.
+the node its own owners. An empty list gives it no owner. ``None`` lets it inherit its owners, and
+so do the inherited owners of ``ownership.owners`` when they are given back unchanged.
 
 **Raises:**
 
 - `TypeError`: If ``owners`` is neither ``None`` nor a list or a tuple.
-- `ValueError`: If an owner has no ID, and no human-friendly ID with a kind.
+- `ValueError`: If an owner has no ID, and no human-friendly ID with a kind, or if a list holds an
+inherited owner.
 
 #### `set_sources`
 

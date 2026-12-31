@@ -15,9 +15,11 @@ from .constants import (
 )
 from .inline_peers import PEER_REFERENCE_KEYS, peers_are_inline_input
 from .metadata import NodeMetadata, RelationshipMetadata
-from .ownership import MetadataNodesField, OwnersAndSources, Ownership, owners_query_data
+from .ownership import MetadataNode, NoOwnersField, OwnersAndSources, Ownership, owners_query_data
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from ..client import InfrahubClient, InfrahubClientSync
     from ..constants import Priority
     from ..schema import RelationshipSchemaAPI
@@ -179,13 +181,50 @@ class RelatedNodeBase:
         if data.get("relationship_metadata"):
             self._relationship_metadata = RelationshipMetadata(data["relationship_metadata"])
 
-    owners = MetadataNodesField()
-    sources = MetadataNodesField()
+    owners = NoOwnersField()
 
     @property
     def ownership(self) -> Ownership | None:
-        """Return the owners that apply and where they come from, when the query asked for them."""
+        """Return the owners that apply and where they come from, when the query asked for them.
+
+        ``None`` also after ``set_owners``, until the node is queried again.
+        """
         return self._owners_and_sources.ownership
+
+    @property
+    def sources(self) -> tuple[MetadataNode, ...] | None:
+        """Return the sources that were set, else the sources when the query asked for them."""
+        return self._owners_and_sources.sources
+
+    def set_owners(self, owners: Sequence[Any] | None) -> None:
+        """Set the owners of this relationship, which the next save of the node sends.
+
+        Args:
+            owners (Sequence[Any] | None): A list of nodes, IDs or ``{"hfid": ..., "kind": ...}`` dictionaries gives
+                own owners. An empty list gives no owner. ``None`` lets the relationship inherit its owners, and so do
+                the inherited owners of ``ownership.owners`` when they are given back unchanged.
+
+        Raises:
+            TypeError: If ``owners`` is neither ``None`` nor a list or a tuple.
+            ValueError: If an owner has no ID, and no human-friendly ID with a kind, or if a list holds an
+                inherited owner.
+
+        """
+        self._owners_and_sources.set_owners(owners)
+
+    def set_sources(self, sources: Sequence[Any]) -> None:
+        """Set the sources of this relationship, which the next save of the node sends.
+
+        Args:
+            sources (Sequence[Any]): A list of nodes, IDs or ``{"hfid": ..., "kind": ...}`` dictionaries. An empty
+                list gives no source.
+
+        Raises:
+            TypeError: If ``sources`` is not a list or a tuple.
+            ValueError: If ``sources`` is ``None``, or if a source has no ID, and no human-friendly ID with a kind.
+
+        """
+        self._owners_and_sources.set_sources(sources)
 
     @property
     def id(self) -> str | None:

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any, TypeGuard
+from typing import TYPE_CHECKING, Any, TypeGuard
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 OWNERS_KEY = "owners"
 SOURCES_KEY = "sources"
@@ -38,6 +41,7 @@ class MetadataNode:
         kind (str | None): Its kind.
         display_label (str | None): Its display label.
         is_deleted (bool): True when the node was deleted after it was set as an owner or a source.
+        is_inherited (bool): True for an owner that the item inherits.
 
     """
 
@@ -54,6 +58,7 @@ class MetadataNode:
         self.kind: str | None = data.get("kind")
         self.display_label: str | None = data.get("display_label")
         self.is_deleted: bool = bool(data.get("is_deleted"))
+        self.is_inherited: bool = False
 
     def __repr__(self) -> str:
         return f"MetadataNode(id={self.id!r}, kind={self.kind!r}, display_label={self.display_label!r})"
@@ -66,6 +71,12 @@ class MetadataNode:
 def read_metadata_nodes(data: list[dict[str, Any]] | None) -> tuple[MetadataNode, ...]:
     """Read owners or sources from a response. A tuple, because a save would not send a change made in place."""
     return tuple(MetadataNode(node) for node in data or [])
+
+
+class InheritedOwners(tuple[MetadataNode, ...]):
+    """The owners that an item inherits. When a user gives them back unchanged, the item still inherits its owners."""
+
+    __slots__ = ()
 
 
 class Ownership:
@@ -91,7 +102,11 @@ class Ownership:
         self.origin: str | None = data.get("origin")
         origin_node = data.get("origin_node")
         self.origin_node: MetadataNode | None = MetadataNode(origin_node) if origin_node else None
-        self.owners = read_metadata_nodes(data.get("owners"))
+        self.owners: tuple[MetadataNode, ...] = read_metadata_nodes(data.get("owners"))
+        if self.state == "INHERIT":
+            self.owners = InheritedOwners(self.owners)
+            for owner in self.owners:
+                owner.is_inherited = True
 
     def __repr__(self) -> str:
         return f"Ownership(state={self.state!r}, origin={self.origin!r}, owners={self.owners!r})"
@@ -139,14 +154,21 @@ def metadata_node_input(item: Any) -> dict[str, Any]:
 def metadata_nodes_input(value: Any, name: str) -> list[dict[str, Any]] | None:
     """Convert a list of owners or sources to the form of the mutation input. ``None`` stays ``None``.
 
+    Inherited owners that are given back as they were read become ``None``, so that the item still inherits.
+
     Raises:
         TypeError: If ``value`` is neither ``None`` nor a list or a tuple.
+        ValueError: If a list of owners holds an inherited owner, which would silently become an own owner.
 
     """
-    if value is None:
+    if value is None or (name == OWNERS_KEY and isinstance(value, InheritedOwners)):
         return None
     if not isinstance(value, (list, tuple)):
         raise TypeError(f"{name} must be a list or None, not {type(value).__name__}")
+    if name.endswith(OWNERS_KEY):
+        for item in value:
+            if isinstance(item, MetadataNode) and item.is_inherited:
+                raise ValueError(f"{item!r} is an inherited owner: give its ID to make it an own owner")
     return [metadata_node_input(item) for item in value]
 
 
@@ -165,9 +187,7 @@ def field_metadata_nodes_input(value: Any, name: str) -> list[dict[str, Any]]:
         # The server ignores an entry without owners or sources.
         if not isinstance(entry, dict) or set(entry) != {"field", nodes_key}:
             raise ValueError(f"Each entry of {name} must be a dict with 'field' and '{nodes_key}', not {entry!r}")
-    return [
-        {"field": entry["field"], nodes_key: metadata_nodes_input(entry[nodes_key], name=nodes_key)} for entry in value
-    ]
+    return [{"field": entry["field"], nodes_key: metadata_nodes_input(entry[nodes_key], name=name)} for entry in value]
 
 
 def mark_as_response(data: Any) -> Any:
@@ -206,16 +226,15 @@ class OwnersAndSources:
 
     Attributes:
         ownership (Ownership | None): The owners that apply and where they come from, when they were fetched.
-        owners (tuple[MetadataNode, ...] | None): The owners assigned, else the owners that apply when they were
-            fetched.
-        sources (tuple[MetadataNode, ...] | None): The sources assigned, else the sources that were fetched.
-        pending (dict[str, list[dict[str, Any]] | None]): The assigned owners and sources, which the next save sends.
+            ``None`` after new owners are set, because only the server knows which owners then apply.
+        sources (tuple[MetadataNode, ...] | None): The sources that were set, else the sources that were fetched.
+        pending (dict[str, list[dict[str, Any]] | None]): The owners and the sources that the next save sends.
             A value read from the server is not in it, so a save does not make inherited owners own owners.
 
     """
 
     def __init__(self, on_peer_of_many: bool = False) -> None:
-        """Start with nothing fetched and nothing assigned.
+        """Start with nothing fetched and nothing set.
 
         Args:
             on_peer_of_many (bool): Whether this is for one peer of a relationship of cardinality many, which has no
@@ -223,25 +242,38 @@ class OwnersAndSources:
 
         """
         self.ownership: Ownership | None = None
-        self.owners: tuple[MetadataNode, ...] | None = None
         self.sources: tuple[MetadataNode, ...] | None = None
         self.pending: dict[str, list[dict[str, Any]] | None] = {}
         self._on_peer_of_many = on_peer_of_many
 
-    def assign(self, name: str, value: Any) -> None:
-        """Set the owners or the sources that the next save sends.
+    def set_owners(self, owners: Sequence[Any] | None) -> None:
+        """Set the owners that the next save sends.
 
         Raises:
-            ValueError: If the value is on a peer of a relationship of cardinality many, or gives ``None`` as sources.
+            ValueError: If this is for a peer of a relationship of cardinality many.
 
         """
+        self._refuse_on_peer_of_many(OWNERS_KEY)
+        self.pending[OWNERS_KEY] = metadata_nodes_input(owners, name=OWNERS_KEY)
+        self.ownership = None
+
+    def set_sources(self, sources: Sequence[Any]) -> None:
+        """Set the sources that the next save sends.
+
+        Raises:
+            ValueError: If this is for a peer of a relationship of cardinality many, or if ``sources`` is ``None``.
+
+        """
+        self._refuse_on_peer_of_many(SOURCES_KEY)
+        nodes = metadata_nodes_input(sources, name=SOURCES_KEY)
+        if nodes is None:
+            raise ValueError("sources must be a list: use an empty list to give no source")
+        self.pending[SOURCES_KEY] = nodes
+        self.sources = read_metadata_nodes(nodes)
+
+    def _refuse_on_peer_of_many(self, name: str) -> None:
         if self._on_peer_of_many:
             raise ValueError(f"A peer has no {name}: give the {name} to the relationship, next to its peers")
-        if name == SOURCES_KEY and value is None:
-            raise ValueError("sources must be a list: use an empty list to give no source")
-        nodes = metadata_nodes_input(value, name=name)
-        self.pending[name] = nodes
-        setattr(self, name, None if nodes is None else read_metadata_nodes(nodes))
 
     def load(self, data: dict[str, Any]) -> None:
         """Read the owners and the sources of a response, or take those that a user gave.
@@ -251,9 +283,10 @@ class OwnersAndSources:
 
         """
         if OWNERSHIP_KEY not in data:
-            for name in (OWNERS_KEY, SOURCES_KEY):
-                if name in data:
-                    self.assign(name, data[name])
+            if OWNERS_KEY in data:
+                self.set_owners(data[OWNERS_KEY])
+            if SOURCES_KEY in data:
+                self.set_sources(data[SOURCES_KEY])
             return
         if OWNERS_KEY in data:
             raise ValueError(
@@ -262,7 +295,6 @@ class OwnersAndSources:
         # The server can return no ownership next to the sources, which are still what it stores, not a new value.
         ownership = data[OWNERSHIP_KEY]
         self.ownership = Ownership(ownership) if isinstance(ownership, dict) else None
-        self.owners = self.ownership.owners if self.ownership else None
         self.sources = read_metadata_nodes(data.get(SOURCES_KEY))
 
     def load_relationship(self, data: Any, peer_key: str) -> Any:
@@ -301,22 +333,34 @@ class OwnersAndSources:
 
     def keep(self, previous: OwnersAndSources) -> None:
         """Keep the owners and the sources of a relationship that gets another peer, except those given with it."""
-        self.ownership = previous.ownership
-        for name in (OWNERS_KEY, SOURCES_KEY):
-            if name not in self.pending:
-                setattr(self, name, getattr(previous, name))
+        if OWNERS_KEY not in self.pending:
+            self.ownership = previous.ownership
+        if SOURCES_KEY not in self.pending:
+            self.sources = previous.sources
         self.pending = {**previous.pending, **self.pending}
 
 
-class MetadataNodesField:
-    """The ``owners`` or the ``sources`` of an attribute or a relationship, which holds an ``OwnersAndSources``."""
+class NoOwnersField:
+    """Refuse ``owners`` on an attribute or a relationship. Otherwise Python accepts a value that no save sends."""
 
-    def __set_name__(self, owner: type, name: str) -> None:
-        self._name = name
+    _message = "There is no 'owners' here: read 'ownership.owners', and call 'set_owners()' to set the owners"
 
     def __get__(self, instance: Any, owner: type | None = None) -> Any:
-        """Return the assigned value, else what was fetched, else ``None``."""
-        return self if instance is None else getattr(instance._owners_and_sources, self._name)
+        """Refuse to read ``owners``.
+
+        Raises:
+            AttributeError: Always, on an instance.
+
+        """
+        if instance is None:
+            return self
+        raise AttributeError(self._message)
 
     def __set__(self, instance: Any, value: Any) -> None:
-        instance._owners_and_sources.assign(self._name, value)
+        """Refuse to assign ``owners``.
+
+        Raises:
+            AttributeError: Always.
+
+        """
+        raise AttributeError(self._message)

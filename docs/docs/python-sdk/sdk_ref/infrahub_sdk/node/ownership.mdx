@@ -45,9 +45,12 @@ metadata_nodes_input(value: Any, name: str) -> list[dict[str, Any]] | None
 
 Convert a list of owners or sources to the form of the mutation input. ``None`` stays ``None``.
 
+Inherited owners that are given back as they were read become ``None``, so that the item still inherits.
+
 **Raises:**
 
 - `TypeError`: If ``value`` is neither ``None`` nor a list or a tuple.
+- `ValueError`: If a list of owners holds an inherited owner, which would silently become an own owner.
 
 ### `field_metadata_nodes_input`
 
@@ -103,6 +106,11 @@ An owner or a source, as the server returns it.
 - `kind`: Its kind.
 - `display_label`: Its display label.
 - `is_deleted`: True when the node was deleted after it was set as an owner or a source.
+- `is_inherited`: True for an owner that the item inherits.
+
+### `InheritedOwners`
+
+The owners that an item inherits. When a user gives them back unchanged, the item still inherits its owners.
 
 ### `Ownership`
 
@@ -123,25 +131,36 @@ The owners and the sources of one attribute or one relationship.
 **Attributes:**
 
 - `ownership`: The owners that apply and where they come from, when they were fetched.
-- `owners`: The owners assigned, else the owners that apply when they were
-fetched.
-- `sources`: The sources assigned, else the sources that were fetched.
-- `pending`: The assigned owners and sources, which the next save sends.
+``None`` after new owners are set, because only the server knows which owners then apply.
+- `sources`: The sources that were set, else the sources that were fetched.
+- `pending`: The owners and the sources that the next save sends.
 A value read from the server is not in it, so a save does not make inherited owners own owners.
 
 **Methods:**
 
-#### `assign`
+#### `set_owners`
 
 ```python
-assign(self, name: str, value: Any) -> None
+set_owners(self, owners: Sequence[Any] | None) -> None
 ```
 
-Set the owners or the sources that the next save sends.
+Set the owners that the next save sends.
 
 **Raises:**
 
-- `ValueError`: If the value is on a peer of a relationship of cardinality many, or gives ``None`` as sources.
+- `ValueError`: If this is for a peer of a relationship of cardinality many.
+
+#### `set_sources`
+
+```python
+set_sources(self, sources: Sequence[Any]) -> None
+```
+
+Set the sources that the next save sends.
+
+**Raises:**
+
+- `ValueError`: If this is for a peer of a relationship of cardinality many, or if ``sources`` is ``None``.
 
 #### `load`
 
@@ -185,6 +204,6 @@ keep(self, previous: OwnersAndSources) -> None
 
 Keep the owners and the sources of a relationship that gets another peer, except those given with it.
 
-### `MetadataNodesField`
+### `NoOwnersField`
 
-The ``owners`` or the ``sources`` of an attribute or a relationship, which holds an ``OwnersAndSources``.
+Refuse ``owners`` on an attribute or a relationship. Otherwise Python accepts a value that no save sends.

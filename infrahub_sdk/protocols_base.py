@@ -9,7 +9,7 @@ if TYPE_CHECKING:
     from .context import RequestContext
     from .node.metadata import NodeMetadata
     from .node.mutation_result import DeleteResult, SaveResult
-    from .node.ownership import Ownership
+    from .node.ownership import MetadataNode, Ownership
     from .schema import MainSchemaTypesAPI
 
 
@@ -63,14 +63,19 @@ class Attribute(Protocol):
     is_from_profile: bool | None
     updated_at: str | None
     is_protected: bool | None
-    owners: Any
-    sources: Any
 
     @property
     def is_loaded(self) -> bool: ...
 
     @property
     def ownership(self) -> Ownership | None: ...
+
+    @property
+    def sources(self) -> tuple[MetadataNode, ...] | None: ...
+
+    def set_owners(self, owners: Sequence[Any] | None) -> None: ...
+
+    def set_sources(self, sources: Sequence[Any]) -> None: ...
 
 
 class String(Attribute):

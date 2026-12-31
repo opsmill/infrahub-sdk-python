@@ -49,16 +49,16 @@ def _owners(car: InfrahubNode | InfrahubNodeSync) -> dict[str, Any]:
         "node": (metadata.ownership.state, _ids(metadata.ownership.owners), _ids(metadata.sources)),
         "description": (
             car.description.ownership.state,
-            _ids(car.description.owners),
+            _ids(car.description.ownership.owners),
             _ids(car.description.sources),
         ),
-        "owner": (car.owner.ownership.state, _ids(car.owner.owners), _ids(car.owner.sources)),
+        "owner": (car.owner.ownership.state, _ids(car.owner.ownership.owners), _ids(car.owner.sources)),
         "manufacturer": (
             car.manufacturer.ownership.state,
-            _ids(car.manufacturer.owners),
+            _ids(car.manufacturer.ownership.owners),
             _ids(car.manufacturer.sources),
         ),
-        "tags": (car.tags.ownership.state, _ids(car.tags.owners), _ids(car.tags.sources)),
+        "tags": (car.tags.ownership.state, _ids(car.tags.ownership.owners), _ids(car.tags.sources)),
     }
 
 
@@ -135,7 +135,7 @@ class TestNodeOwners(TestInfrahubDockerClient, SchemaCarPerson):
         by_default = await client.get(kind=TESTING_CAR, id=car.id)
 
         assert _ids(from_all[0].get_node_metadata().ownership.owners) == [fleet.emea.id]
-        assert _ids(from_filters[0].description.owners) == [fleet.emea.id]
+        assert _ids(from_filters[0].description.ownership.owners) == [fleet.emea.id]
         assert by_default.description.ownership is None
 
     async def test_save_without_assignment_keeps_the_owners(
@@ -149,16 +149,30 @@ class TestNodeOwners(TestInfrahubDockerClient, SchemaCarPerson):
 
         assert _owners(await _read(client, car)) == before
 
+    async def test_owners_given_back_as_they_were_read_keep_the_owner_state(
+        self, client: InfrahubClient, fleet: Fleet, car: InfrahubNode
+    ) -> None:
+        node = await _read(client, car)
+        before = _owners(node)
+        assert {state for state, _, _ in before.values()} == {"OWNERS", "INHERIT", "NO_OWNER"}
+
+        node.set_owners(node.get_node_metadata().ownership.owners)
+        for field in (node.description, node.owner, node.manufacturer, node.tags):
+            field.set_owners(field.ownership.owners)
+        await node.save()
+
+        assert _owners(await _read(client, car)) == before
+
     async def test_update_assigned_owners_and_sources(
         self, client: InfrahubClient, fleet: Fleet, car: InfrahubNode
     ) -> None:
         apac, admin = fleet.apac.id, fleet.admin.id
         node = await client.get(kind=TESTING_CAR, id=car.id)
-        node.description.owners = [fleet.apac]
-        node.owner.owners = []
+        node.description.set_owners([fleet.apac])
+        node.owner.set_owners([])
         node.manufacturer = {"owners": [fleet.apac.id]}
-        node.tags.owners = None
-        node.tags.sources = [fleet.admin]
+        node.tags.set_owners(None)
+        node.tags.set_sources([fleet.admin])
         node.set_owners([{"hfid": ["dc-apac"], "kind": "CoreAccountGroup"}])
         node.set_sources([])
 
@@ -180,7 +194,7 @@ class TestNodeOwners(TestInfrahubDockerClient, SchemaCarPerson):
         self, client: InfrahubClient, fleet: Fleet, car: InfrahubNode
     ) -> None:
         node = await client.get(kind=TESTING_CAR, id=car.id)
-        node.tags.owners = [fleet.emea]
+        node.tags.set_owners([fleet.emea])
         await node.save()
 
         node = await client.get(kind=TESTING_CAR, id=car.id, include=["tags"])
@@ -197,7 +211,7 @@ class TestNodeOwners(TestInfrahubDockerClient, SchemaCarPerson):
         other_maker = await client.create(kind=TESTING_MANUFACTURER, name="Audi")
         await other_maker.save()
         node = await _read(client, car)
-        node.manufacturer.owners = [fleet.apac]
+        node.manufacturer.set_owners([fleet.apac])
         node.manufacturer = other_maker
         await node.save()
 
@@ -244,9 +258,12 @@ class TestNodeOwners(TestInfrahubDockerClient, SchemaCarPerson):
 
         assert _ids(stored.get_node_metadata().ownership.owners) == [fleet.emea.id]
         assert stored.description.value == "Managed by APAC"
-        assert (stored.description.ownership.origin, _ids(stored.description.owners)) == ("PROFILE", [fleet.apac.id])
+        assert (stored.description.ownership.origin, _ids(stored.description.ownership.owners)) == (
+            "PROFILE",
+            [fleet.apac.id],
+        )
         assert fleet.admin.id in _ids(stored.description.sources)
-        assert _ids(stored.customers.owners) == []
+        assert _ids(stored.customers.ownership.owners) == []
 
     async def test_upsert_with_owners(self, client: InfrahubClient, fleet: Fleet, car: InfrahubNode) -> None:
         node = await client.create(
@@ -302,8 +319,8 @@ class TestNodeOwners(TestInfrahubDockerClient, SchemaCarPerson):
             "tags": ("NO_OWNER", [], []),
         }
 
-        created.description.owners = None
-        created.owner.owners = []
+        created.description.set_owners(None)
+        created.owner.set_owners([])
         created.set_owners(None)
         created.save()
 
@@ -343,4 +360,4 @@ class TestNodeOwners(TestInfrahubDockerClient, SchemaCarPerson):
         assert _ids(metadata.ownership.owners) == sorted([fleet.emea.id, fleet.admin.id])
         assert _ids(metadata.sources) == [fleet.admin.id]
         assert stored.description.ownership.state == "NO_OWNER"
-        assert _ids(stored.customers.owners) == [fleet.apac.id]
+        assert _ids(stored.customers.ownership.owners) == [fleet.apac.id]

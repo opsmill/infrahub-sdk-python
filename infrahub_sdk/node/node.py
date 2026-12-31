@@ -59,6 +59,7 @@ from .ownership import (
     mark_as_response,
     metadata_nodes_input,
     owners_query_data,
+    read_metadata_nodes,
 )
 from .related_node import RelatedNode, RelatedNodeBase, RelatedNodeSync
 from .relationship import RelationshipManager, RelationshipManagerBase, RelationshipManagerSync
@@ -406,14 +407,18 @@ class InfrahubNodeBase:
 
         Args:
             owners (Sequence[Any] | None): A list of nodes, IDs or ``{"hfid": ..., "kind": ...}`` dictionaries gives
-                the node its own owners. An empty list gives it no owner. ``None`` lets it inherit its owners.
+                the node its own owners. An empty list gives it no owner. ``None`` lets it inherit its owners, and
+                so do the inherited owners of ``ownership.owners`` when they are given back unchanged.
 
         Raises:
             TypeError: If ``owners`` is neither ``None`` nor a list or a tuple.
-            ValueError: If an owner has no ID, and no human-friendly ID with a kind.
+            ValueError: If an owner has no ID, and no human-friendly ID with a kind, or if a list holds an
+                inherited owner.
 
         """
         self._set_node_metadata_input({OWNERS_KEY: owners})
+        if self._metadata:
+            self._metadata.ownership = None
 
     def set_sources(self, sources: Sequence[Any] | None) -> None:
         """Set the sources of this node, which the next save sends.
@@ -431,6 +436,8 @@ class InfrahubNodeBase:
 
         """
         self._set_node_metadata_input({SOURCES_KEY: sources})
+        if self._metadata:
+            self._metadata.sources = read_metadata_nodes(metadata_nodes_input(sources, name=SOURCES_KEY))
 
     def _set_node_metadata_input(self, value: dict[str, Any]) -> None:
         node_metadata = dict(self._node_metadata_input or {})

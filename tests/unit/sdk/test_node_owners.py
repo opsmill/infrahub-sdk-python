@@ -285,15 +285,12 @@ async def test_update_sends_only_the_assigned_owners(
     clients: BothClients, location_schema: NodeSchemaAPI, client_type: str, case: UpdateInputCase
 ) -> None:
     node = _build_location(clients, client_type, location_schema, _existing_location())
-    getattr(node, case.field).owners = case.owners
+    getattr(node, case.field).set_owners(case.owners)
 
     data = node._generate_input_data(exclude_unmodified=True)["data"]["data"]
     node._use_relationship_input_objects(data)
 
     assert data == {"id": "llllllll", case.field: case.expected_object_input}
-    owners = getattr(node, case.field).owners
-    assert (owners is None) is (case.owners is None)
-    assert [metadata_node_input(owner) for owner in owners or []] == (case.expected_object_input["owners"] or [])
 
 
 @pytest.mark.parametrize("client_type", client_types)
@@ -301,9 +298,9 @@ async def test_update_sends_assigned_sources(
     clients: BothClients, location_schema: NodeSchemaAPI, client_type: str
 ) -> None:
     node = _build_location(clients, client_type, location_schema, _existing_location())
-    node.description.sources = ["s1"]
-    node.primary_tag.sources = []
-    node.tags.sources = [{"id": "s1"}]
+    node.description.set_sources(["s1"])
+    node.primary_tag.set_sources([])
+    node.tags.set_sources([{"id": "s1"}])
 
     data = node._generate_input_data(exclude_unmodified=True)["data"]["data"]
     node._use_relationship_input_objects(data)
@@ -339,7 +336,7 @@ async def test_new_peer_keeps_the_assigned_owners(
     clients: BothClients, location_schema: NodeSchemaAPI, client_type: str
 ) -> None:
     node = _build_location(clients, client_type, location_schema, _existing_location())
-    node.primary_tag.owners = ["g1"]
+    node.primary_tag.set_owners(["g1"])
     node.primary_tag = "p2"
 
     data = node._generate_input_data(exclude_unmodified=True)["data"]["data"]
@@ -402,11 +399,11 @@ async def test_assigned_value_that_cannot_be_sent_is_refused(
     node = _build_location(clients, client_type, location_schema, _existing_location())
 
     with pytest.raises(ValueError, match="sources must be a list: use an empty list to give no source"):
-        node.description.sources = None
+        node.description.set_sources(None)  # type: ignore[ty:invalid-argument-type]  # the refused value
     with pytest.raises(TypeError, match="owners must be a list or None, not str"):
-        node.tags.owners = "g1"
+        node.tags.set_owners("g1")
     with pytest.raises(ValueError, match="A peer has no owners"):
-        node._get_relationship_many(name="tags").peers[0].owners = ["g1"]
+        node._get_relationship_many(name="tags").peers[0].set_owners(["g1"])
 
 
 @pytest.mark.parametrize(
@@ -482,13 +479,13 @@ async def test_node_as_owner(clients: BothClients, location_schema: NodeSchemaAP
     saved_owner = _build_location(clients, client_type, location_schema, _existing_location())
     new_owner = _build_location(clients, client_type, location_schema, deepcopy(LOCATION))
     node = _build_location(clients, client_type, location_schema, deepcopy(LOCATION))
-    node.description.owners = [saved_owner]
+    node.description.set_owners([saved_owner])
 
     data = node._generate_input_data()["data"]["data"]
 
     assert data["description"] == {"owners": [{"id": "llllllll"}]}
     with pytest.raises(ValueError, match="cannot be an owner or a source"):
-        node.description.owners = [new_owner]
+        node.description.set_owners([new_owner])
 
 
 @dataclass
@@ -548,7 +545,6 @@ async def test_save_sends_the_owners_once(
     assert "owners" not in update
     assert "sources" not in update
     assert "node_metadata" not in update
-    assert [owner.id for owner in node.description.owners] == ["g1"]
 
 
 @pytest.mark.parametrize("client_type", client_types)
@@ -678,18 +674,17 @@ async def test_node_reads_owners_and_sources_from_a_response(
     assert (description.state, description.origin) == ("INHERIT", "OBJECT")
     assert description.origin_node is not None
     assert description.origin_node.id == "llllllll"
-    assert [owner.display_label for owner in node.description.owners] == ["dc-emea"]
+    assert [owner.display_label for owner in description.owners] == ["dc-emea"]
     assert node.description.sources == ()
 
     assert node.primary_tag.ownership is not None
-    assert node.primary_tag.ownership.state == "NO_OWNER"
-    assert node.primary_tag.owners == ()
-    assert [source.id for source in node.primary_tag.sources] == ["s1"]
+    assert (node.primary_tag.ownership.state, node.primary_tag.ownership.owners) == ("NO_OWNER", ())
+    assert [source.id for source in node.primary_tag.sources or ()] == ["s1"]
     assert node._get_relationship_one(name="primary_tag").id == "p1"
 
     assert node.tags.ownership is not None
     assert node.tags.ownership.state == "INHERIT"
-    assert [owner.hfid for owner in node.tags.owners] == [["dc-emea"]]
+    assert [owner.hfid for owner in node.tags.ownership.owners] == [["dc-emea"]]
     assert node.tags.sources == ()
     assert node._get_relationship_many(name="tags").peer_ids == ["t1"]
 
@@ -702,9 +697,111 @@ async def test_node_reads_owners_and_sources_from_a_response(
     node.primary_tag = {"peer": "p2", "sources": []}
     ownership = node.primary_tag.ownership
     assert ownership is not None
-    assert ownership.state == "NO_OWNER"
-    assert node.primary_tag.owners == ()
+    assert (ownership.state, ownership.owners) == ("NO_OWNER", ())
     assert node.primary_tag.sources == ()
+
+
+def _location_with_owners(state: str, owners: list[dict[str, Any]]) -> dict[str, Any]:
+    owned = {"ownership": {"state": state, "origin": "SELF", "origin_node": None, "owners": owners}, "sources": []}
+    location = _existing_location()
+    return {
+        "node_metadata": owned,
+        "node": {**location, **{name: {**location[name], **owned} for name in ("description", "primary_tag", "tags")}},
+    }
+
+
+@dataclass
+class GivenBackOwnersCase:
+    name: str
+    state: str
+    owners: list[dict[str, Any]]
+    expected: list[dict[str, Any]] | None
+
+
+GIVEN_BACK_OWNERS_CASES = [
+    GivenBackOwnersCase(name="own", state="OWNERS", owners=[_metadata_node("g1", "dc-emea")], expected=[GROUP]),
+    GivenBackOwnersCase(name="no-owner", state="NO_OWNER", owners=[], expected=[]),
+    GivenBackOwnersCase(name="inherited", state="INHERIT", owners=[_metadata_node("g1", "dc-emea")], expected=None),
+    GivenBackOwnersCase(name="inherited-but-none-applies", state="INHERIT", owners=[], expected=None),
+]
+
+
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in GIVEN_BACK_OWNERS_CASES])
+@pytest.mark.parametrize("client_type", client_types)
+async def test_owners_given_back_as_they_were_read_keep_the_owner_state(
+    clients: BothClients, location_schema: NodeSchemaAPI, client_type: str, case: GivenBackOwnersCase
+) -> None:
+    node = _build_location(clients, client_type, location_schema, _location_with_owners(case.state, case.owners))
+    metadata = node.get_node_metadata()
+    assert metadata is not None
+    assert metadata.ownership is not None
+
+    node.set_owners(metadata.ownership.owners)
+    for field in (node.description, node.primary_tag, node.tags):
+        assert field.ownership is not None
+        field.set_owners(field.ownership.owners)
+
+    data = node._generate_input_data(exclude_unmodified=True)["data"]["data"]
+    node._use_relationship_input_objects(data)
+    assert data == {
+        "id": "llllllll",
+        "node_metadata": {"owners": case.expected},
+        "description": {"owners": case.expected},
+        "primary_tag": {"owners": case.expected},
+        "tags": {"owners": case.expected},
+    }
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_inherited_owner_becomes_an_own_owner_only_by_its_id(
+    clients: BothClients, location_schema: NodeSchemaAPI, client_type: str
+) -> None:
+    response = _location_with_owners("INHERIT", [_metadata_node("g1", "dc-emea")])
+    node = _build_location(clients, client_type, location_schema, response)
+    assert node.description.ownership is not None
+    inherited = node.description.ownership.owners
+
+    with pytest.raises(ValueError, match="is an inherited owner: give its ID to make it an own owner"):
+        node.description.set_owners([*inherited, "g2"])
+    with pytest.raises(ValueError, match="is an inherited owner: give its ID to make it an own owner"):
+        node.set_owners(list(inherited))
+    node.description.set_owners([*(owner.id for owner in inherited), "g2"])
+
+    data = node._generate_input_data(exclude_unmodified=True)["data"]["data"]
+    assert data == {"id": "llllllll", "description": {"owners": [GROUP, {"id": "g2"}]}}
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_values_read_after_a_set(clients: BothClients, location_schema: NodeSchemaAPI, client_type: str) -> None:
+    response = _location_with_owners("OWNERS", [_metadata_node("g1", "dc-emea")])
+    node = _build_location(clients, client_type, location_schema, response)
+    metadata = node.get_node_metadata()
+    assert metadata is not None
+
+    # The server alone knows which owners apply next, so the old ones must not stay readable.
+    for item, read in (
+        (node, metadata),
+        *((field, field) for field in (node.description, node.primary_tag, node.tags)),
+    ):
+        item.set_owners(["g2"])
+        item.set_sources(["s1"])
+        assert read.ownership is None
+        assert [source.id for source in read.sources or ()] == ["s1"]
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_owners_and_sources_cannot_be_assigned(
+    clients: BothClients, location_schema: NodeSchemaAPI, client_type: str
+) -> None:
+    node = _build_location(clients, client_type, location_schema, _existing_location())
+
+    for field in (node.description, node.primary_tag, node.tags):
+        with pytest.raises(AttributeError, match=r"call 'set_owners\(\)' to set the owners"):
+            field.owners = ["g1"]
+        with pytest.raises(AttributeError, match=r"read 'ownership\.owners'"):
+            _ = field.owners
+        with pytest.raises(AttributeError, match="sources"):
+            field.sources = ["s1"]  # type: ignore[ty:invalid-assignment]  # the refused assignment
 
 
 @pytest.mark.parametrize("client_type", client_types)
@@ -729,9 +826,8 @@ async def test_response_without_ownership_sends_no_sources_back(
     assert metadata.sources is not None
     for item in (node.description, node.primary_tag, node.tags):
         assert item.ownership is None
-        assert item.owners is None
     for sources in (metadata.sources, node.description.sources, node.primary_tag.sources, node.tags.sources):
-        assert [source.id for source in sources] == ["s1"]
+        assert [source.id for source in sources or ()] == ["s1"]
 
     data = node._generate_input_data(exclude_unmodified=True)["data"]["data"]
     assert data == {"id": "llllllll"}
@@ -761,7 +857,7 @@ async def test_sources_that_a_query_reads_alone_are_not_sent_back(
     assert metadata is not None
     assert metadata.sources is not None
     for read in (metadata.sources, node.description.sources, node.primary_tag.sources, node.tags.sources):
-        assert [source.display_label for source in read] == ["pipeline"]
+        assert [source.display_label for source in read or ()] == ["pipeline"]
     data = node._generate_input_data(exclude_unmodified=True)["data"]["data"]
     node._use_relationship_input_objects(data)
     assert data == {"id": "llllllll"}
@@ -859,7 +955,6 @@ async def test_node_without_fetched_owners(
 
     assert node.get_node_metadata() is None
     assert node.description.ownership is None
-    assert node.description.owners is None
     assert node.description.sources is None
-    assert node.primary_tag.owners is None
+    assert node.primary_tag.ownership is None
     assert node.tags.sources is None
