@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import inspect
+import threading
 import warnings
-from typing import TYPE_CHECKING, Literal, overload
+from collections import Counter
+from typing import TYPE_CHECKING, Any, Literal, overload
 
 from infrahub_sdk.protocols_base import CoreNodeBase
 
@@ -40,30 +42,63 @@ class NodeStoreBranch:
         self._hfids: dict[str, dict[tuple, str]] = {}
         self._keys: dict[str, str] = {}
         self._uuids: dict[str, str] = {}
+        # How many entries of the three indexes above point to each copy
+        self._entry_counts: Counter[str] = Counter()
+        # Reentrant, because a signal handler or a finalizer can read the store in the thread that holds the lock.
+        self._lock = threading.RLock()
 
     def count(self) -> int:
-        return len(self._objs)
+        """Return the number of distinct nodes: copies with the same id count once."""
+        with self._lock:
+            return len({node.id or node._internal_id for node in self._objs.values()})
 
     def set(self, node: InfrahubNode | InfrahubNodeSync | CoreNode | CoreNodeSync, key: str | None = None) -> None:
-        self._objs[node._internal_id] = node
+        # The HFID can read a peer from a store, which takes a lock: compute it before taking this one.
+        hfid = tuple(node.get_human_friendly_id() or ())
+        kinds = node.get_all_kinds() if hfid else []
 
-        if key:
-            self._keys[key] = node._internal_id
+        with self._lock:
+            self._objs[node._internal_id] = node
 
-        if node.id:
-            self._uuids[node.id] = node._internal_id
+            if key:
+                self._set_entry(self._keys, key, node._internal_id)
 
-        if hfid := node.get_human_friendly_id():
-            for kind in node.get_all_kinds():
-                if kind not in self._hfids:
-                    self._hfids[kind] = {}
-                self._hfids[kind][tuple(hfid)] = node._internal_id
+            if node.id:
+                self._set_entry(self._uuids, node.id, node._internal_id)
+
+            for kind in kinds:
+                self._set_entry(self._hfids.setdefault(kind, {}), hfid, node._internal_id)
+
+    def _set_entry(self, index: dict[Any, str], entry: str | tuple, internal_id: str) -> None:
+        """Point an index entry to a copy, and free the previous copy when no other entry points to it."""
+        previous = index.get(entry)
+        if previous == internal_id:
+            return
+
+        index[entry] = internal_id
+        self._entry_counts[internal_id] += 1
+        if previous is None:
+            return
+
+        self._entry_counts[previous] -= 1
+        # A node without an id may be reachable only by its internal id.
+        if not self._entry_counts[previous] and self._objs[previous].id:
+            del self._objs[previous], self._entry_counts[previous]
 
     def get(
         self,
         key: str | list[str],
         kind: type[SchemaType | SchemaTypeSync] | str | None = None,
         raise_when_missing: bool = True,
+    ) -> InfrahubNode | InfrahubNodeSync | CoreNode | CoreNodeSync | None:
+        with self._lock:
+            return self._get(key=key, kind=kind, raise_when_missing=raise_when_missing)
+
+    def _get(
+        self,
+        key: str | list[str],
+        kind: type[SchemaType | SchemaTypeSync] | str | None,
+        raise_when_missing: bool,
     ) -> InfrahubNode | InfrahubNodeSync | CoreNode | CoreNodeSync | None:
         found_invalid = False
 
@@ -230,7 +265,8 @@ class NodeStoreBase:
         branch = self._get_branch(branch or node.get_branch())
 
         if branch not in self._branches:
-            self._branches[branch] = NodeStoreBranch(name=branch)
+            # Another thread may have added the branch since the check, with nodes in it.
+            self._branches.setdefault(branch, NodeStoreBranch(name=branch))
 
         self._branches[branch].set(node=node, key=key)
 
@@ -242,11 +278,9 @@ class NodeStoreBase:
         branch: str | None = None,
     ):
         branch = self._get_branch(branch)
+        branch_store = self._branches.get(branch) or NodeStoreBranch(name=branch)
 
-        if branch not in self._branches:
-            self._branches[branch] = NodeStoreBranch(name=branch)
-
-        return self._branches[branch].get(key=key, kind=kind, raise_when_missing=raise_when_missing)
+        return branch_store.get(key=key, kind=kind, raise_when_missing=raise_when_missing)
 
     def count(self, branch: str | None = None) -> int:
         branch = self._get_branch(branch)

@@ -1,0 +1,1 @@
+Fixed a node missing from the client store when two threads stored the first nodes of a branch at the same time, for example when `InfrahubClientSync` saves nodes in a batch. A lookup of that node raised `NodeNotFoundError`.
