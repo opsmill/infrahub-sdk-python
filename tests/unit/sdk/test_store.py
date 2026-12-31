@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import gc
+import threading
 import weakref
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -10,9 +11,11 @@ import pytest
 from infrahub_sdk.exceptions import NodeInvalidError, NodeNotFoundError
 from infrahub_sdk.node import InfrahubNode, InfrahubNodeSync
 from infrahub_sdk.protocols import BuiltinIPAddressSync, BuiltinIPPrefix
-from infrahub_sdk.store import NodeStore, NodeStoreSync, get_schema_name
+from infrahub_sdk.store import NodeStore, NodeStoreBranch, NodeStoreSync, get_schema_name
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from pytest_httpx import HTTPXMock
 
     from infrahub_sdk.schema import NodeSchemaAPI
@@ -342,3 +345,117 @@ def test_node_store_count_returns_the_number_of_distinct_nodes(
         )
 
     assert store.count() == case.expected_count
+
+
+class RecordingLock:
+    """Stand-in for the lock of a branch store: it counts how often it is taken, and refuses to be taken while held."""
+
+    def __init__(self) -> None:
+        self.held = False
+        self.times_taken = 0
+
+    def __enter__(self) -> None:
+        if self.held:
+            raise RuntimeError("the lock is already held")
+        self.held = True
+        self.times_taken += 1
+
+    def __exit__(self, *exc: object) -> None:
+        self.held = False
+
+
+@dataclass
+class LockedCallCase:
+    name: str
+    call: Callable[[NodeStore | NodeStoreSync, InfrahubNode | InfrahubNodeSync], object]
+
+
+LOCKED_CALL_CASES = [
+    LockedCallCase(name="set", call=lambda store, node: store.set(node=node, key="mykey")),
+    LockedCallCase(name="get", call=lambda store, _: store.get(key="JFK1", kind="BuiltinLocation")),
+    LockedCallCase(
+        name="get-missing-node", call=lambda store, _: store.get(key="anotherkey", raise_when_missing=False)
+    ),
+    LockedCallCase(name="count", call=lambda store, _: store.count()),
+]
+
+
+@pytest.mark.parametrize("client_type", client_types)
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in LOCKED_CALL_CASES])
+def test_node_store_takes_the_branch_lock(
+    case: LockedCallCase,
+    client_type: str,
+    clients: BothClients,
+    schema_with_hfid: dict[str, NodeSchemaAPI],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = build_store(client_type)
+    node = build_location(client_type, clients, schema=schema_with_hfid["location"], copy=LocationCopy())
+    store.set(node=node)
+    lock = RecordingLock()
+    monkeypatch.setattr(store._branches["main"], "_lock", lock, raising=False)
+
+    case.call(store, node)
+
+    assert lock.times_taken == 1
+    assert not lock.held
+
+
+@pytest.mark.parametrize("client_type", client_types)
+def test_node_store_set_computes_the_hfid_before_it_takes_the_branch_lock(
+    client_type: str,
+    clients: BothClients,
+    schema_with_hfid: dict[str, NodeSchemaAPI],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The HFID of a rack contains the name of its location, which is read from the same branch store."""
+    client = clients.standard if client_type == "standard" else clients.sync
+    client.store.set(
+        node=build_location(client_type, clients, schema=schema_with_hfid["location"], copy=LocationCopy())
+    )
+    rack_data = {
+        "id": "rack-1",
+        "facility_id": {"value": "R1"},
+        "location": {"node": {"id": LOCATION_ID, "__typename": "BuiltinLocation"}},
+    }
+    rack: InfrahubNode | InfrahubNodeSync
+    if client_type == "standard":
+        rack = InfrahubNode(client=clients.standard, schema=schema_with_hfid["rack"], data=rack_data)
+    else:
+        rack = InfrahubNodeSync(client=clients.sync, schema=schema_with_hfid["rack"], data=rack_data)
+    lock = RecordingLock()
+    monkeypatch.setattr(client.store._branches["main"], "_lock", lock, raising=False)
+
+    client.store.set(node=rack)
+
+    assert lock.times_taken == 2, "one read of the location, then one write of the rack"
+    assert client.store.get(key=["R1", "JFK1"], kind="BuiltinRack") is rack
+
+
+@pytest.mark.parametrize("client_type", client_types)
+def test_node_store_keeps_both_nodes_when_two_threads_store_the_first_nodes_of_a_branch(
+    client_type: str,
+    clients: BothClients,
+    schema_with_hfid: dict[str, NodeSchemaAPI],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The other thread stores its node after this one found no store for the branch, and before it added one."""
+    schema = schema_with_hfid["location"]
+    store = build_store(client_type)
+    node = build_location(client_type, clients, schema=schema, copy=LocationCopy())
+    other_node = build_location(client_type, clients, schema=schema, copy=LocationCopy(location_name="LHR1", id="id-2"))
+    other_thread = threading.Thread(target=store.set, kwargs={"node": other_node})
+
+    class InterruptedNodeStoreBranch(NodeStoreBranch):
+        def __init__(self, name: str) -> None:
+            super().__init__(name=name)
+            if threading.current_thread() is not other_thread:
+                other_thread.start()
+                other_thread.join(timeout=5)
+
+    monkeypatch.setattr("infrahub_sdk.store.NodeStoreBranch", InterruptedNodeStoreBranch)
+
+    store.set(node=node)
+
+    assert store.get(key=LOCATION_ID) is node
+    assert store.get(key="id-2") is other_node
