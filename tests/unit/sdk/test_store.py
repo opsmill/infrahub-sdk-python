@@ -264,6 +264,25 @@ def test_node_store_set_frees_copies_that_no_lookup_returns(
 
 
 @pytest.mark.parametrize("client_type", client_types)
+def test_node_store_set_again_does_not_grow_any_dictionary_of_the_store(
+    client_type: str, clients: BothClients, schema_with_hfid: dict[str, NodeSchemaAPI]
+) -> None:
+    store = build_store(client_type)
+
+    def store_copies(number: int) -> dict[str, int]:
+        for _ in range(number):
+            store.set(
+                node=build_location(client_type, clients, schema=schema_with_hfid["location"], copy=LocationCopy())
+            )
+        attributes = vars(store._branches["main"])
+        return {name: len(value) for name, value in attributes.items() if isinstance(value, dict)}
+
+    sizes_after_one_copy = store_copies(1)
+
+    assert store_copies(10) == sizes_after_one_copy
+
+
+@pytest.mark.parametrize("client_type", client_types)
 def test_node_store_set_frees_a_copy_first_stored_without_an_id(
     client_type: str, clients: BothClients, schema_with_hfid: dict[str, NodeSchemaAPI]
 ) -> None:
@@ -349,21 +368,30 @@ def test_node_store_count_returns_the_number_of_distinct_nodes(
     assert store.count() == case.expected_count
 
 
-class RecordingLock:
-    """Stand-in for the lock of a branch store: it counts how often it is taken, and refuses to be taken while held."""
+class GuardingLock:
+    """Stand-in for the lock of a branch store: the store has its dictionaries only while the lock is held."""
 
-    def __init__(self) -> None:
+    def __init__(self, branch_store: NodeStoreBranch) -> None:
         self.held = False
         self.times_taken = 0
+        self._store_attributes = vars(branch_store)
+        self._dictionaries = {name: value for name, value in self._store_attributes.items() if isinstance(value, dict)}
+        self._remove_dictionaries()
 
     def __enter__(self) -> None:
         if self.held:
             raise RuntimeError("the lock is already held")
         self.held = True
         self.times_taken += 1
+        self._store_attributes.update(self._dictionaries)
 
     def __exit__(self, *exc: object) -> None:
         self.held = False
+        self._remove_dictionaries()
+
+    def _remove_dictionaries(self) -> None:
+        for name in self._dictionaries:
+            del self._store_attributes[name]
 
 
 @dataclass
@@ -384,7 +412,7 @@ LOCKED_CALL_CASES = [
 
 @pytest.mark.parametrize("client_type", client_types)
 @pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in LOCKED_CALL_CASES])
-def test_node_store_takes_the_branch_lock(
+def test_node_store_uses_its_dictionaries_only_while_it_holds_the_branch_lock(
     case: LockedCallCase,
     client_type: str,
     clients: BothClients,
@@ -394,8 +422,9 @@ def test_node_store_takes_the_branch_lock(
     store = build_store(client_type)
     node = build_location(client_type, clients, schema=schema_with_hfid["location"], copy=LocationCopy())
     store.set(node=node)
-    lock = RecordingLock()
-    monkeypatch.setattr(store._branches["main"], "_lock", lock, raising=False)
+    branch_store = store._branches["main"]
+    lock = GuardingLock(branch_store)
+    monkeypatch.setattr(branch_store, "_lock", lock)
 
     case.call(store, node)
 
@@ -425,8 +454,9 @@ def test_node_store_set_computes_the_hfid_before_it_takes_the_branch_lock(
         rack = InfrahubNode(client=clients.standard, schema=schema_with_hfid["rack"], data=rack_data)
     else:
         rack = InfrahubNodeSync(client=clients.sync, schema=schema_with_hfid["rack"], data=rack_data)
-    lock = RecordingLock()
-    monkeypatch.setattr(client.store._branches["main"], "_lock", lock, raising=False)
+    branch_store = client.store._branches["main"]
+    lock = GuardingLock(branch_store)
+    monkeypatch.setattr(branch_store, "_lock", lock)
 
     client.store.set(node=rack)
 
