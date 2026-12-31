@@ -44,7 +44,8 @@ class NodeStoreBranch:
         self._uuids: dict[str, str] = {}
         # How many entries of the three indexes above point to each copy
         self._entry_counts: Counter[str] = Counter()
-        self._lock = threading.Lock()
+        # Reentrant, because a signal handler or a finalizer can read the store in the thread that holds the lock.
+        self._lock = threading.RLock()
 
     def count(self) -> int:
         """Return the number of distinct nodes: copies with the same id count once."""
