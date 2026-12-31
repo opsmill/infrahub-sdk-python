@@ -92,6 +92,7 @@ class _QueryBuilderArgs(TypedDict):
     property: bool
     order: Order | None
     include_metadata: bool
+    include_owners: bool
 
 
 class ProxyConfig(TypedDict):
@@ -665,6 +666,7 @@ class InfrahubClient(BaseClient):
         prefetch_relationships: bool = ...,
         property: bool = ...,
         include_metadata: bool = ...,
+        include_owners: bool = ...,
         query_name: str | None = ...,
         priority: Priority | None = ...,
         only: list[str] | None = ...,
@@ -688,6 +690,7 @@ class InfrahubClient(BaseClient):
         prefetch_relationships: bool = ...,
         property: bool = ...,
         include_metadata: bool = ...,
+        include_owners: bool = ...,
         query_name: str | None = ...,
         priority: Priority | None = ...,
         only: list[str] | None = ...,
@@ -711,6 +714,7 @@ class InfrahubClient(BaseClient):
         prefetch_relationships: bool = ...,
         property: bool = ...,
         include_metadata: bool = ...,
+        include_owners: bool = ...,
         query_name: str | None = ...,
         priority: Priority | None = ...,
         only: list[str] | None = ...,
@@ -734,6 +738,7 @@ class InfrahubClient(BaseClient):
         prefetch_relationships: bool = ...,
         property: bool = ...,
         include_metadata: bool = ...,
+        include_owners: bool = ...,
         query_name: str | None = ...,
         priority: Priority | None = ...,
         only: list[str] | None = ...,
@@ -757,6 +762,7 @@ class InfrahubClient(BaseClient):
         prefetch_relationships: bool = ...,
         property: bool = ...,
         include_metadata: bool = ...,
+        include_owners: bool = ...,
         query_name: str | None = ...,
         priority: Priority | None = ...,
         only: list[str] | None = ...,
@@ -780,6 +786,7 @@ class InfrahubClient(BaseClient):
         prefetch_relationships: bool = ...,
         property: bool = ...,
         include_metadata: bool = ...,
+        include_owners: bool = ...,
         query_name: str | None = ...,
         priority: Priority | None = ...,
         only: list[str] | None = ...,
@@ -802,6 +809,7 @@ class InfrahubClient(BaseClient):
         prefetch_relationships: bool = False,
         property: bool = False,
         include_metadata: bool = False,
+        include_owners: bool = False,
         query_name: str | None = None,
         priority: Priority | None = None,
         only: list[str] | None = None,
@@ -825,6 +833,8 @@ class InfrahubClient(BaseClient):
             fragment (bool, optional): Flag to use GraphQL fragments for generic schemas.
             prefetch_relationships (bool, optional): Flag to indicate whether to pre-fetch related node data.
             property (bool, optional): Flag to include the properties of the attributes and relationships.
+            include_owners (bool, optional): If True, includes the owners and the sources of the node,
+                of its attributes and of its relationships in the query.
             include_metadata (bool, optional): If True, includes node_metadata and relationship_metadata in the query.
             query_name (str, optional): If provided is used as the GraphQL operation name else Get_<kind> is used.
             priority (Priority, optional): Per-request priority emitted as the X-Priority header, overriding the
@@ -882,6 +892,7 @@ class InfrahubClient(BaseClient):
             prefetch_relationships=prefetch_relationships,
             property=property,
             include_metadata=include_metadata,
+            include_owners=include_owners,
             query_name=query_name,
             priority=priority,
             only=only,
@@ -911,6 +922,7 @@ class InfrahubClient(BaseClient):
         property: bool,
         order: Order | None,
         include_metadata: bool,
+        include_owners: bool,
         only: list[str] | None,
     ) -> tuple[Query, OnlyQueryFields | None]:
         """Build the query for every page of a filters call, and, with `only`, where it requests each field.
@@ -931,6 +943,7 @@ class InfrahubClient(BaseClient):
             "property": property,
             "order": order,
             "include_metadata": include_metadata,
+            "include_owners": include_owners,
         }
         if only is None:
             only_fields = None
@@ -1257,6 +1270,7 @@ class InfrahubClient(BaseClient):
         parallel: bool = ...,
         order: Order | None = ...,
         include_metadata: bool = ...,
+        include_owners: bool = ...,
         query_name: str | None = ...,
         priority: Priority | None = ...,
         only: list[str] | None = ...,
@@ -1280,6 +1294,7 @@ class InfrahubClient(BaseClient):
         parallel: bool = ...,
         order: Order | None = ...,
         include_metadata: bool = ...,
+        include_owners: bool = ...,
         query_name: str | None = ...,
         priority: Priority | None = ...,
         only: list[str] | None = ...,
@@ -1302,6 +1317,7 @@ class InfrahubClient(BaseClient):
         parallel: bool = False,
         order: Order | None = None,
         include_metadata: bool = False,
+        include_owners: bool = False,
         query_name: str | None = None,
         priority: Priority | None = None,
         only: list[str] | None = None,
@@ -1325,6 +1341,8 @@ class InfrahubClient(BaseClient):
             prefetch_relationships (bool, optional): Flag to indicate whether to pre-fetch related node data.
             parallel (bool, optional): Whether to use parallel processing for the query.
             order (Order, optional): Ordering related options. Setting `disable=True` enhances performances.
+            include_owners (bool, optional): If True, includes the owners and the sources of the node,
+                of its attributes and of its relationships in the query.
             include_metadata (bool, optional): If True, includes node_metadata and relationship_metadata in the query.
             query_name (str, optional): If provided is used as the GraphQL operation name else All_<kind> is used.
             priority (Priority, optional): Per-request priority emitted as the X-Priority header, overriding the
@@ -1357,6 +1375,7 @@ class InfrahubClient(BaseClient):
             parallel=parallel,
             order=order,
             include_metadata=include_metadata,
+            include_owners=include_owners,
             query_name=query_name,
             priority=priority,
             only=only,
@@ -1381,6 +1400,7 @@ class InfrahubClient(BaseClient):
         parallel: bool = ...,
         order: Order | None = ...,
         include_metadata: bool = ...,
+        include_owners: bool = ...,
         query_name: str | None = ...,
         priority: Priority | None = ...,
         only: list[str] | None = ...,
@@ -1406,6 +1426,7 @@ class InfrahubClient(BaseClient):
         parallel: bool = ...,
         order: Order | None = ...,
         include_metadata: bool = ...,
+        include_owners: bool = ...,
         query_name: str | None = ...,
         priority: Priority | None = ...,
         only: list[str] | None = ...,
@@ -1430,6 +1451,7 @@ class InfrahubClient(BaseClient):
         parallel: bool = False,
         order: Order | None = None,
         include_metadata: bool = False,
+        include_owners: bool = False,
         query_name: str | None = None,
         priority: Priority | None = None,
         only: list[str] | None = None,
@@ -1455,6 +1477,8 @@ class InfrahubClient(BaseClient):
             partial_match (bool, optional): Allow partial match of filter criteria for the query.
             parallel (bool, optional): Whether to use parallel processing for the query.
             order (Order, optional): Ordering related options. Setting `disable=True` enhances performances.
+            include_owners (bool, optional): If True, includes the owners and the sources of the node,
+                of its attributes and of its relationships in the query.
             include_metadata (bool, optional): If True, includes node_metadata and relationship_metadata in the query.
             query_name (str, optional): If provided is used as the GraphQL operation name else Filters_<kind> is used.
             priority (Priority, optional): Per-request priority emitted as the X-Priority header, overriding the
@@ -1494,6 +1518,7 @@ class InfrahubClient(BaseClient):
             property=property,
             order=order,
             include_metadata=include_metadata,
+            include_owners=include_owners,
             only=only,
         )
         query_str = query.render()
@@ -3199,6 +3224,7 @@ class InfrahubClientSync(BaseClient):
         parallel: bool = ...,
         order: Order | None = ...,
         include_metadata: bool = ...,
+        include_owners: bool = ...,
         query_name: str | None = ...,
         priority: Priority | None = ...,
         only: list[str] | None = ...,
@@ -3222,6 +3248,7 @@ class InfrahubClientSync(BaseClient):
         parallel: bool = ...,
         order: Order | None = ...,
         include_metadata: bool = ...,
+        include_owners: bool = ...,
         query_name: str | None = ...,
         priority: Priority | None = ...,
         only: list[str] | None = ...,
@@ -3244,6 +3271,7 @@ class InfrahubClientSync(BaseClient):
         parallel: bool = False,
         order: Order | None = None,
         include_metadata: bool = False,
+        include_owners: bool = False,
         query_name: str | None = None,
         priority: Priority | None = None,
         only: list[str] | None = None,
@@ -3267,6 +3295,8 @@ class InfrahubClientSync(BaseClient):
             prefetch_relationships (bool, optional): Flag to indicate whether to pre-fetch related node data.
             parallel (bool, optional): Whether to use parallel processing for the query.
             order (Order, optional): Ordering related options. Setting `disable=True` enhances performances.
+            include_owners (bool, optional): If True, includes the owners and the sources of the node,
+                of its attributes and of its relationships in the query.
             include_metadata (bool, optional): If True, includes node_metadata and relationship_metadata in the query.
             query_name (str, optional): If provided is used as the GraphQL operation name else All_<kind> is used.
             priority (Priority, optional): Per-request priority emitted as the X-Priority header, overriding the
@@ -3299,6 +3329,7 @@ class InfrahubClientSync(BaseClient):
             parallel=parallel,
             order=order,
             include_metadata=include_metadata,
+            include_owners=include_owners,
             query_name=query_name,
             priority=priority,
             only=only,
@@ -3318,6 +3349,7 @@ class InfrahubClientSync(BaseClient):
         property: bool,
         order: Order | None,
         include_metadata: bool,
+        include_owners: bool,
         only: list[str] | None,
     ) -> tuple[Query, OnlyQueryFields | None]:
         """Build the query for every page of a filters call, and, with `only`, where it requests each field.
@@ -3338,6 +3370,7 @@ class InfrahubClientSync(BaseClient):
             "property": property,
             "order": order,
             "include_metadata": include_metadata,
+            "include_owners": include_owners,
         }
         if only is None:
             only_fields = None
@@ -3431,6 +3464,7 @@ class InfrahubClientSync(BaseClient):
         parallel: bool = ...,
         order: Order | None = ...,
         include_metadata: bool = ...,
+        include_owners: bool = ...,
         query_name: str | None = ...,
         priority: Priority | None = ...,
         only: list[str] | None = ...,
@@ -3456,6 +3490,7 @@ class InfrahubClientSync(BaseClient):
         parallel: bool = ...,
         order: Order | None = ...,
         include_metadata: bool = ...,
+        include_owners: bool = ...,
         query_name: str | None = ...,
         priority: Priority | None = ...,
         only: list[str] | None = ...,
@@ -3480,6 +3515,7 @@ class InfrahubClientSync(BaseClient):
         parallel: bool = False,
         order: Order | None = None,
         include_metadata: bool = False,
+        include_owners: bool = False,
         query_name: str | None = None,
         priority: Priority | None = None,
         only: list[str] | None = None,
@@ -3505,6 +3541,8 @@ class InfrahubClientSync(BaseClient):
             partial_match (bool, optional): Allow partial match of filter criteria for the query.
             parallel (bool, optional): Whether to use parallel processing for the query.
             order (Order, optional): Ordering related options. Setting `disable=True` enhances performances.
+            include_owners (bool, optional): If True, includes the owners and the sources of the node,
+                of its attributes and of its relationships in the query.
             include_metadata (bool, optional): If True, includes node_metadata and relationship_metadata in the query.
             query_name (str, optional): If provided is used as the GraphQL operation name else Filters_<kind> is used.
             priority (Priority, optional): Per-request priority emitted as the X-Priority header, overriding the
@@ -3544,6 +3582,7 @@ class InfrahubClientSync(BaseClient):
             property=property,
             order=order,
             include_metadata=include_metadata,
+            include_owners=include_owners,
             only=only,
         )
         query_str = query.render()
@@ -3647,6 +3686,7 @@ class InfrahubClientSync(BaseClient):
         prefetch_relationships: bool = ...,
         property: bool = ...,
         include_metadata: bool = ...,
+        include_owners: bool = ...,
         query_name: str | None = ...,
         priority: Priority | None = ...,
         only: list[str] | None = ...,
@@ -3670,6 +3710,7 @@ class InfrahubClientSync(BaseClient):
         prefetch_relationships: bool = ...,
         property: bool = ...,
         include_metadata: bool = ...,
+        include_owners: bool = ...,
         query_name: str | None = ...,
         priority: Priority | None = ...,
         only: list[str] | None = ...,
@@ -3693,6 +3734,7 @@ class InfrahubClientSync(BaseClient):
         prefetch_relationships: bool = ...,
         property: bool = ...,
         include_metadata: bool = ...,
+        include_owners: bool = ...,
         query_name: str | None = ...,
         priority: Priority | None = ...,
         only: list[str] | None = ...,
@@ -3716,6 +3758,7 @@ class InfrahubClientSync(BaseClient):
         prefetch_relationships: bool = ...,
         property: bool = ...,
         include_metadata: bool = ...,
+        include_owners: bool = ...,
         query_name: str | None = ...,
         priority: Priority | None = ...,
         only: list[str] | None = ...,
@@ -3739,6 +3782,7 @@ class InfrahubClientSync(BaseClient):
         prefetch_relationships: bool = ...,
         property: bool = ...,
         include_metadata: bool = ...,
+        include_owners: bool = ...,
         query_name: str | None = ...,
         priority: Priority | None = ...,
         only: list[str] | None = ...,
@@ -3762,6 +3806,7 @@ class InfrahubClientSync(BaseClient):
         prefetch_relationships: bool = ...,
         property: bool = ...,
         include_metadata: bool = ...,
+        include_owners: bool = ...,
         query_name: str | None = ...,
         priority: Priority | None = ...,
         only: list[str] | None = ...,
@@ -3784,6 +3829,7 @@ class InfrahubClientSync(BaseClient):
         prefetch_relationships: bool = False,
         property: bool = False,
         include_metadata: bool = False,
+        include_owners: bool = False,
         query_name: str | None = None,
         priority: Priority | None = None,
         only: list[str] | None = None,
@@ -3807,6 +3853,8 @@ class InfrahubClientSync(BaseClient):
             fragment (bool, optional): Flag to use GraphQL fragments for generic schemas.
             prefetch_relationships (bool, optional): Flag to indicate whether to pre-fetch related node data.
             property (bool, optional): Flag to include the properties of the attributes and relationships.
+            include_owners (bool, optional): If True, includes the owners and the sources of the node,
+                of its attributes and of its relationships in the query.
             include_metadata (bool, optional): If True, includes node_metadata and relationship_metadata in the query.
             query_name (str, optional): If provided is used as the GraphQL operation name else Get_<kind> is used.
             priority (Priority, optional): Per-request priority emitted as the X-Priority header, overriding the
@@ -3864,6 +3912,7 @@ class InfrahubClientSync(BaseClient):
             prefetch_relationships=prefetch_relationships,
             property=property,
             include_metadata=include_metadata,
+            include_owners=include_owners,
             query_name=query_name,
             priority=priority,
             only=only,

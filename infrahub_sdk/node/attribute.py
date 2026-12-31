@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import ipaddress
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any, NamedTuple, get_args
 
 from ..uuidt import UUIDT
@@ -13,6 +13,7 @@ from .constants import (
     PROPERTIES_OBJECT,
     SAFE_VALUE,
 )
+from .ownership import MetadataNode, NoOwnersField, OwnersAndSources, Ownership, owners_query_data
 from .property import NodeProperty
 
 if TYPE_CHECKING:
@@ -70,6 +71,10 @@ class Attribute:
         updated_at (str | None): ISO-8601 timestamp of the most recent update.
         source (NodeProperty | None): The node that supplied this attribute value.
         owner (NodeProperty | None): The node that owns this attribute.
+        sources (tuple[MetadataNode, ...] | None): The sources set with ``set_sources``, else the sources when the
+            query asked for them with ``include_owners=True``.
+        ownership (Ownership | None): The owners that apply and where they come from, when the query asked for
+            them with ``include_owners=True``.
         updated_by (NodeProperty | None): The account that performed the most recent update.
 
     """
@@ -84,7 +89,7 @@ class Attribute:
             name (str): The name of the attribute.
             schema (AttributeSchemaAPI): The schema defining the attribute.
             data (Any | dict): The data for the attribute. Either a scalar value, a dict
-                with a ``value`` key (and optional metadata properties), or a dict with a
+                with a ``value`` key (and optional metadata properties, ``owners`` and ``sources``), or a dict with a
                 ``from_pool`` key to allocate the value from a resource pool when saving.
                 A dict with both ``value`` and ``from_pool`` attaches that value to the pool.
 
@@ -138,6 +143,54 @@ class Attribute:
         for prop_name in ATTRIBUTE_METADATA_OBJECT:
             if prop_data := data.get(prop_name):
                 setattr(self, prop_name, NodeProperty(data=prop_data))
+
+        self._owners_and_sources = OwnersAndSources()
+        self._owners_and_sources.load(data)
+
+    owners = NoOwnersField()
+
+    @property
+    def ownership(self) -> Ownership | None:
+        """Return the owners that apply and where they come from, when the query asked for them.
+
+        ``None`` also after ``set_owners``, until the node is queried again.
+        """
+        return self._owners_and_sources.ownership
+
+    @property
+    def sources(self) -> tuple[MetadataNode, ...] | None:
+        """Return the sources that were set, else the sources when the query asked for them."""
+        return self._owners_and_sources.sources
+
+    def set_owners(self, owners: Sequence[Any] | None) -> None:
+        """Set the owners of this attribute, which the next save of the node sends.
+
+        Args:
+            owners (Sequence[Any] | None): A list of nodes, IDs or ``{"hfid": ..., "kind": ...}`` dictionaries gives
+                own owners. An empty list gives no owner. ``None`` lets the attribute inherit its owners, and so do
+                the inherited owners of ``ownership.owners`` when they are given back unchanged.
+
+        Raises:
+            TypeError: If ``owners`` is neither ``None`` nor a list or a tuple.
+            ValueError: If an owner has no ID, and no human-friendly ID with a kind, or if a list holds an
+                inherited owner.
+
+        """
+        self._owners_and_sources.set_owners(owners)
+
+    def set_sources(self, sources: Sequence[Any]) -> None:
+        """Set the sources of this attribute, which the next save of the node sends.
+
+        Args:
+            sources (Sequence[Any]): A list of nodes, IDs or ``{"hfid": ..., "kind": ...}`` dictionaries. An empty
+                list gives no source.
+
+        Raises:
+            TypeError: If ``sources`` is not a list or a tuple.
+            ValueError: If ``sources`` is ``None``, or if a source has no ID, and no human-friendly ID with a kind.
+
+        """
+        self._owners_and_sources.set_sources(sources)
 
     @property
     def value(self) -> Any:
@@ -299,7 +352,9 @@ class Attribute:
 
         return graphql_payload
 
-    def _generate_query_data(self, property: bool = False, include_metadata: bool = False) -> dict | None:
+    def _generate_query_data(
+        self, property: bool = False, include_metadata: bool = False, include_owners: bool = False
+    ) -> dict | None:
         data: dict[str, Any] = {"value": None}
 
         if property:
@@ -314,6 +369,9 @@ class Attribute:
             data["updated_at"] = None
             for prop_name in ATTRIBUTE_METADATA_OBJECT:
                 data[prop_name] = {"id": None, "display_label": None, "__typename": None}
+
+        if include_owners:
+            data.update(owners_query_data())
 
         return data
 

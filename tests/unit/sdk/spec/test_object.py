@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import httpx
 import pytest
 
-from infrahub_sdk.exceptions import ObjectValidationError, ValidationError
+from infrahub_sdk.exceptions import FeatureNotSupportedError, ObjectValidationError, ValidationError
 from infrahub_sdk.node.related_node import RelatedNode
 from infrahub_sdk.spec.object import (
     InfrahubObjectFileData,
@@ -1338,8 +1338,8 @@ class OwnerLoadCase:
     kind: str
     data: dict[str, Any]
     expected_input: dict[str, Any]
-    # The input for a server that takes each relationship as an object, when it is not `expected_input`.
-    expected_object_input: dict[str, Any] | None = None
+    # A server that takes each relationship as a list of peers refuses the case.
+    needs_relationship_objects: bool = False
 
 
 OWNER_LOAD_CASES = [
@@ -1403,20 +1403,10 @@ OWNER_LOAD_CASES = [
             "description": {"value": "Spare server", "owners": []},
             # A JSON attribute without `value` holds its value, so `owners` there is data.
             "config": {"value": {"owners": ["platform"]}},
-            "node_metadata": {
-                "field_owners": [
-                    {"field": "ip_addresses", "owners": [{"kind": "CoreAccountGroup", "hfid": ["network-emea"]}]},
-                    {"field": "rack", "owners": None},
-                ]
-            },
-        },
-        expected_object_input={
-            "name": {"value": "srv"},
-            "description": {"value": "Spare server", "owners": []},
-            "config": {"value": {"owners": ["platform"]}},
             "ip_addresses": {"owners": [{"kind": "CoreAccountGroup", "hfid": ["network-emea"]}]},
             "rack": {"owners": None},
         },
+        needs_relationship_objects=True,
     ),
     OwnerLoadCase(
         name="profile-target-owners",
@@ -1500,9 +1490,11 @@ async def test_owners_in_object_loading(
 
     monkeypatch.setattr("infrahub_sdk.node.InfrahubNode.save", capture_save)
 
+    if case.needs_relationship_objects and not relationship_input_object:
+        with pytest.raises(FeatureNotSupportedError, match="takes no owners and no sources on a relationship"):
+            await obj.process(client=client)
+        return
+
     await obj.process(client=client)
 
-    expected = case.expected_input
-    if relationship_input_object and case.expected_object_input is not None:
-        expected = case.expected_object_input
-    assert mutation_inputs == [expected]
+    assert mutation_inputs == [case.expected_input]

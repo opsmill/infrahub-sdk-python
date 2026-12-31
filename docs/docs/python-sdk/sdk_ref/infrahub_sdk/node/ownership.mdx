@@ -1,0 +1,209 @@
+---
+title: ownership
+sidebarTitle: ownership
+---
+
+# `infrahub_sdk.node.ownership`
+
+Owners and sources of a node, of an attribute and of a relationship.
+
+## Functions
+
+### `read_metadata_nodes`
+
+```python
+read_metadata_nodes(data: list[dict[str, Any]] | None) -> tuple[MetadataNode, ...]
+```
+
+Read owners or sources from a response. A tuple, because a save would not send a change made in place.
+
+### `owners_query_data`
+
+```python
+owners_query_data() -> dict[str, Any]
+```
+
+Return the query fields that read the owners and the sources of a node, an attribute or a relationship.
+
+### `metadata_node_input`
+
+```python
+metadata_node_input(item: Any) -> dict[str, Any]
+```
+
+Convert one owner or one source to the form of the mutation input.
+
+**Raises:**
+
+- `ValueError`: If ``item`` has no ID, and no human-friendly ID with a kind.
+
+### `metadata_nodes_input`
+
+```python
+metadata_nodes_input(value: Any, name: str) -> list[dict[str, Any]] | None
+```
+
+Convert a list of owners or sources to the form of the mutation input. ``None`` stays ``None``.
+
+Inherited owners that are given back as they were read become ``None``, so that the item still inherits.
+
+**Raises:**
+
+- `TypeError`: If ``value`` is neither ``None`` nor a list or a tuple.
+- `ValueError`: If a list of owners holds an inherited owner, which would silently become an own owner.
+
+### `field_metadata_nodes_input`
+
+```python
+field_metadata_nodes_input(value: Any, name: str) -> list[dict[str, Any]]
+```
+
+Convert the owners or the sources that a profile or an object template gives to the fields of its nodes.
+
+**Raises:**
+
+- `TypeError`: If ``value`` is not a list or a tuple.
+- `ValueError`: If an entry does not have exactly the name of a field and its owners or its sources.
+
+### `mark_as_response`
+
+```python
+mark_as_response(data: Any) -> Any
+```
+
+Add an empty ``ownership`` to sources that a query read alone, so that they are not taken as an assignment.
+
+### `is_owners_input`
+
+```python
+is_owners_input(data: Any) -> TypeGuard[dict[str, Any]]
+```
+
+Return whether the data of a relationship gives only owners or sources, and no peer.
+
+### `is_node_metadata_input`
+
+```python
+is_node_metadata_input(data: Any) -> TypeGuard[dict[str, Any]]
+```
+
+Return whether the ``node_metadata`` of a node gives owners or sources to send.
+
+**Raises:**
+
+- `ValueError`: If the data is not a response of the server and has a key that is not an input.
+
+## Classes
+
+### `MetadataNode`
+
+An owner or a source, as the server returns it.
+
+**Attributes:**
+
+- `id`: The ID of the owner or the source.
+- `hfid`: Its human-friendly ID.
+- `kind`: Its kind.
+- `display_label`: Its display label.
+- `is_deleted`: True when the node was deleted after it was set as an owner or a source.
+- `is_inherited`: True for an owner that the item inherits.
+
+### `InheritedOwners`
+
+The owners that an item inherits. When a user gives them back unchanged, the item still inherits its owners.
+
+### `Ownership`
+
+The owners that apply to a node, to an attribute or to a relationship, and where they come from.
+
+**Attributes:**
+
+- `state`: What was set on the item itself\: ``INHERIT``, ``OWNERS`` or ``NO_OWNER``.
+- `origin`: Where the owners that apply come from, such as ``SELF``, ``OBJECT``, ``PARENT``,
+``PROFILE`` or ``TEMPLATE``. ``None`` when no owner applies.
+- `origin_node`: The node that holds the owners that apply.
+- `owners`: The owners that apply, own or inherited.
+
+### `OwnersAndSources`
+
+The owners and the sources of one attribute or one relationship.
+
+**Attributes:**
+
+- `ownership`: The owners that apply and where they come from, when they were fetched.
+``None`` after new owners are set, because only the server knows which owners then apply.
+- `sources`: The sources that were set, else the sources that were fetched.
+- `pending`: The owners and the sources that the next save sends.
+A value read from the server is not in it, so a save does not make inherited owners own owners.
+
+**Methods:**
+
+#### `set_owners`
+
+```python
+set_owners(self, owners: Sequence[Any] | None) -> None
+```
+
+Set the owners that the next save sends.
+
+**Raises:**
+
+- `ValueError`: If this is for a peer of a relationship of cardinality many.
+
+#### `set_sources`
+
+```python
+set_sources(self, sources: Sequence[Any]) -> None
+```
+
+Set the sources that the next save sends.
+
+**Raises:**
+
+- `ValueError`: If this is for a peer of a relationship of cardinality many, or if ``sources`` is ``None``.
+
+#### `load`
+
+```python
+load(self, data: dict[str, Any]) -> None
+```
+
+Read the owners and the sources of a response, or take those that a user gave.
+
+**Raises:**
+
+- `ValueError`: If the data holds both ``ownership``, which a response gives, and ``owners``, which sets them.
+
+#### `load_relationship`
+
+```python
+load_relationship(self, data: Any, peer_key: str) -> Any
+```
+
+Load the owners and the sources from the data of a relationship, and return the rest: its peers.
+
+**Args:**
+
+- `data`: The data of the relationship.
+- `peer_key`: ``peer`` for a relationship of cardinality one, ``peers`` for cardinality many.
+
+**Returns:**
+
+- The peer or the peers.
+
+**Raises:**
+
+- `ValueError`: If the data gives ``peers`` to a relationship of cardinality one, ``peer`` to a relationship
+of cardinality many, or another key next to the peers.
+
+#### `keep`
+
+```python
+keep(self, previous: OwnersAndSources) -> None
+```
+
+Keep the owners and the sources of a relationship that gets another peer, except those given with it.
+
+### `NoOwnersField`
+
+Refuse ``owners`` on an attribute or a relationship. Otherwise Python accepts a value that no save sends.

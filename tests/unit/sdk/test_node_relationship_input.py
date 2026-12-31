@@ -66,7 +66,6 @@ RELATIONSHIP_INPUT_CASES = [
         expected_list_input={
             **LOCATION,
             "description": {"owners": [OWNER]},
-            "node_metadata": {"field_owners": [{"field": "tags", "owners": [OWNER]}]},
         },
         expected_object_input={**LOCATION, "description": {"owners": [OWNER]}, "tags": {"owners": [OWNER]}},
     ),
@@ -75,10 +74,7 @@ RELATIONSHIP_INPUT_CASES = [
         data=LOCATION,
         field_owners={"tags": None},
         node_metadata={"owners": [OWNER]},
-        expected_list_input={
-            **LOCATION,
-            "node_metadata": {"owners": [OWNER], "field_owners": [{"field": "tags", "owners": None}]},
-        },
+        expected_list_input={**LOCATION, "node_metadata": {"owners": [OWNER]}},
         expected_object_input={**LOCATION, "node_metadata": {"owners": [OWNER]}, "tags": {"owners": None}},
     ),
     RelationshipInputCase(
@@ -97,7 +93,8 @@ async def test_relationship_input_shapes(
     clients: BothClients, location_schema: NodeSchemaAPI, client_type: str, case: RelationshipInputCase
 ) -> None:
     node = _build_location(clients, client_type, location_schema, deepcopy(case.data))
-    node._field_owners_input = deepcopy(case.field_owners)
+    for field_name, owners in case.field_owners.items():
+        getattr(node, field_name).set_owners(deepcopy(owners))
     node._node_metadata_input = deepcopy(case.node_metadata)
 
     data = node._generate_input_data()["data"]["data"]

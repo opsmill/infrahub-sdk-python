@@ -7,6 +7,7 @@ from typing_extensions import TypeVar
 
 from ..exceptions import Error
 from ..protocols_base import CoreNodeBase
+from ..schema import RelationshipCardinality
 from .constants import (
     PROFILE_KIND_PREFIX,
     PROPERTIES_FLAG,
@@ -14,8 +15,11 @@ from .constants import (
 )
 from .inline_peers import PEER_REFERENCE_KEYS, peers_are_inline_input
 from .metadata import NodeMetadata, RelationshipMetadata
+from .ownership import MetadataNode, NoOwnersField, OwnersAndSources, Ownership, owners_query_data
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from ..client import InfrahubClient, InfrahubClientSync
     from ..constants import Priority
     from ..schema import RelationshipSchemaAPI
@@ -79,6 +83,13 @@ class RelatedNodeBase:
         updated_at (str | None): ISO-8601 timestamp of the most recent edge update.
         is_loaded (bool): True when the node's data contained the relationship, it was assigned since,
             it does not belong to a node, or the node has no ``id`` yet.
+        owners (Any): The owners assigned to a cardinality-one relationship, else the owners that apply when the
+            query asked for them with ``include_owners=True``. An assigned value is sent by the next save of the
+            node. The owners of a cardinality-many relationship are on its relationship manager, not on a peer.
+        sources (Any): The sources assigned to a cardinality-one relationship, else its sources when the query
+            asked for them with ``include_owners=True``.
+        ownership (Ownership | None): The owners that apply and where they come from, when the query asked for
+            them with ``include_owners=True``.
 
     """
 
@@ -91,7 +102,8 @@ class RelatedNodeBase:
             data (Any | dict): Data representing the related node. Accepts a peer
                 :class:`CoreNodeBase` instance, another ``RelatedNodeBase`` (only its peer
                 identifiers are copied), a list (treated as an HFID), a string (treated as
-                an ID), or a dict in either paginated or flat GraphQL format.
+                an ID), a dict in either paginated or flat GraphQL format, or a dict with the
+                ``peer`` and the ``owners`` and ``sources`` of the relationship.
             name (str, optional): The name of the relationship slot on the parent node.
 
         """
@@ -119,7 +131,8 @@ class RelatedNodeBase:
         # so we don't silently null-clear unfetched relationships on save.
         self._peer_has_been_mutated: bool = False
 
-        data = _peer_input(data)
+        self._owners_and_sources = OwnersAndSources(on_peer_of_many=schema.cardinality == RelationshipCardinality.MANY)
+        data = _peer_input(self._owners_and_sources.load_relationship(data, peer_key="peer"))
         self._inline_input = _inline_input(schema=schema, data=data)
 
         if _is_peer_node(data):
@@ -162,9 +175,56 @@ class RelatedNodeBase:
                 else:
                     setattr(self, prop, None)
 
-            # Parse relationship metadata (at edge level)
-            if data.get("relationship_metadata"):
-                self._relationship_metadata = RelationshipMetadata(data["relationship_metadata"])
+            self._load_edge_metadata(data)
+
+    def _load_edge_metadata(self, data: dict[str, Any]) -> None:
+        if data.get("relationship_metadata"):
+            self._relationship_metadata = RelationshipMetadata(data["relationship_metadata"])
+
+    owners = NoOwnersField()
+
+    @property
+    def ownership(self) -> Ownership | None:
+        """Return the owners that apply and where they come from, when the query asked for them.
+
+        ``None`` also after ``set_owners``, until the node is queried again.
+        """
+        return self._owners_and_sources.ownership
+
+    @property
+    def sources(self) -> tuple[MetadataNode, ...] | None:
+        """Return the sources that were set, else the sources when the query asked for them."""
+        return self._owners_and_sources.sources
+
+    def set_owners(self, owners: Sequence[Any] | None) -> None:
+        """Set the owners of this relationship, which the next save of the node sends.
+
+        Args:
+            owners (Sequence[Any] | None): A list of nodes, IDs or ``{"hfid": ..., "kind": ...}`` dictionaries gives
+                own owners. An empty list gives no owner. ``None`` lets the relationship inherit its owners, and so do
+                the inherited owners of ``ownership.owners`` when they are given back unchanged.
+
+        Raises:
+            TypeError: If ``owners`` is neither ``None`` nor a list or a tuple.
+            ValueError: If an owner has no ID, and no human-friendly ID with a kind, or if a list holds an
+                inherited owner.
+
+        """
+        self._owners_and_sources.set_owners(owners)
+
+    def set_sources(self, sources: Sequence[Any]) -> None:
+        """Set the sources of this relationship, which the next save of the node sends.
+
+        Args:
+            sources (Sequence[Any]): A list of nodes, IDs or ``{"hfid": ..., "kind": ...}`` dictionaries. An empty
+                list gives no source.
+
+        Raises:
+            TypeError: If ``sources`` is not a list or a tuple.
+            ValueError: If ``sources`` is ``None``, or if a source has no ID, and no human-friendly ID with a kind.
+
+        """
+        self._owners_and_sources.set_sources(sources)
 
     @property
     def id(self) -> str | None:
@@ -392,7 +452,11 @@ class RelatedNodeBase:
 
     @classmethod
     def _generate_query_data(
-        cls, peer_data: dict[str, Any] | None = None, property: bool = False, include_metadata: bool = False
+        cls,
+        peer_data: dict[str, Any] | None = None,
+        property: bool = False,
+        include_metadata: bool = False,
+        include_owners: bool = False,
     ) -> dict:
         """Generates the basic structure of a GraphQL query for a single relationship.
 
@@ -402,6 +466,7 @@ class RelatedNodeBase:
             property (bool, optional): If True, includes property fields (is_protected, source, owner, etc.).
             include_metadata (bool, optional): If True, includes node_metadata (for the peer node) and
                 relationship_metadata (for the relationship edge) fields.
+            include_owners (bool, optional): If True, includes the owners and the sources of the relationship.
 
         Returns:
             Dict: A dictionary representing the basic structure of a GraphQL query, including the node's ID, display label,
@@ -424,6 +489,9 @@ class RelatedNodeBase:
             data["node_metadata"] = NodeMetadata._generate_query_data()
             # relationship_metadata is for the relationship edge itself
             data["relationship_metadata"] = RelationshipMetadata._generate_query_data()
+
+        if include_owners:
+            data.update(owners_query_data())
 
         if peer_data:
             data["node"].update(peer_data)

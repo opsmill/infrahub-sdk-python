@@ -4,10 +4,12 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol, overload, runtime_chec
 
 if TYPE_CHECKING:
     import ipaddress
+    from collections.abc import Sequence
 
     from .context import RequestContext
     from .node.metadata import NodeMetadata
     from .node.mutation_result import DeleteResult, SaveResult
+    from .node.ownership import MetadataNode, Ownership
     from .schema import MainSchemaTypesAPI
 
 
@@ -64,6 +66,16 @@ class Attribute(Protocol):
 
     @property
     def is_loaded(self) -> bool: ...
+
+    @property
+    def ownership(self) -> Ownership | None: ...
+
+    @property
+    def sources(self) -> tuple[MetadataNode, ...] | None: ...
+
+    def set_owners(self, owners: Sequence[Any] | None) -> None: ...
+
+    def set_sources(self, sources: Sequence[Any]) -> None: ...
 
 
 class String(Attribute):
@@ -232,6 +244,10 @@ class CoreNodeBase:
     def get_raw_graphql_data(self) -> dict | None: ...
 
     def get_node_metadata(self) -> NodeMetadata | None: ...
+
+    def set_owners(self, owners: Sequence[Any] | None) -> None: ...
+
+    def set_sources(self, sources: Sequence[Any] | None) -> None: ...
 
 
 class CoreNode(CoreNodeBase):

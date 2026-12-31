@@ -41,6 +41,12 @@ RELATIONSHIP_PROPERTIES: dict[str, Any] = {"is_protected": None, "updated_at": N
 ATTRIBUTE_METADATA: dict[str, Any] = {"value": None, "updated_at": None, "updated_by": OBJECT}
 NODE_METADATA: dict[str, Any] = {"created_at": None, "created_by": OBJECT, "updated_at": None, "updated_by": OBJECT}
 RELATIONSHIP_METADATA: dict[str, Any] = {"updated_at": None, "updated_by": OBJECT}
+METADATA_NODE: dict[str, Any] = {"id": None, "hfid": None, "kind": None, "display_label": None, "is_deleted": None}
+OWNERS: dict[str, Any] = {
+    "ownership": {"state": None, "origin": None, "origin_node": METADATA_NODE, "owners": METADATA_NODE},
+    "sources": METADATA_NODE,
+}
+OWNED_VALUE: dict[str, Any] = {"value": None, **OWNERS}
 
 LOCATION_DEFAULT_FIELDS: dict[str, Any] = {
     "name": VALUE,
@@ -183,12 +189,15 @@ def expected_query(
     filters: dict[str, Any] | None = None,
     include_metadata: bool = False,
     hfid: bool = False,
+    include_owners: bool = False,
 ) -> dict[str, Any]:
     """The whole query: the queried node always gets `id`, `display_label` and `__typename`, and `hfid` with `hfid`."""
     identifiers: dict[str, Any] = {"id": None, "hfid": None} if hfid else {"id": None}
     edges: dict[str, Any] = {"node": {**identifiers, "display_label": None, "__typename": None, **node_fields}}
     if include_metadata:
         edges["node_metadata"] = NODE_METADATA
+    if include_owners:
+        edges["node_metadata"] = {**edges.get("node_metadata", {}), **OWNERS}
     return {kind: {"count": None, "@filters": filters or {}, "edges": edges}}
 
 
@@ -225,6 +234,7 @@ async def generate_only_query(
     property: bool = False,
     order: Order | None = None,
     include_metadata: bool = False,
+    include_owners: bool = False,
 ) -> dict[str, Any]:
     if client_type == "standard":
         schema = await clients.standard.schema.get(kind=kind)
@@ -244,6 +254,7 @@ async def generate_only_query(
             property=property,
             order=order,
             include_metadata=include_metadata,
+            include_owners=include_owners,
         )
     schema = clients.sync.schema.get(kind=kind)
     implementing_schemas = (
@@ -260,6 +271,7 @@ async def generate_only_query(
         property=property,
         order=order,
         include_metadata=include_metadata,
+        include_owners=include_owners,
     )
 
 
@@ -307,6 +319,7 @@ class OnlyQueryCase:
     prefetch_relationships: bool = False
     property: bool = False
     include_metadata: bool = False
+    include_owners: bool = False
 
 
 ONLY_QUERY_CASES = [
@@ -538,6 +551,61 @@ ONLY_QUERY_CASES = [
         include_metadata=True,
         expected=expected_query("LocationSite", {"parent": hierarchy_one()}, include_metadata=True),
     ),
+    OnlyQueryCase(
+        name="owners-on-named-fields",
+        kind="BuiltinLocation",
+        only=["name", "primary_tag", "tags"],
+        include_owners=True,
+        expected=expected_query(
+            "BuiltinLocation",
+            {"name": OWNED_VALUE, "primary_tag": {**one(), **OWNERS}, "tags": {**many(), **OWNERS}},
+            include_owners=True,
+        ),
+    ),
+    OnlyQueryCase(
+        name="owners-with-metadata",
+        kind="BuiltinRack",
+        only=["description"],
+        include_metadata=True,
+        include_owners=True,
+        expected=expected_query(
+            "BuiltinRack",
+            {"description": {**ATTRIBUTE_METADATA, **OWNERS}},
+            include_metadata=True,
+            include_owners=True,
+        ),
+    ),
+    OnlyQueryCase(
+        name="owners-on-prefetched-peer",
+        kind="BuiltinRack",
+        only=["location"],
+        prefetch_relationships=True,
+        include_owners=True,
+        expected=expected_query(
+            "BuiltinRack",
+            {
+                "location": {
+                    **one(
+                        {
+                            "name": OWNED_VALUE,
+                            "description": OWNED_VALUE,
+                            "type": OWNED_VALUE,
+                            "primary_tag": {"node": REFERENCE, **OWNERS},
+                        }
+                    ),
+                    **OWNERS,
+                }
+            },
+            include_owners=True,
+        ),
+    ),
+    OnlyQueryCase(
+        name="owners-not-on-hierarchy-field",
+        kind="LocationSite",
+        only=["parent"],
+        include_owners=True,
+        expected=expected_query("LocationSite", {"parent": hierarchy_one()}, include_owners=True),
+    ),
 ]
 
 
@@ -552,6 +620,7 @@ async def test_only_query(query_clients: BothClients, client_type: str, case: On
         prefetch_relationships=case.prefetch_relationships,
         property=case.property,
         include_metadata=case.include_metadata,
+        include_owners=case.include_owners,
     )
 
     assert data == case.expected

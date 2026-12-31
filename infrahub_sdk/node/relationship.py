@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING, Any, Generic, cast
 
 from ..exceptions import (
@@ -18,6 +18,7 @@ from .constants import (
 )
 from .inline_peers import INLINE_INPUT_PEERS_FEATURE_NOT_SUPPORTED_MESSAGE, peers_are_inline_input
 from .metadata import NodeMetadata, RelationshipMetadata
+from .ownership import MetadataNode, NoOwnersField, OwnersAndSources, Ownership, owners_query_data
 from .related_node import PeerT, PeerTSync, RelatedNode, RelatedNodeSync
 
 if TYPE_CHECKING:
@@ -43,6 +44,10 @@ class RelationshipManagerBase(Generic[PeerT]):
         initialized (bool): ``True`` once the manager has been populated with data.
         is_loaded (bool): ``True`` once the manager has been populated with data or its peers were
             assigned, when it does not belong to a node, or when the node has no ``id`` yet.
+        sources (tuple[MetadataNode, ...] | None): The sources set with ``set_sources``, else the sources when the
+            query asked for them with ``include_owners=True``.
+        ownership (Ownership | None): The owners that apply and where they come from, when the query asked for
+            them with ``include_owners=True``.
 
     """
 
@@ -70,6 +75,52 @@ class RelationshipManagerBase(Generic[PeerT]):
 
         self._peers: list[RelatedNode[PeerT] | RelatedNodeSync[PeerT]] = []
         self._peers_assigned = False
+        self._owners_and_sources = OwnersAndSources()
+
+    owners = NoOwnersField()
+
+    @property
+    def ownership(self) -> Ownership | None:
+        """Return the owners that apply and where they come from, when the query asked for them.
+
+        ``None`` also after ``set_owners``, until the node is queried again.
+        """
+        return self._owners_and_sources.ownership
+
+    @property
+    def sources(self) -> tuple[MetadataNode, ...] | None:
+        """Return the sources that were set, else the sources when the query asked for them."""
+        return self._owners_and_sources.sources
+
+    def set_owners(self, owners: Sequence[Any] | None) -> None:
+        """Set the owners of this relationship, which the next save of the node sends.
+
+        Args:
+            owners (Sequence[Any] | None): A list of nodes, IDs or ``{"hfid": ..., "kind": ...}`` dictionaries gives
+                own owners. An empty list gives no owner. ``None`` lets the relationship inherit its owners, and so do
+                the inherited owners of ``ownership.owners`` when they are given back unchanged.
+
+        Raises:
+            TypeError: If ``owners`` is neither ``None`` nor a list or a tuple.
+            ValueError: If an owner has no ID, and no human-friendly ID with a kind, or if a list holds an
+                inherited owner.
+
+        """
+        self._owners_and_sources.set_owners(owners)
+
+    def set_sources(self, sources: Sequence[Any]) -> None:
+        """Set the sources of this relationship, which the next save of the node sends.
+
+        Args:
+            sources (Sequence[Any]): A list of nodes, IDs or ``{"hfid": ..., "kind": ...}`` dictionaries. An empty
+                list gives no source.
+
+        Raises:
+            TypeError: If ``sources`` is not a list or a tuple.
+            ValueError: If ``sources`` is ``None``, or if a source has no ID, and no human-friendly ID with a kind.
+
+        """
+        self._owners_and_sources.set_sources(sources)
 
     @property
     def peers(self) -> list[RelatedNode[PeerT] | RelatedNodeSync[PeerT]]:
@@ -225,7 +276,11 @@ class RelationshipManagerBase(Generic[PeerT]):
 
     @classmethod
     def _generate_query_data(
-        cls, peer_data: dict[str, Any] | None = None, property: bool = False, include_metadata: bool = False
+        cls,
+        peer_data: dict[str, Any] | None = None,
+        property: bool = False,
+        include_metadata: bool = False,
+        include_owners: bool = False,
     ) -> dict:
         """Generates the basic structure of a GraphQL query for relationships with multiple nodes.
 
@@ -234,6 +289,7 @@ class RelationshipManagerBase(Generic[PeerT]):
                 This is used to add extra fields when prefetching related node data in many-to-many relationships.
             property (bool, optional): If True, includes property fields (is_protected, source, owner, etc.).
             include_metadata (bool, optional): If True, includes node_metadata and relationship_metadata fields.
+            include_owners (bool, optional): If True, includes the owners and the sources of the relationship.
 
         Returns:
             Dict: A dictionary representing the basic structure of a GraphQL query for multiple related nodes.
@@ -256,6 +312,9 @@ class RelationshipManagerBase(Generic[PeerT]):
         if include_metadata:
             data["edges"]["node_metadata"] = NodeMetadata._generate_query_data()
             data["edges"]["relationship_metadata"] = RelationshipMetadata._generate_query_data()
+
+        if include_owners:
+            data.update(owners_query_data())
 
         if peer_data:
             data["edges"]["node"].update(peer_data)
@@ -292,7 +351,8 @@ class RelationshipManager(RelationshipManagerBase[PeerT]):
             node (InfrahubNode): The node to which the relationship belongs.
             branch (str): The branch where the relationship resides.
             schema (RelationshipSchema): The schema of the relationship.
-            data (Union[Any, dict]): Initial data for the relationships.
+            data (Union[Any, dict]): Initial data for the relationships: a list of peers, or a dict with the
+                ``peers`` and the ``owners`` and ``sources`` of the relationship.
 
         Raises:
             ValueError: If ``data`` is in an unexpected format.
@@ -302,6 +362,8 @@ class RelationshipManager(RelationshipManagerBase[PeerT]):
         self.node = node
 
         super().__init__(name=name, schema=schema, branch=branch)
+
+        data = self._owners_and_sources.load_relationship(data, peer_key="peers")
 
         self.initialized = data is not None
         self._has_update = False
@@ -516,7 +578,8 @@ class RelationshipManagerSync(RelationshipManagerBase[PeerTSync]):
             node (InfrahubNodeSync): The node to which the relationship belongs.
             branch (str): The branch where the relationship resides.
             schema (RelationshipSchema): The schema of the relationship.
-            data (Union[Any, dict]): Initial data for the relationships.
+            data (Union[Any, dict]): Initial data for the relationships: a list of peers, or a dict with the
+                ``peers`` and the ``owners`` and ``sources`` of the relationship.
 
         Raises:
             ValueError: If ``data`` is in an unexpected format.
@@ -526,6 +589,8 @@ class RelationshipManagerSync(RelationshipManagerBase[PeerTSync]):
         self.node = node
 
         super().__init__(name=name, schema=schema, branch=branch)
+
+        data = self._owners_and_sources.load_relationship(data, peer_key="peers")
 
         self.initialized = data is not None
         self._has_update = False

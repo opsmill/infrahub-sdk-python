@@ -30,9 +30,69 @@ the attribute does not belong to a node, or the node has no ``id`` yet.
 - `updated_at`: ISO-8601 timestamp of the most recent update.
 - `source`: The node that supplied this attribute value.
 - `owner`: The node that owns this attribute.
+- `sources`: The sources set with ``set_sources``, else the sources when the
+query asked for them with ``include_owners=True``.
+- `ownership`: The owners that apply and where they come from, when the query asked for
+them with ``include_owners=True``.
 - `updated_by`: The account that performed the most recent update.
 
 **Methods:**
+
+#### `ownership`
+
+```python
+ownership(self) -> Ownership | None
+```
+
+Return the owners that apply and where they come from, when the query asked for them.
+
+``None`` also after ``set_owners``, until the node is queried again.
+
+#### `sources`
+
+```python
+sources(self) -> tuple[MetadataNode, ...] | None
+```
+
+Return the sources that were set, else the sources when the query asked for them.
+
+#### `set_owners`
+
+```python
+set_owners(self, owners: Sequence[Any] | None) -> None
+```
+
+Set the owners of this attribute, which the next save of the node sends.
+
+**Args:**
+
+- `owners`: A list of nodes, IDs or ``{"hfid"\: ..., "kind"\: ...}`` dictionaries gives
+own owners. An empty list gives no owner. ``None`` lets the attribute inherit its owners, and so do
+the inherited owners of ``ownership.owners`` when they are given back unchanged.
+
+**Raises:**
+
+- `TypeError`: If ``owners`` is neither ``None`` nor a list or a tuple.
+- `ValueError`: If an owner has no ID, and no human-friendly ID with a kind, or if a list holds an
+inherited owner.
+
+#### `set_sources`
+
+```python
+set_sources(self, sources: Sequence[Any]) -> None
+```
+
+Set the sources of this attribute, which the next save of the node sends.
+
+**Args:**
+
+- `sources`: A list of nodes, IDs or ``{"hfid"\: ..., "kind"\: ...}`` dictionaries. An empty
+list gives no source.
+
+**Raises:**
+
+- `TypeError`: If ``sources`` is not a list or a tuple.
+- `ValueError`: If ``sources`` is ``None``, or if a source has no ID, and no human-friendly ID with a kind.
 
 #### `value`
 
