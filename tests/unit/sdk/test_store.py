@@ -592,3 +592,82 @@ async def test_get_group_with_members_keeps_values_of_node_stored_under_a_key(
         client.get(kind="CoreStandardGroup", name__value="tracking", include=["members"])
 
     assert client.store.get(key="red-tag")._get_attribute("name").value == "red"
+
+
+@dataclass
+class LookupCase:
+    name: str
+    copies: list[LocationCopy]
+    expected_by_id: int
+    expected_by_key: int
+    expected_by_hfid: int
+
+
+LOOKUP_CASES = [
+    LookupCase(
+        name="newer-copy-with-hfid",
+        copies=[LocationCopy(key="mykey"), LocationCopy()],
+        expected_by_id=1,
+        expected_by_key=0,
+        expected_by_hfid=1,
+    ),
+    LookupCase(
+        name="newer-copy-without-hfid",
+        copies=[LocationCopy(key="mykey"), LocationCopy(location_name=None)],
+        expected_by_id=1,
+        expected_by_key=0,
+        expected_by_hfid=0,
+    ),
+    LookupCase(
+        name="a-different-copy-for-each-lookup",
+        copies=[LocationCopy(key="mykey"), LocationCopy(), LocationCopy(location_name=None)],
+        expected_by_id=2,
+        expected_by_key=0,
+        expected_by_hfid=1,
+    ),
+    LookupCase(
+        name="newer-copy-with-the-same-key",
+        copies=[LocationCopy(key="mykey"), LocationCopy(key="mykey", location_name=None)],
+        expected_by_id=1,
+        expected_by_key=1,
+        expected_by_hfid=0,
+    ),
+    LookupCase(
+        name="newer-copy-renamed",
+        copies=[LocationCopy(key="mykey"), LocationCopy(location_name="LHR1")],
+        expected_by_id=1,
+        expected_by_key=0,
+        expected_by_hfid=0,
+    ),
+]
+
+
+@pytest.mark.parametrize("client_type", client_types)
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in LOOKUP_CASES])
+def test_node_store_get_after_a_newer_copy_arrives(
+    case: LookupCase, client_type: str, clients: BothClients, schema_with_hfid: dict[str, NodeSchemaAPI]
+) -> None:
+    store = build_store(client_type)
+    nodes = [
+        build_location(client_type, clients, schema=schema_with_hfid["location"], copy=copy) for copy in case.copies
+    ]
+    for copy, node in zip(case.copies, nodes, strict=True):
+        store.set(node=node, key=copy.key)
+
+    assert store.get(key=LOCATION_ID) is nodes[case.expected_by_id]
+    assert store.get(key="mykey") is nodes[case.expected_by_key]
+    assert store.get(key="JFK1", kind="BuiltinLocation") is nodes[case.expected_by_hfid]
+
+
+@pytest.mark.parametrize("client_type", client_types)
+def test_node_store_keeps_a_node_without_an_id_after_another_node_takes_its_key(
+    client_type: str, clients: BothClients, location_schema: NodeSchemaAPI
+) -> None:
+    store = build_store(client_type)
+    nodes = [build_location(client_type, clients, schema=location_schema, copy=LocationCopy(id=None)) for _ in range(2)]
+    for node in nodes:
+        store.set(node=node, key="mykey")
+
+    assert store.get(key="mykey") is nodes[1]
+    assert store.get(key=nodes[0]._internal_id) is nodes[0]
+    assert store.count() == 2
