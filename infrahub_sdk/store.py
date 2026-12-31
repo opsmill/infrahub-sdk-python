@@ -277,11 +277,9 @@ class NodeStoreBase:
         branch: str | None = None,
     ):
         branch = self._get_branch(branch)
+        branch_store = self._branches.get(branch) or NodeStoreBranch(name=branch)
 
-        if branch not in self._branches:
-            self._branches[branch] = NodeStoreBranch(name=branch)
-
-        return self._branches[branch].get(key=key, kind=kind, raise_when_missing=raise_when_missing)
+        return branch_store.get(key=key, kind=kind, raise_when_missing=raise_when_missing)
 
     def count(self, branch: str | None = None) -> int:
         branch = self._get_branch(branch)
