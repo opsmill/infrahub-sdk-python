@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import gc
+import weakref
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import pytest
@@ -10,11 +13,37 @@ from infrahub_sdk.protocols import BuiltinIPAddressSync, BuiltinIPPrefix
 from infrahub_sdk.store import NodeStore, NodeStoreSync, get_schema_name
 
 if TYPE_CHECKING:
+    from pytest_httpx import HTTPXMock
+
     from infrahub_sdk.schema import NodeSchemaAPI
 
     from .conftest import BothClients
 
 client_types = ["standard", "sync"]
+
+LOCATION_ID = "54f3108c-1f21-44c4-93cf-ec5737587b48"
+
+
+@dataclass
+class LocationCopy:
+    """One copy of a location to store; it has no human-friendly ID when `location_name` is not set."""
+
+    location_name: str | None = "JFK1"
+    id: str | None = LOCATION_ID
+    key: str | None = None
+
+
+def build_location(
+    client_type: str, clients: BothClients, schema: NodeSchemaAPI, copy: LocationCopy
+) -> InfrahubNode | InfrahubNodeSync:
+    data = {"id": copy.id, "name": {"value": copy.location_name}, "type": {"value": "SITE"}}
+    if client_type == "standard":
+        return InfrahubNode(client=clients.standard, schema=schema, data=data)
+    return InfrahubNodeSync(client=clients.sync, schema=schema, data=data)
+
+
+def build_store(client_type: str) -> NodeStore | NodeStoreSync:
+    return NodeStore(default_branch="main") if client_type == "standard" else NodeStoreSync(default_branch="main")
 
 
 @pytest.mark.parametrize("client_type", client_types)
@@ -163,3 +192,153 @@ def test_node_store_get_with_hfid(
 def test_store_get_schema_name() -> None:
     assert get_schema_name(schema=BuiltinIPPrefix) == BuiltinIPPrefix.__name__
     assert get_schema_name(schema=BuiltinIPAddressSync) == BuiltinIPAddressSync.__name__[:-4]
+
+
+@dataclass
+class FreedCopiesCase:
+    name: str
+    copies: list[LocationCopy]
+    expected_kept: list[int]
+
+
+FREED_COPIES_CASES = [
+    FreedCopiesCase(
+        name="same-node-again",
+        copies=[LocationCopy(), LocationCopy(), LocationCopy(), LocationCopy()],
+        expected_kept=[3],
+    ),
+    FreedCopiesCase(
+        name="newer-copies-without-hfid",
+        copies=[
+            LocationCopy(),
+            LocationCopy(location_name=None),
+            LocationCopy(location_name=None),
+            LocationCopy(location_name=None),
+        ],
+        expected_kept=[0, 3],
+    ),
+    FreedCopiesCase(
+        name="key-set-on-the-first-copy",
+        copies=[LocationCopy(key="mykey"), LocationCopy(), LocationCopy(), LocationCopy()],
+        expected_kept=[0, 3],
+    ),
+    FreedCopiesCase(
+        name="key-set-on-every-copy",
+        copies=[LocationCopy(key="mykey"), LocationCopy(key="mykey"), LocationCopy(key="mykey")],
+        expected_kept=[2],
+    ),
+    FreedCopiesCase(
+        name="renamed-between-copies",
+        copies=[
+            LocationCopy(),
+            LocationCopy(),
+            LocationCopy(location_name="LHR1"),
+            LocationCopy(location_name="LHR1"),
+        ],
+        expected_kept=[1, 3],
+    ),
+]
+
+
+@pytest.mark.parametrize("client_type", client_types)
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in FREED_COPIES_CASES])
+def test_node_store_set_frees_copies_that_no_lookup_returns(
+    case: FreedCopiesCase, client_type: str, clients: BothClients, schema_with_hfid: dict[str, NodeSchemaAPI]
+) -> None:
+    store = build_store(client_type)
+    stored: list[weakref.ref] = []
+    for copy in case.copies:
+        node = build_location(client_type, clients, schema=schema_with_hfid["location"], copy=copy)
+        store.set(node=node, key=copy.key)
+        stored.append(weakref.ref(node))
+        del node
+
+    gc.collect()
+
+    assert [position for position, node_ref in enumerate(stored) if node_ref() is not None] == case.expected_kept
+
+
+@pytest.mark.parametrize("client_type", client_types)
+def test_node_store_set_frees_a_copy_first_stored_without_an_id(
+    client_type: str, clients: BothClients, schema_with_hfid: dict[str, NodeSchemaAPI]
+) -> None:
+    """A node created in a script gets its id when it is saved, and is then stored again."""
+    schema = schema_with_hfid["location"]
+    store = build_store(client_type)
+    created = build_location(client_type, clients, schema=schema, copy=LocationCopy(id=None))
+    store.set(node=created)
+    created.id = LOCATION_ID
+    store.set(node=created)
+    created_ref = weakref.ref(created)
+    del created
+
+    store.set(node=build_location(client_type, clients, schema=schema, copy=LocationCopy()))
+    gc.collect()
+
+    assert created_ref() is None
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_client_all_called_twice_frees_the_nodes_of_the_first_call(
+    client_type: str, clients: BothClients, mock_query_repository_page1_1: HTTPXMock
+) -> None:
+    if client_type == "standard":
+        client = clients.standard
+        first_call = [weakref.ref(node) for node in await client.all(kind="CoreRepository")]
+        second_call = await client.all(kind="CoreRepository")
+    else:
+        client = clients.sync
+        first_call = [weakref.ref(node) for node in client.all(kind="CoreRepository")]
+        second_call = client.all(kind="CoreRepository")
+
+    gc.collect()
+
+    assert [node_ref() for node_ref in first_call] == [None, None]
+    assert client.store.count() == 2
+    assert all(client.store.get(key=node.id) is node for node in second_call)
+
+
+@dataclass
+class CountCase:
+    name: str
+    copies: list[LocationCopy]
+    expected_count: int
+
+
+COUNT_CASES = [
+    CountCase(
+        name="distinct-ids",
+        copies=[LocationCopy(location_name="JFK1", id="id-1"), LocationCopy(location_name="LHR1", id="id-2")],
+        expected_count=2,
+    ),
+    CountCase(name="two-copies-of-one-id", copies=[LocationCopy(), LocationCopy()], expected_count=1),
+    CountCase(
+        name="two-copies-of-one-id-both-kept",
+        copies=[LocationCopy(key="mykey"), LocationCopy()],
+        expected_count=1,
+    ),
+    CountCase(
+        name="nodes-without-an-id",
+        copies=[LocationCopy(id=None), LocationCopy(id=None)],
+        expected_count=2,
+    ),
+    CountCase(
+        name="with-and-without-an-id",
+        copies=[LocationCopy(), LocationCopy(), LocationCopy(location_name="LHR1", id=None)],
+        expected_count=2,
+    ),
+]
+
+
+@pytest.mark.parametrize("client_type", client_types)
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in COUNT_CASES])
+def test_node_store_count_returns_the_number_of_distinct_nodes(
+    case: CountCase, client_type: str, clients: BothClients, schema_with_hfid: dict[str, NodeSchemaAPI]
+) -> None:
+    store = build_store(client_type)
+    for copy in case.copies:
+        store.set(
+            node=build_location(client_type, clients, schema=schema_with_hfid["location"], copy=copy), key=copy.key
+        )
+
+    assert store.count() == case.expected_count
