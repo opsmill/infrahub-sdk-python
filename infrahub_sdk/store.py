@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import inspect
 import warnings
-from typing import TYPE_CHECKING, Literal, overload
+from collections import Counter
+from typing import TYPE_CHECKING, Any, Literal, overload
 
 from infrahub_sdk.protocols_base import CoreNodeBase
 
@@ -40,24 +41,41 @@ class NodeStoreBranch:
         self._hfids: dict[str, dict[tuple, str]] = {}
         self._keys: dict[str, str] = {}
         self._uuids: dict[str, str] = {}
+        # How many entries of the three indexes above point to each copy
+        self._entry_counts: Counter[str] = Counter()
 
     def count(self) -> int:
-        return len(self._objs)
+        """Return the number of distinct nodes: copies with the same id count once."""
+        return len({node.id or node._internal_id for node in self._objs.values()})
 
     def set(self, node: InfrahubNode | InfrahubNodeSync | CoreNode | CoreNodeSync, key: str | None = None) -> None:
         self._objs[node._internal_id] = node
 
         if key:
-            self._keys[key] = node._internal_id
+            self._set_entry(self._keys, key, node._internal_id)
 
         if node.id:
-            self._uuids[node.id] = node._internal_id
+            self._set_entry(self._uuids, node.id, node._internal_id)
 
         if hfid := node.get_human_friendly_id():
             for kind in node.get_all_kinds():
-                if kind not in self._hfids:
-                    self._hfids[kind] = {}
-                self._hfids[kind][tuple(hfid)] = node._internal_id
+                self._set_entry(self._hfids.setdefault(kind, {}), tuple(hfid), node._internal_id)
+
+    def _set_entry(self, index: dict[Any, str], entry: str | tuple, internal_id: str) -> None:
+        """Point an index entry to a copy, and free the previous copy when no other entry points to it."""
+        previous = index.get(entry)
+        if previous == internal_id:
+            return
+
+        index[entry] = internal_id
+        self._entry_counts[internal_id] += 1
+        if previous is None:
+            return
+
+        self._entry_counts[previous] -= 1
+        # A node without an id may be reachable only by its internal id.
+        if not self._entry_counts[previous] and self._objs[previous].id:
+            del self._objs[previous], self._entry_counts[previous]
 
     def get(
         self,
