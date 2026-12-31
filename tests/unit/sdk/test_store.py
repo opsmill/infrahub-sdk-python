@@ -459,3 +459,14 @@ def test_node_store_keeps_both_nodes_when_two_threads_store_the_first_nodes_of_a
 
     assert store.get(key=LOCATION_ID) is node
     assert store.get(key="id-2") is other_node
+
+
+@pytest.mark.parametrize("client_type", client_types)
+def test_node_store_get_from_an_unknown_branch_does_not_add_the_branch(client_type: str) -> None:
+    store = build_store(client_type)
+
+    assert store.get(key="mykey", branch="mybranch", raise_when_missing=False) is None
+    with pytest.raises(NodeNotFoundError, match=r"Unable to find the node 'mykey' in the store \(mybranch\)"):
+        store.get(key="mykey", branch="mybranch")
+
+    assert store._branches == {}
