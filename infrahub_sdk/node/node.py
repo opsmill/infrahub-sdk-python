@@ -51,7 +51,9 @@ from .mutation_result import (
 from .ownership import (
     OWNERS_KEY,
     SOURCES_KEY,
+    TARGET_FIELD_KEYS,
     OwnersAndSources,
+    field_metadata_nodes_input,
     is_node_metadata_input,
     is_owners_input,
     mark_as_response,
@@ -432,8 +434,9 @@ class InfrahubNodeBase:
 
     def _set_node_metadata_input(self, value: dict[str, Any]) -> None:
         node_metadata = dict(self._node_metadata_input or {})
-        for key, nodes in value.items():
-            node_metadata[key] = metadata_nodes_input(nodes, name=key)
+        for key, given in value.items():
+            convert = field_metadata_nodes_input if key in TARGET_FIELD_KEYS else metadata_nodes_input
+            node_metadata[key] = convert(given, name=key)
         self._node_metadata_input = node_metadata
 
     def _mark_owners_sent(self) -> None:

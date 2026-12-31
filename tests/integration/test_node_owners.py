@@ -220,6 +220,34 @@ class TestNodeOwners(TestInfrahubDockerClient, SchemaCarPerson):
         ownership = stored.get_node_metadata().ownership
         assert (ownership.state, ownership.origin, _ids(ownership.owners)) == ("INHERIT", "PROFILE", [fleet.emea.id])
 
+    async def test_profile_gives_owners_and_sources_to_fields_of_its_nodes(
+        self, client: InfrahubClient, fleet: Fleet
+    ) -> None:
+        profile = await client.create(
+            kind=f"Profile{TESTING_MANUFACTURER}",
+            profile_name="apac",
+            description="Managed by APAC",
+            node_metadata={
+                "target_owners": [fleet.emea],
+                "target_field_owners": [
+                    {"field": "description", "owners": [fleet.apac]},
+                    {"field": "customers", "owners": []},
+                ],
+                "target_field_sources": [{"field": "description", "sources": [fleet.admin]}],
+            },
+        )
+        await profile.save()
+        maker = await client.create(kind=TESTING_MANUFACTURER, name="Skoda", profiles=[profile])
+        await maker.save()
+
+        stored = await client.get(kind=TESTING_MANUFACTURER, id=maker.id, include=["customers"], include_owners=True)
+
+        assert _ids(stored.get_node_metadata().ownership.owners) == [fleet.emea.id]
+        assert stored.description.value == "Managed by APAC"
+        assert (stored.description.ownership.origin, _ids(stored.description.owners)) == ("PROFILE", [fleet.apac.id])
+        assert fleet.admin.id in _ids(stored.description.sources)
+        assert _ids(stored.customers.owners) == []
+
     async def test_upsert_with_owners(self, client: InfrahubClient, fleet: Fleet, car: InfrahubNode) -> None:
         node = await client.create(
             kind=TESTING_CAR,

@@ -101,6 +101,42 @@ CREATE_INPUT_CASES = [
         expected_object_input={**LOCATION, "node_metadata": {"target_owners": [GROUP], "target_sources": None}},
     ),
     CreateInputCase(
+        name="node-gives-owners-and-sources-to-fields-of-its-nodes",
+        data={
+            **LOCATION,
+            "node_metadata": {
+                "target_owners": ["g1"],
+                "target_field_owners": [
+                    {"field": "description", "owners": [GROUP_BY_HFID]},
+                    {"field": "tags", "owners": None},
+                ],
+                "target_field_sources": [{"field": "description", "sources": ["s1"]}],
+            },
+        },
+        expected_list_input={
+            **LOCATION,
+            "node_metadata": {
+                "target_owners": [GROUP],
+                "target_field_owners": [
+                    {"field": "description", "owners": [GROUP_BY_HFID]},
+                    {"field": "tags", "owners": None},
+                ],
+                "target_field_sources": [{"field": "description", "sources": [SOURCE]}],
+            },
+        },
+        expected_object_input={
+            **LOCATION,
+            "node_metadata": {
+                "target_owners": [GROUP],
+                "target_field_owners": [
+                    {"field": "description", "owners": [GROUP_BY_HFID]},
+                    {"field": "tags", "owners": None},
+                ],
+                "target_field_sources": [{"field": "description", "sources": [SOURCE]}],
+            },
+        },
+    ),
+    CreateInputCase(
         name="attribute-owners-and-sources",
         data={**LOCATION, "description": {"value": "Spare", "owners": ["g1"], "sources": ["s1"]}},
         expected_list_input={**LOCATION, "description": {"value": "Spare", "owners": [GROUP], "sources": [SOURCE]}},
@@ -741,16 +777,78 @@ async def test_ownership_next_to_owners_is_refused(
         _build_location(clients, client_type, location_schema, data)
 
 
+@dataclass
+class RefusedNodeMetadataCase:
+    name: str
+    node_metadata: dict[str, Any]
+    error: type[Exception]
+    match: str
+
+
+REFUSED_NODE_METADATA_CASES = [
+    RefusedNodeMetadataCase(
+        name="owners-next-to-a-response-key",
+        node_metadata={"owners": ["g1"], "created_at": "2026-12-30"},
+        error=ValueError,
+        match="node_metadata takes only owners, sources, target_field_owners, .*, not created_at",
+    ),
+    RefusedNodeMetadataCase(
+        name="unknown-key-alone",
+        node_metadata={"target_owner": ["g1"]},
+        error=ValueError,
+        match="node_metadata takes only .*, not target_owner$",
+    ),
+    RefusedNodeMetadataCase(
+        name="field-owners-as-a-dict",
+        node_metadata={"target_field_owners": {"description": ["g1"]}},
+        error=TypeError,
+        match="target_field_owners must be a list, not dict",
+    ),
+    RefusedNodeMetadataCase(
+        name="field-entry-without-owners",
+        node_metadata={"target_field_owners": [{"field": "description"}]},
+        error=ValueError,
+        match="Each entry of target_field_owners must be a dict with 'field' and 'owners'",
+    ),
+    RefusedNodeMetadataCase(
+        name="field-entry-with-owners-in-place-of-sources",
+        node_metadata={"target_field_sources": [{"field": "description", "owners": ["g1"]}]},
+        error=ValueError,
+        match="Each entry of target_field_sources must be a dict with 'field' and 'sources'",
+    ),
+]
+
+
 @pytest.mark.parametrize("client_type", client_types)
-async def test_node_metadata_with_owners_and_another_key_is_refused(
+@pytest.mark.parametrize("case", [pytest.param(tc, id=tc.name) for tc in REFUSED_NODE_METADATA_CASES])
+async def test_wrong_node_metadata_is_refused(
+    clients: BothClients, location_schema: NodeSchemaAPI, client_type: str, case: RefusedNodeMetadataCase
+) -> None:
+    data = {**LOCATION, "node_metadata": case.node_metadata}
+
+    with pytest.raises(case.error, match=case.match):
+        _build_location(clients, client_type, location_schema, data)
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_given_sources_that_a_query_reads_alone_are_not_sent_back(
     clients: BothClients, location_schema: NodeSchemaAPI, client_type: str
 ) -> None:
-    data = {**LOCATION, "node_metadata": {"owners": ["g1"], "created_at": "2026-12-30"}}
+    response = {
+        "node_metadata": {
+            "target_sources": [{"id": "s1"}],
+            "target_field_sources": [{"field": "description", "sources": [{"id": "s1"}]}],
+        },
+        "node": _existing_location(),
+    }
+    node: InfrahubNode | InfrahubNodeSync
+    if client_type == "standard":
+        node = await InfrahubNode.from_graphql(clients.standard, branch="main", data=response, schema=location_schema)
+    else:
+        node = InfrahubNodeSync.from_graphql(clients.sync, branch="main", data=response, schema=location_schema)
 
-    with pytest.raises(
-        ValueError, match="node_metadata takes only owners, sources, target_owners, target_sources, not created_at"
-    ):
-        _build_location(clients, client_type, location_schema, data)
+    data = node._generate_input_data(exclude_unmodified=True)["data"]["data"]
+    assert data == {"id": "llllllll"}
 
 
 @pytest.mark.parametrize("client_type", client_types)

@@ -8,8 +8,23 @@ OWNERS_KEY = "owners"
 SOURCES_KEY = "sources"
 OWNERSHIP_KEY = "ownership"
 METADATA_NODE_INPUT_KEYS = ("id", "hfid", "kind")
-# Only a profile or an object template takes the two last ones, which it gives to its nodes.
-NODE_METADATA_INPUT_KEYS = frozenset({OWNERS_KEY, SOURCES_KEY, "target_owners", "target_sources"})
+# Only a profile or an object template takes the `target_` keys, which give owners and sources to its nodes.
+TARGET_FIELD_KEYS = {"target_field_owners": OWNERS_KEY, "target_field_sources": SOURCES_KEY}
+NODE_METADATA_INPUT_KEYS = frozenset({OWNERS_KEY, SOURCES_KEY, "target_owners", "target_sources", *TARGET_FIELD_KEYS})
+# A response names the owners `ownership`, but it uses the same names as the input for the sources.
+NODE_METADATA_INPUT_ONLY_KEYS = frozenset({OWNERS_KEY, "target_owners", "target_field_owners"})
+NODE_METADATA_RESPONSE_KEYS = frozenset(
+    {
+        "created_at",
+        "created_by",
+        "updated_at",
+        "updated_by",
+        "permissions",
+        OWNERSHIP_KEY,
+        "target_ownership",
+        "target_field_ownership",
+    }
+)
 # The keys that only the response of the server has for a relationship.
 RELATIONSHIP_RESPONSE_KEYS = frozenset({"node", "edges", OWNERSHIP_KEY})
 
@@ -135,9 +150,30 @@ def metadata_nodes_input(value: Any, name: str) -> list[dict[str, Any]] | None:
     return [metadata_node_input(item) for item in value]
 
 
+def field_metadata_nodes_input(value: Any, name: str) -> list[dict[str, Any]]:
+    """Convert the owners or the sources that a profile or an object template gives to the fields of its nodes.
+
+    Raises:
+        TypeError: If ``value`` is not a list or a tuple.
+        ValueError: If an entry does not have exactly the name of a field and its owners or its sources.
+
+    """
+    if not isinstance(value, (list, tuple)):
+        raise TypeError(f"{name} must be a list, not {type(value).__name__}")
+    nodes_key = TARGET_FIELD_KEYS[name]
+    for entry in value:
+        # The server ignores an entry without owners or sources.
+        if not isinstance(entry, dict) or set(entry) != {"field", nodes_key}:
+            raise ValueError(f"Each entry of {name} must be a dict with 'field' and '{nodes_key}', not {entry!r}")
+    return [
+        {"field": entry["field"], nodes_key: metadata_nodes_input(entry[nodes_key], name=nodes_key)} for entry in value
+    ]
+
+
 def mark_as_response(data: Any) -> Any:
-    """Add an empty ``ownership`` to ``sources`` that a query read alone, so that they are not taken as an assignment."""
-    if isinstance(data, dict) and SOURCES_KEY in data and OWNERSHIP_KEY not in data:
+    """Add an empty ``ownership`` to sources that a query read alone, so that they are not taken as an assignment."""
+    sources_keys = {SOURCES_KEY, "target_sources", "target_field_sources"}
+    if isinstance(data, dict) and sources_keys & data.keys() and OWNERSHIP_KEY not in data:
         return {**data, OWNERSHIP_KEY: None}
     return data
 
@@ -151,17 +187,18 @@ def is_node_metadata_input(data: Any) -> TypeGuard[dict[str, Any]]:
     """Return whether the ``node_metadata`` of a node gives owners or sources to send.
 
     Raises:
-        ValueError: If the data gives ``owners`` next to a key that is not an input.
+        ValueError: If the data is not a response of the server and has a key that is not an input.
 
     """
     if not isinstance(data, dict) or not data:
         return False
-    unknown = sorted(set(data) - NODE_METADATA_INPUT_KEYS)
-    if unknown and OWNERS_KEY in data:
+    if NODE_METADATA_RESPONSE_KEYS & data.keys() and not NODE_METADATA_INPUT_ONLY_KEYS & data.keys():
+        return False
+    if unknown := sorted(data.keys() - NODE_METADATA_INPUT_KEYS):
         raise ValueError(
             f"node_metadata takes only {', '.join(sorted(NODE_METADATA_INPUT_KEYS))}, not {', '.join(unknown)}"
         )
-    return not unknown
+    return True
 
 
 class OwnersAndSources:

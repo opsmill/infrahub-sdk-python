@@ -384,7 +384,51 @@ The same data works with `save(allow_upsert=True)`.
 
 On an attribute, `owners` and `sources` need `value` next to them. Without `value`, the SDK reads the dict as the value of the attribute.
 
-On a profile or an object template, `node_metadata` also takes `target_owners` and `target_sources`: the owners and the sources that the profile or the object template gives to its nodes.
+### Setting the owners and sources that a profile gives to its nodes
+
+On a profile or an object template, `node_metadata` also takes the owners and the sources to give to its nodes:
+
+- `target_owners` and `target_sources`: for the nodes
+- `target_field_owners` and `target_field_sources`: for one attribute or one relationship of the nodes. Give a list with one dict for each attribute or relationship
+
+<Tabs groupId="async-sync">
+   <TabItem value="Async" default>
+
+   ```python
+   profile = await client.create(
+       kind="ProfileTestDevice",
+       profile_name="EMEA devices",
+       description="Managed by EMEA",
+       node_metadata={
+           "target_owners": [emea],
+           "target_field_owners": [{"field": "description", "owners": [emea]}],
+           "target_field_sources": [{"field": "description", "sources": [pipeline]}],
+       },
+   )
+   await profile.save()
+   ```
+
+   </TabItem>
+   <TabItem value="Sync" default>
+
+   ```python
+   profile = client.create(
+       kind="ProfileTestDevice",
+       profile_name="EMEA devices",
+       description="Managed by EMEA",
+       node_metadata={
+           "target_owners": [emea],
+           "target_field_owners": [{"field": "description", "owners": [emea]}],
+           "target_field_sources": [{"field": "description", "sources": [pipeline]}],
+       },
+   )
+   profile.save()
+   ```
+
+   </TabItem>
+</Tabs>
+
+`description={"value": ..., "owners": [...]}` on a profile sets the owners of the description of the profile itself, not of its nodes. An [object file](../topics/object_file.mdx) is different: there, the `owners` of a field of a profile go to that field of its nodes.
 
 ### Setting owners and sources on an existing node
 

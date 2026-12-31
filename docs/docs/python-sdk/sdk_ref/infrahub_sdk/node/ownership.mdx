@@ -49,13 +49,26 @@ Convert a list of owners or sources to the form of the mutation input. ``None`` 
 
 - `TypeError`: If ``value`` is neither ``None`` nor a list or a tuple.
 
+### `field_metadata_nodes_input`
+
+```python
+field_metadata_nodes_input(value: Any, name: str) -> list[dict[str, Any]]
+```
+
+Convert the owners or the sources that a profile or an object template gives to the fields of its nodes.
+
+**Raises:**
+
+- `TypeError`: If ``value`` is not a list or a tuple.
+- `ValueError`: If an entry does not have exactly the name of a field and its owners or its sources.
+
 ### `mark_as_response`
 
 ```python
 mark_as_response(data: Any) -> Any
 ```
 
-Add an empty ``ownership`` to ``sources`` that a query read alone, so that they are not taken as an assignment.
+Add an empty ``ownership`` to sources that a query read alone, so that they are not taken as an assignment.
 
 ### `is_owners_input`
 
@@ -75,7 +88,7 @@ Return whether the ``node_metadata`` of a node gives owners or sources to send.
 
 **Raises:**
 
-- `ValueError`: If the data gives ``owners`` next to a key that is not an input.
+- `ValueError`: If the data is not a response of the server and has a key that is not an input.
 
 ## Classes
 
