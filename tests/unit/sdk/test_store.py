@@ -435,6 +435,36 @@ def test_node_store_set_computes_the_hfid_before_it_takes_the_branch_lock(
 
 
 @pytest.mark.parametrize("client_type", client_types)
+def test_node_store_can_be_read_by_the_thread_that_already_reads_it(
+    client_type: str,
+    clients: BothClients,
+    schema_with_hfid: dict[str, NodeSchemaAPI],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A signal handler or a finalizer can run in the middle of a store method, and read the same store."""
+    store = build_store(client_type)
+    node = build_location(client_type, clients, schema=schema_with_hfid["location"], copy=LocationCopy())
+    store.set(node=node)
+    get_all_kinds = node.get_all_kinds
+    found: list[object] = []
+
+    def interrupted_get_all_kinds() -> list[str]:
+        found.append(store.get(key=LOCATION_ID))
+        return get_all_kinds()
+
+    monkeypatch.setattr(node, "get_all_kinds", interrupted_get_all_kinds)
+    reader = threading.Thread(
+        target=lambda: found.append(store.get(key=LOCATION_ID, kind="BuiltinLocation")), daemon=True
+    )
+
+    reader.start()
+    reader.join(timeout=5)
+
+    assert not reader.is_alive(), "the thread waits for a lock that it holds itself"
+    assert [found_node is node for found_node in found] == [True, True]
+
+
+@pytest.mark.parametrize("client_type", client_types)
 def test_node_store_keeps_both_nodes_when_two_threads_store_the_first_nodes_of_a_branch(
     client_type: str,
     clients: BothClients,
