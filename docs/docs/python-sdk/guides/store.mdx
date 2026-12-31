@@ -35,7 +35,7 @@ Objects are stored in the following scenario:
   </TabItem>
 </Tabs>
 
-- The resulting related objects for objects retrieved using the SDK client's query methods, when we use  the `prefetch_relationships` argument.
+- The resulting related objects for objects retrieved using the SDK client's query methods, when we use the `prefetch_relationships` or `include` argument.
 
 <Tabs groupId="async-sync">
   <TabItem value="Async" default>
@@ -135,7 +135,7 @@ You can retrieve objects from the store using their `id` or `hfid`. When using t
   </TabItem>
 </Tabs>
 
-A node returned by a [query with `only`](../../python-sdk/guides/query_data#fetching-only-the-named-attributes-and-relationships), or a peer returned with it, replaces the copy stored under the same `id`, even one that contains more fields, so check `is_loaded` on a field of a node from the store before you read it. A lookup by human-friendly ID returns the earlier copy when the new node has no human-friendly ID, for example when the query named neither `hfid` nor the fields that make up the human-friendly ID.
+A node returned by a [query with `only`](../../python-sdk/guides/query_data#fetching-only-the-named-attributes-and-relationships), or a peer returned with it, replaces the copy stored under the same `id`, even one that contains more fields, so check `is_loaded` on a field of a node from the store before you read it. A lookup by human-friendly ID returns the earlier copy when the new node has no human-friendly ID, for example when the query named neither `hfid` nor the fields that make up the human-friendly ID. A lookup by [a key that you chose](#manually-storing-objects-in-the-store) returns the copy that you stored with that key, even when a later query returns the node again.
 
 ## Manually storing objects in the store
 
