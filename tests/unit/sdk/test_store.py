@@ -4,14 +4,16 @@ import gc
 import threading
 import weakref
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from infrahub_sdk.exceptions import NodeInvalidError, NodeNotFoundError
 from infrahub_sdk.node import InfrahubNode, InfrahubNodeSync
 from infrahub_sdk.protocols import BuiltinIPAddressSync, BuiltinIPPrefix
+from infrahub_sdk.schema import NodeSchema
 from infrahub_sdk.store import NodeStore, NodeStoreBranch, NodeStoreSync, get_schema_name
+from infrahub_sdk.transforms import InfrahubTransform
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -470,3 +472,123 @@ def test_node_store_get_from_an_unknown_branch_does_not_add_the_branch(client_ty
         store.get(key="mykey", branch="mybranch")
 
     assert store._branches == {}
+
+
+PERSON_ID = "33333333-3333-3333-3333-333333333333"
+CAR_ID = "44444444-4444-4444-4444-444444444444"
+TAG_ID = "11111111-1111-1111-1111-111111111111"
+GROUP_ID = "22222222-2222-2222-2222-222222222222"
+
+
+@pytest.fixture
+def person_with_cars_schema() -> dict[str, Any]:
+    person = NodeSchema(
+        name="Person",
+        namespace="Testing",
+        human_friendly_id=["name__value"],
+        attributes=[
+            {"name": "name", "kind": "Text", "unique": True},
+            {"name": "age", "kind": "Number", "optional": True},
+        ],
+        relationships=[{"name": "cars", "peer": "TestingCar", "cardinality": "many", "optional": True}],
+    ).convert_api()
+    car = NodeSchema(
+        name="Car",
+        namespace="Testing",
+        human_friendly_id=["name__value"],
+        attributes=[{"name": "name", "kind": "Text", "unique": True}],
+        relationships=[{"name": "owner", "peer": "TestingPerson", "cardinality": "one", "optional": True}],
+    ).convert_api()
+    return {"version": "1.0", "nodes": [person.model_dump(), car.model_dump()]}
+
+
+class PersonFromStoreTransform(InfrahubTransform):
+    query = "person_with_cars"
+
+    async def transform(self, data: dict) -> dict:
+        person = self.store.get(key="John", kind="TestingPerson")
+        return {"name": person._get_attribute("name").value, "age": person._get_attribute("age").value}
+
+
+async def test_transform_store_returns_main_node_by_hfid_when_its_peer_references_it_back(
+    clients: BothClients, person_with_cars_schema: dict[str, Any]
+) -> None:
+    """In one response, the car's owner is an id-only copy of the person: it must not hide the person's values."""
+    transform = PersonFromStoreTransform(
+        client=clients.standard, infrahub_node=InfrahubNode, convert_query_response=True, branch="main"
+    )
+    transform.client.schema.set_cache(person_with_cars_schema, branch="main")
+    data = {
+        "TestingPerson": {
+            "edges": [
+                {
+                    "node": {
+                        "id": PERSON_ID,
+                        "__typename": "TestingPerson",
+                        "name": {"value": "John"},
+                        "age": {"value": 42},
+                        "cars": {
+                            "edges": [
+                                {
+                                    "node": {
+                                        "id": CAR_ID,
+                                        "__typename": "TestingCar",
+                                        "name": {"value": "Volt"},
+                                        "owner": {"node": {"id": PERSON_ID, "__typename": "TestingPerson"}},
+                                    }
+                                }
+                            ]
+                        },
+                    }
+                }
+            ]
+        }
+    }
+
+    assert await transform.run(data=data) == {"name": "John", "age": 42}
+
+
+def _group_with_tag_member_response() -> dict[str, Any]:
+    member = {"node": {"id": TAG_ID, "hfid": ["red"], "display_label": "red", "__typename": "BuiltinTag"}}
+    return {
+        "data": {
+            "CoreStandardGroup": {
+                "count": 1,
+                "edges": [
+                    {
+                        "node": {
+                            "id": GROUP_ID,
+                            "display_label": "tracking",
+                            "__typename": "CoreStandardGroup",
+                            "name": {"value": "tracking"},
+                            "members": {"count": 1, "edges": [member]},
+                        }
+                    }
+                ],
+            }
+        }
+    }
+
+
+@pytest.mark.parametrize("client_type", client_types)
+async def test_get_group_with_members_keeps_values_of_node_stored_under_a_key(
+    client_type: str, clients: BothClients, schema_query_05_data: dict, httpx_mock: HTTPXMock
+) -> None:
+    """A group member in the response has no attribute values: it must not replace the node stored under a key."""
+    httpx_mock.add_response(method="POST", url="http://mock/graphql/main", json=_group_with_tag_member_response())
+    tag_data = {"id": TAG_ID, "name": {"value": "red"}}
+
+    if client_type == "standard":
+        client = clients.standard
+        client.schema.set_cache(schema=schema_query_05_data, branch="main")
+        tag = InfrahubNode(client=client, schema=await client.schema.get(kind="BuiltinTag"), data=tag_data)
+        client.store.set(key="red-tag", node=tag)
+        await client.get(kind="CoreStandardGroup", name__value="tracking", include=["members"])
+    else:
+        client = clients.sync
+        client.schema.set_cache(schema=schema_query_05_data, branch="main")
+        tag = InfrahubNodeSync(client=client, schema=client.schema.get(kind="BuiltinTag"), data=tag_data)
+        client.store.set(key="red-tag", node=tag)
+        client.get(kind="CoreStandardGroup", name__value="tracking", include=["members"])
+
+    assert client.store.get(key="red-tag")._get_attribute("name").value == "red"
